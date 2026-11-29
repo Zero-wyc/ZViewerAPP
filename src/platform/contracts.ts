@@ -130,6 +130,9 @@ export interface HarmonyNativeBridge {
   openExternalUrl?(url: string): Promise<void>
   configureServerConnection?(policy: { url: string; allowUntrustedCertificate: boolean }): Promise<{ url: string }>
   probeServerConnection?(options: { url: string }): Promise<{ ok: boolean; code: string; status?: number }>
+  saveServerCredential?(options: { id: string; secret: string }): Promise<void>
+  readServerCredential?(options: { id: string }): Promise<{ secret: string }>
+  removeServerCredential?(options: { id: string }): Promise<void>
   platform?: 'harmony'
   updateMediaSession?(state: SystemMediaState): Promise<void>
   clearMediaSession?(sessionId: string): Promise<void>

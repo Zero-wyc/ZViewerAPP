@@ -1,15 +1,39 @@
 # Android 客户端维护文档
 
-维护入口：[当前基线](#当前维护基线2026-11-27) · [架构源码](#架构与源码入口) · [构建与清理](#构建发布与清理) · [历史记录](#历史版本记录)
+维护入口：[当前基线](#当前维护基线2026-11-30) · [架构源码](#架构与源码入口) · [构建与清理](#构建发布与清理) · [历史记录](#历史版本记录)
 
-## 当前维护基线（2026-11-27）
+## 当前维护基线（2026-11-30）
 
-- Android / HarmonyOS 当前本地构建版本为 2.6.3 / 263，对齐服务端上游 `v5.3.5`（`e173fca3`）；上一正式发行版为 2.6.2 / 262。NAS 部署独立于客户端构建。
+- Android / HarmonyOS 当前本地构建版本为 2.6.4 / 264，对齐服务端上游 `v5.3.9`（`35f312cc`）；上一正式发行版为 2.6.3 / 263。NAS 部署独立于客户端构建。
 - **客户端目前不支持 Live2D**：不提供角色显示、模型导入、动作表情、语音口型或摄像头动捕。已移除入口、模块、Cubism/MediaPipe/Pixi 依赖、静态资源及专用摄像头权限。后续同步服务端更新时，不得自动恢复此功能。
 - 保留 B站点播/直播、房主身份解析与候选 CDN 自动换节点、番剧聚合、音乐、弹幕字幕、Piik 语音与投屏，以及完整中文字体和 FFmpeg 等在用播放器资源。
 - Android 仅发行 ARM64，启用原生库 ZIP 压缩、R8 和资源压缩；HarmonyOS 解压随包网页资源，保留离线启动能力。
 - iOS 维持 2.3.6 / build40；本轮不修改或构建 iOS。
 - 旧记录描述当时状态；2.5.0 的 Live2D 支持已在 2.5.1 移除。
+
+## 2.6.4 对齐服务端 v5.3.9 与候选服务器（2026-11-30）
+
+- 本地服务端源码由 `v5.3.5`（`e173fca3`）更新至上游 `v5.3.9`（`35f312cc`）。移动端相关的上游变化：字幕同步拆包与字号百分比、HGhub 插件源、屏幕共享观众侧连接日志、全网搜片记忆。桌面壳、Live2D 窗口、管理后台来源库、libass 渲染与 Noto 字体子集不进入客户端。
+- **字幕协议**：`useSubtitles.ts` 房主标量设置走 `subtitle-settings`（`sync-payload.ts`，180ms 尾部防抖，卸载取消），加轨/清空/提取定型走 `subtitle-tracks`（先立即补发一次设置包）；观众同一处理器合并 `subtitle-settings`、`subtitle-tracks` 与旧版 `subtitle-update`，缺键沿用本地，`viewerPrefTouchedRef` 语义不变。服务端对中途加入只补发拆分后的两包，旧客户端因此收不到字幕，这是本次必须对齐的原因。
+- **字号**：`subtitleFontSize`（px）改为 `subtitleFontScale`（画面高度 2%–12%，默认 6%），`render-metrics.ts` 按扣黑边后的画面高度换算字号，描边/阴影按 720p 基准缩放；只带 `fontSize` 的旧载荷不换算。删除 `modules/subtitles/defaults.ts`（按屏幕短边给 12/15px 的旧默认）。`WatchTogetherCore.tsx` 去掉 `::cue` 固定 px；弹幕的 `style.fontSize` 不受影响。轨道新增 `source`（ASS 原文）/`sourceComplete`/`bitmap`，`mkv-embedded.ts` 增加 `onSource` 增量交付；客户端只透传，渲染仍走 `SubtitleOverlay`。
+- **HGhub 插件源**：新增 `modules/hghub/`（仅播放端 API：sources/search/detail/episodes/resolve 与代理 URL，不含插件导入管理）。`movie-source-resolver.ts` 的 `resolveHghubOnline` 每次重新解析、不复用 recovery 地址；`media-policy.ts`、`useVideoSource.ts` 观众重解析白名单、`hls-proxy.ts` 子清单代理路径、`MovieRuntimeSettings.tsx` 中转开关均加入 `hghub`（服务端 `antileechModules` 已含 hghub，参数与 kazumi/cms 相同）。`MoviePushPanel.tsx` 在 beta 来源与全网搜片分组中提供「HGhub 插件源」。`CrawlerSearchModal.tsx` 打开时不再重置，仅换房间清空。
+- **共享连接日志**：`piik-share/connection-log.ts` 照搬上游；`endpoint.ts` 在直连边与 SFU 订阅边记录本地/远端候选、`icecandidateerror`、ICE 状态、选中候选对（复用 4 秒统计超时）、收到音视频与转发建立/失败。日志只在传入 `onLog` 时收集，回调异常被吞掉，事件受 `current(edge)` 守卫，不改变协商状态机。`usePiikShareViewer` 以 150ms 批量返回 `logs`/`clearLogs`（上限 200 条）；`ScreenShareDiagnostics` 观众端显示可折叠「连接日志」，可复制/清空，房主端不显示。
+- **候选服务器（新功能）**：`src/mobile/savedServers.ts` 在 `zviewer-mobile-saved-servers` 只保存元数据（地址、规范地址、连接模式、证书例外、登录方式、用户名、是否有密码、最近使用），按规范地址+登录方式+用户名判重，最多 20 条，删除、淘汰和游客覆盖时清除原生密码，写入串行化。密码经 `src/platform/credentialVault.ts` 进入原生安全存储：Android `CredentialVaultPlugin.java`（AndroidKeyStore 别名 `zviewer.server.credential.v1`，AES/GCM，候选 id 作 AAD，`noBackupFilesDir/server-credentials.enc`，单线程串行）；HarmonyOS `ServerCredentialStore.ets`（每个候选一个 Asset，别名 `zviewer.server.credential.v1.<id>`，`DEVICE_FIRST_UNLOCKED`），经 `Index.ets` 的 `save/read/removeServerCredential` action 与 `bridge-bootstrap.js` 暴露，两端均校验 id（`^[A-Za-z0-9-]{8,64}# Android 客户端维护文档
+
+维护入口：[当前基线](#当前维护基线2026-11-30) · [架构源码](#架构与源码入口) · [构建与清理](#构建发布与清理) · [历史记录](#历史版本记录)
+
+## 当前维护基线（2026-11-30）
+
+- Android / HarmonyOS 当前本地构建版本为 2.6.4 / 264，对齐服务端上游 `v5.3.9`（`35f312cc`）；上一正式发行版为 2.6.3 / 263。NAS 部署独立于客户端构建。
+- **客户端目前不支持 Live2D**：不提供角色显示、模型导入、动作表情、语音口型或摄像头动捕。已移除入口、模块、Cubism/MediaPipe/Pixi 依赖、静态资源及专用摄像头权限。后续同步服务端更新时，不得自动恢复此功能。
+- 保留 B站点播/直播、房主身份解析与候选 CDN 自动换节点、番剧聚合、音乐、弹幕字幕、Piik 语音与投屏，以及完整中文字体和 FFmpeg 等在用播放器资源。
+- Android 仅发行 ARM64，启用原生库 ZIP 压缩、R8 和资源压缩；HarmonyOS 解压随包网页资源，保留离线启动能力。
+- iOS 维持 2.3.6 / build40；本轮不修改或构建 iOS。
+- 旧记录描述当时状态；2.5.0 的 Live2D 支持已在 2.5.1 移除。
+
+）与密码长度（≤1024）。网页开发环境只存内存。
+- **登录流程**：`App.tsx` 地址框右侧下拉箭头展开候选列表（行内二次确认删除）。选中候选后回填表单并读取密码，登录按钮直接为「登录并选择房间」；提交时先 `applyServerPolicy` 重新绑定原生连接通道再登录，通道或网络失败时清空候选并提示「无法连接已保存的服务器地址，请重新检测」，回到原有两步检测流程；服务端业务错误照常显示。修改地址/连接模式/证书例外会清除自动回填的密码，避免把已保存密码发往其他地址。登录成功后后台保存候选；升级用户在候选为空时由旧会话迁移一条（无密码）。退出登录不影响候选。
+- 532 项客户端回归中 531 项通过、1 项为既有跳过（新增 v539 字幕 10 项、HGhub 6 项、字幕净化 6 项、候选服务器与凭据 25 项等）。改动经 gpt-6.2-astra 独立审查（gemini-4-neon 席因 agy 启动超时两次未完成）：首轮核实 9 项问题已修复（字幕 cue HTML 白名单净化、撤销的证书例外不被旧候选重新启用、带密码登录禁止重定向、密码与登录地址绑定、原生删除失败登记重试、HGhub 请求头大小写与线路 serverId、SFU 日志文案）；定向复审又发现 7 项（游客残留密码补删、登记失败不继续删除、新密码回滚登记、手动登录即时绑定候选、净化器非字符串/平方级扫描/比较符），均已修复并补测。F7（HGhub 预览播放观众复用房主地址）与 F10（内嵌 ASS 源文本 Layer 置零）与上游 v5.3.9 行为一致，未在客户端改动。Android 构建产物为签名 APK（ARM64，Android v2 签名）。真机候选服务器与字幕互通待验收。安装包见 [2.6.4 Release](https://github.com/Zero-wyc/ZViewerAPP/releases/tag/client-v2.6.4)。
 
 ## 2.6.3 对齐服务端 v5.3.5（2026-11-27）
 

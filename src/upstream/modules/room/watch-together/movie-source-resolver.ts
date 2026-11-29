@@ -1,5 +1,6 @@
 import { resolveCmsEpisode, buildCmsProxyUrl } from '@/modules/cms/api'
 import { resolveKazumiEpisode, buildKazumiProxyUrl } from '@/modules/kazumi'
+import { resolveHghubEpisode, buildHghubProxyUrl } from '@/modules/hghub/api'
 /**
  * 影片播放源解析器（从 useWatchTogether.loadMovie 抽取）。
  *
@@ -30,6 +31,7 @@ import { getEmbeddedProxyStatus, isEmbeddedBilibiliHost, subscribeEmbeddedProxy 
 import { getBilibiliResolveSource } from '../../../../platform/bilibiliResolvePreference'
 import { getNativeQualityPolicy, getWebViewCapabilities, nativeQualityCacheKey, recordNativeQuality } from '@/modules/bilibili/nativeQualityPolicy'
 import { hasFreshBilibiliSource } from '@/modules/bilibili/sourceValidity'
+import { usesDirectMedia } from '@/modules/movie-source/media-policy'
 import {
   resolveAniSubsEpisode,
   buildAniSubsProxyUrl,
@@ -595,12 +597,37 @@ export async function resolveKazumiOnline(
   }
 }
 
+/** 插件流短时有效，每次按插件和分集身份重新解析。 */
+export async function resolveHghubOnline(movie: Movie): Promise<ResolvedMovieSource> {
+  const meta = movie.sourceMeta
+  if (!meta || !('kind' in meta) || meta.kind !== 'hghub' ||
+      !meta.plugin || !meta.mediaId || !meta.episodeId) {
+    throw new Error('插件源影片元数据缺失，请重新添加该影片')
+  }
+  const resolved = await resolveHghubEpisode(meta.plugin, {
+    mediaId: meta.mediaId,
+    episodeId: meta.episodeId,
+    playlistId: meta.playlistId,
+    serverId: meta.serverId,
+  })
+  return {
+    sourceUrl: movie.serverProxy === true
+      ? buildHghubProxyUrl(resolved.url, resolved.headers)
+      : resolved.url,
+    noProxyFallback: usesDirectMedia(movie),
+    format: resolved.format ?? movie.format,
+    duration: movie.duration ?? 0,
+    reusedRecoveryUrl: false,
+    playsvideoEnabled: movie.playsvideoEnabled !== false,
+  }
+}
+
 /** Playback broadcasts can precede movie-list in either relay direction. */
 export async function resolveViewerMovieSource(
   movie: Movie,
   state: { sourceUrl?: string; noProxyFallback?: boolean; playsvideoEnabled?: boolean }
 ): Promise<ResolvedMovieSource> {
-  const dataSource = ['anime', 'kazumi', 'cms'].includes(movie.sourceType)
+  const dataSource = ['anime', 'kazumi', 'cms', 'hghub'].includes(movie.sourceType)
   const resolvingMovie = {
     ...movie,
     ...(dataSource && typeof state.noProxyFallback === 'boolean' ? { serverProxy: !state.noProxyFallback } : {}),
@@ -616,7 +643,7 @@ export async function resolveViewerMovieSource(
  * 解析影片的播放源。
  *
  * - B站 源：在线解析 playurl（带解析进度回调）；
- * - ani-subs 番剧源：通过 sourceMeta 在线解析（URL 短期有效，每次重新解析）；
+ * - ani-subs 番剧源和 HGhub 插件源：通过 sourceMeta 在线解析（URL 短期有效，每次重新解析）；
  * - 房主刷新恢复（recovery）且旧 URL 可用：优先复用旧 URL，
  *   标记 reusedRecoveryUrl，attach 失败时由调用方回退到在线解析；
  * - openlist/webdav 直链影片：播放时向后端实时解析新鲜直链
@@ -662,6 +689,8 @@ export async function resolveMovieSource({
   }
 
   if (sourceType === 'kazumi') return resolveKazumiOnline(movie, recovery?.sourceUrl)
+
+  if (sourceType === 'hghub') return resolveHghubOnline(movie)
 
   if (sourceType === 'cms') {
     const meta = movie.sourceMeta

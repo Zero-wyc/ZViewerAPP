@@ -117,19 +117,34 @@ export function CrawlerSearchModal({ open, onClose }: CrawlerSearchModalProps) {
     onClose()
   }
   const iframeRef = useRef<HTMLIFrameElement | null>(null)
+  const resultScrollRef = useRef<HTMLDivElement | null>(null)
+  const scrollTopRef = useRef(0)
+  const loadedRoomRef = useRef(roomId)
+  const siteRequestRef = useRef(0)
+  // 二级页重新挂载结果容器时恢复位置。
+  const bindResultScroll = useCallback((node: HTMLDivElement | null) => {
+    resultScrollRef.current = node
+    if (node) node.scrollTop = scrollTopRef.current
+  }, [])
 
   const loadSites = useCallback(async () => {
     if (!roomId) return
+    const request = ++siteRequestRef.current
     setSitesLoading(true)
     setSitesError('')
     try {
       const list = await fetchCrawlerSites(roomId)
+      if (siteRequestRef.current !== request) return
       setSites(list)
+      setActiveSite((current) =>
+        current === 'all' || list.some((site) => site.id === current) ? current : 'all'
+      )
     } catch (err) {
+      if (siteRequestRef.current !== request) return
       setSitesError(err instanceof Error ? err.message : '获取站点失败')
       setSites([])
     } finally {
-      setSitesLoading(false)
+      if (siteRequestRef.current === request) setSitesLoading(false)
     }
   }, [roomId])
 
@@ -137,19 +152,31 @@ export function CrawlerSearchModal({ open, onClose }: CrawlerSearchModalProps) {
     setChallengeQueue([])
     setChallengeError('')
     setVerifying(false)
-    setPickerKey('')
-    if (!open) return
-    setActiveSite('all')
-    setResults({})
-    setSiteErrors({})
+    // 关闭结果页时取消在途搜索，保留已经收到的结果。
     setPending([])
-    setSearched(false)
+    if (loadedRoomRef.current !== roomId) {
+      loadedRoomRef.current = roomId
+      siteRequestRef.current += 1
+      setSites([])
+      setSitesLoading(false)
+      setSitesError('')
+      setKeyword('')
+      setActiveSite('all')
+      setResults({})
+      setSiteErrors({})
+      setSearched(false)
+      setPickerKey('')
+      setGroupChoice({})
+      scrollTopRef.current = 0
+      if (resultScrollRef.current) resultScrollRef.current.scrollTop = 0
+    }
+    if (!open) return
     void loadSites()
     return () => {
       requestSeqRef.current += 1
       abortVerification()
     }
-  }, [open, loadSites, abortVerification])
+  }, [open, roomId, loadSites, abortVerification])
 
   const siteNameMap = useMemo(() => {
     const map: Record<string, string> = {}
@@ -179,6 +206,8 @@ export function CrawlerSearchModal({ open, onClose }: CrawlerSearchModalProps) {
     setChallengeError('')
     setSearched(true)
     setPending(targets)
+    scrollTopRef.current = 0
+    if (resultScrollRef.current) resultScrollRef.current.scrollTop = 0
     setResults((prev) => {
       const next = { ...prev }
       for (const id of targets) delete next[id]
@@ -555,7 +584,11 @@ export function CrawlerSearchModal({ open, onClose }: CrawlerSearchModalProps) {
           )}
         </div>
 
-        <div className="mt-4 min-h-0 flex-1 overflow-y-auto pr-1">
+        <div
+          ref={bindResultScroll}
+          onScroll={(event) => { scrollTopRef.current = event.currentTarget.scrollTop }}
+          className="mt-4 min-h-0 flex-1 overflow-y-auto pr-1"
+        >
           {!searched ? (
             <div className="flex h-full flex-col items-center justify-center gap-3 text-center">
               <Search className="h-10 w-10 opacity-30" />

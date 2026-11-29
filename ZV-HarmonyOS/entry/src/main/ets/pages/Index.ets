@@ -6,6 +6,7 @@ import { BilibiliHostMedia, BilibiliLocalProxy } from '../services/BilibiliLocal
 import { DEBUG } from 'BuildProfile';
 import { NativeMediaSession, MediaSessionState } from '../services/NativeMediaSession';
 import { ServerConnection, ConnectionPolicy } from '../services/ServerConnection';
+import { ServerCredentialStore } from '../services/ServerCredentialStore';
 import { screenShareCapturePolicy } from '../services/ScreenShareCapturePolicy';
 import { backgroundTaskManager } from '@kit.BackgroundTasksKit';
 import settings from '@ohos.settings';
@@ -18,6 +19,7 @@ interface PollQrArgument { key: string; }
 const bilibiliProxy = new BilibiliLocalProxy();
 const serverConnection = new ServerConnection();
 interface ProbeArgument { url: string; }
+interface ServerCredentialArgument { id: string; secret?: string; }
 interface ScreenShareArgument { sessionId: string; }
 interface CaptureTaskState { id: number; modes: string[]; submodes: string[]; suspended: boolean; }
 interface AppVersionInfo { version: string; build: string; }
@@ -101,6 +103,29 @@ class HarmonyHost {
     }
     if (action === 'configureServerConnection') return JSON.stringify(await serverConnection.configure(JSON.parse(argument) as ConnectionPolicy));
     if (action === 'probeServerConnection') return JSON.stringify(await serverConnection.probe((JSON.parse(argument) as ProbeArgument).url));
+    if (action === 'saveServerCredential' || action === 'readServerCredential' || action === 'removeServerCredential') {
+      let options: ServerCredentialArgument;
+      try {
+        options = JSON.parse(argument) as ServerCredentialArgument;
+      } catch {
+        throw new Error('凭据参数无效');
+      }
+      if (!options || typeof options.id !== 'string' || !/^[A-Za-z0-9-]{8,64}$/.test(options.id)) {
+        throw new Error('凭据参数无效');
+      }
+      const store = new ServerCredentialStore(options.id);
+      if (action === 'saveServerCredential') {
+        const secret = options.secret;
+        if (typeof secret !== 'string' || secret.length > 1024) throw new Error('凭据参数无效');
+        await store.save(secret);
+      } else if (action === 'readServerCredential') {
+        const secret = await store.load();
+        return JSON.stringify({ secret });
+      } else {
+        await store.remove();
+      }
+      return null;
+    }
     if (action === 'updateMediaSession') {
       await this.media.update(JSON.parse(argument) as MediaSessionState);
       return null;

@@ -23,6 +23,7 @@ import {
 import { acquireLink, linkKey, type PiikLink } from '../piik-signal/link.ts'
 import { requestCredentials, sessionScope } from '../piik-signal/credentials.ts'
 import { ShareEndpoint, type ShareHealthSample } from './endpoint.ts'
+import type { ConnectionLogEntry } from './connection-log.ts'
 import type { ShareEdgeStats } from '../screen-sharing/core/edge-stats.ts'
 import type {
   QualityProfile,
@@ -40,6 +41,7 @@ export interface ShareSessionHandlers {
   onStatus: (status: SignalStatus) => void
   onStream: (connectionId: string, stream: MediaStream) => void
   onStateChange: (connectionId: string, state: RTCPeerConnectionState) => void
+  onLog?: (entry: ConnectionLogEntry) => void
   onError: (message: string) => void
   /** 房主：服务端确认开播。 */
   onSharingStarted?: (message: PiikSharingStarted) => void
@@ -118,6 +120,7 @@ export class PiikShareSession {
       send: (message) => this.client?.send(message) ?? false,
       onStream: this.handlers.onStream,
       onStateChange: this.handlers.onStateChange,
+      onLog: this.handlers.onLog,
       onRouteFailure: () => {
         if (++this.mediaFailures < 3) return
         this.stop()
@@ -258,6 +261,11 @@ export class PiikShareSession {
   /** 每条边的用量，给统计面板。 */
   async stats(): Promise<ShareEdgeStats[]> {
     return (await this.endpoint?.stats()) ?? []
+  }
+
+  /** 读取当前端点的历史日志，供晚接入的界面补齐。 */
+  connectionLog(): ConnectionLogEntry[] {
+    return this.endpoint?.connectionLog() ?? []
   }
 
   stop(): void {

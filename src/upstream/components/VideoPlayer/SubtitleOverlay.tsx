@@ -7,6 +7,8 @@
  * 设计要点：
  * - 监听 video 的 timeupdate / seeked 事件，根据当前时间查找激活的 cue
  * - 根据 cue.line / cue.position / cue.align 精确定位字幕
+ * - 字号是「画面高度百分比」，按实际画面高度（扣黑边）换算成 px，
+ *   各端占画面比例一致（换算见 modules/subtitles/render-metrics）
  * - 支持 HTML 格式文本（<b>/<i>/<u>/<s>/<br>/<span style="color:...">）
  * - pointer-events: none，不阻挡视频交互
  * - 仅当激活 cue 集合变化时更新 state，避免不必要重渲染
@@ -14,17 +16,20 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ParsedCue } from '@/lib/subtitleParser'
+import { resolveSubtitleRenderMetrics } from '@/modules/subtitles/render-metrics'
+import { sanitizeCueHtml } from '@/modules/subtitles/sanitize-cue'
 
 interface SubtitleOverlayProps {
   video: HTMLVideoElement | null
   cues: ParsedCue[]
   enabled: boolean
-  fontSize: number
+  /** 字号：占画面高度的百分比，渲染时按实际画面高度换算成 px */
+  fontScale: number
   offset: number // 秒，正值延迟显示
   shiftX?: number // 百分比，-50~50，正值右移
   shiftY?: number // 百分比，-50~50，正值下移
-  strokeWidth?: number // 描边宽度（px，0~4），0 表示无描边
-  shadowBlur?: number // 阴影模糊半径（px，0~12），0 表示无阴影
+  strokeWidth?: number // 描边宽度（720p 基准 px，0~4），0 表示无描边
+  shadowBlur?: number // 阴影模糊半径（720p 基准 px，0~12），0 表示无阴影
   fontFamily?: string // CSS font-family，空串表示默认
 }
 
@@ -75,7 +80,7 @@ export function SubtitleOverlay({
   video,
   cues,
   enabled,
-  fontSize,
+  fontScale,
   offset,
   shiftX = 0,
   shiftY = 0,
@@ -120,15 +125,11 @@ export function SubtitleOverlay({
     }
   }, [video])
   // 缓存上次激活的 cue 索引字符串，避免不必要的状态更新
-  const lastKeyRef = useRef('')
+  const lastKeyRef = useRef<string | null>(null)
 
   useEffect(() => {
-    lastKeyRef.current = ''
-    if (!video || !enabled || cues.length === 0) {
-      setActiveCues([])
-      lastKeyRef.current = ''
-      return
-    }
+    lastKeyRef.current = null
+    if (!video || !enabled || cues.length === 0) return
 
     const update = () => {
       const time = video.currentTime - offset
@@ -164,7 +165,21 @@ export function SubtitleOverlay({
     [activeCues]
   )
 
-  if (!enabled || activeCues.length === 0) return null
+  // 视口相对字号：按实际画面高度（扣黑边）换算成 px，描边/阴影同步等比缩放。
+  const metrics = useMemo(
+    () =>
+      resolveSubtitleRenderMetrics({
+        fontScale,
+        pictureHeight: pictureRect.height,
+        strokeWidth,
+        shadowBlur,
+      }),
+    [fontScale, pictureRect.height, strokeWidth, shadowBlur]
+  )
+
+  // 轨道被清空/关闭时不再渲染旧 cue。
+  if (!video || !enabled || cues.length === 0 || activeCues.length === 0)
+    return null
 
   return (
     <div
@@ -206,33 +221,34 @@ export function SubtitleOverlay({
         return (
           <div
             key={`${cue.start}:${cue.end}:${i}`}
-            dangerouslySetInnerHTML={{ __html: cue.text }}
+            // cue 可能来自房主广播，渲染前只保留白名单格式标签
+            dangerouslySetInnerHTML={{ __html: sanitizeCueHtml(cue.text) }}
             style={{
               position: 'absolute',
               left: `${position}%`,
               top: `${top}%`,
               transform: getTransform(line, align),
               maxWidth: '90%',
-              fontSize: `${fontSize}px`,
+              fontSize: `${metrics.fontSizePx}px`,
               lineHeight: '1.4',
               color: '#ffffff',
               backgroundColor: 'transparent',
               // 描边：paint-order 让描边画在填充之下，不侵蚀字形
-              ...(strokeWidth > 0
+              ...(metrics.strokeWidthPx > 0
                 ? {
-                    WebkitTextStroke: `${strokeWidth}px rgba(0, 0, 0, 0.9)`,
+                    WebkitTextStroke: `${metrics.strokeWidthPx}px rgba(0, 0, 0, 0.9)`,
                     paintOrder: 'stroke fill',
                   }
                 : {}),
               // 阴影：模糊半径可调，0 关闭
               textShadow:
-                shadowBlur > 0
-                  ? `0 0 ${shadowBlur}px rgba(0, 0, 0, 0.9)`
+                metrics.shadowBlurPx > 0
+                  ? `0 0 ${metrics.shadowBlurPx}px rgba(0, 0, 0, 0.9)`
                   : 'none',
               textAlign: align,
               whiteSpace: 'pre-wrap',
               wordWrap: 'break-word',
-              padding: '0 8px',
+              padding: '0 0.3em',
               ...(fontFamily ? { fontFamily } : {}),
             }}
           />

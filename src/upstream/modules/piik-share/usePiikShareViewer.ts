@@ -9,6 +9,7 @@ import type { ViewerSessionState } from '../screen-sharing/core/view-state'
 import type { ShareEdgeStats } from '../screen-sharing/core/edge-stats'
 import { PiikShareSession } from './session.ts'
 import { usePiikShareStats } from './usePiikShareStats.ts'
+import { appendConnectionLog, type ConnectionLogEntry } from './connection-log.ts'
 import { t } from '../piik-signal/text.ts'
 
 export interface UsePiikShareViewerOptions {
@@ -30,6 +31,8 @@ export interface UsePiikShareViewerResult {
   sharingMode: 'direct' | 'relay'
   /** 当前入边的用量（多连接拓扑下没有「唯一一条 PC」）。 */
   edges: ShareEdgeStats[]
+  logs: ConnectionLogEntry[]
+  clearLogs: () => void
   retry: () => void
   pc: RTCPeerConnection | null
 }
@@ -58,19 +61,42 @@ export function usePiikShareViewer(
   const [generation, setGeneration] = useState(0)
   /** 上游是否由服务端转发；状态面板据此显示「服务器转发」。 */
   const [relaying, setRelaying] = useState(false)
+  const [logs, setLogs] = useState<ConnectionLogEntry[]>([])
+  const logBufferRef = useRef<ConnectionLogEntry[]>([])
+  const logTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const scheduleLogFlush = useCallback(() => {
+    if (logTimerRef.current !== null) return
+    // 候选事件成批到达，合并同一批日志的界面更新。
+    logTimerRef.current = setTimeout(() => {
+      logTimerRef.current = null
+      const batch = logBufferRef.current.splice(0)
+      if (batch.length > 0) {
+        setLogs((prev) => batch.reduce(appendConnectionLog, prev))
+      }
+    }, 150)
+  }, [])
   const onAutoplayBlockedRef = useRef(onAutoplayBlocked)
   useEffect(() => {
     onAutoplayBlockedRef.current = onAutoplayBlocked
   }, [onAutoplayBlocked])
 
   useEffect(() => {
+    setLogs([])
+    logBufferRef.current = []
     if (!roomId) return
     let disposed = false
+    // 同一会话可能重建端点，界面序号不能跟着端点归零。
+    let logSeq = 0
     setState(INITIAL_STATE)
     setRemoteStream(null)
     setConnectionState('new')
     setRelaying(false)
     const session = new PiikShareSession(roomId, {
+      onLog: (entry) => {
+        if (disposed) return
+        logBufferRef.current.push({ ...entry, id: ++logSeq })
+        scheduleLogFlush()
+      },
       onStatus: (status) => {
         if (disposed) return
         if (status === 'closed') {
@@ -149,8 +175,12 @@ export function usePiikShareViewer(
       sessionRef.current = null
       setRemoteStream(null)
       setRelaying(false)
+      if (logTimerRef.current !== null) {
+        clearTimeout(logTimerRef.current)
+        logTimerRef.current = null
+      }
     }
-  }, [roomId, generation])
+  }, [roomId, generation, scheduleLogFlush])
 
   // 远端流可能先于 video 元素到达，元素就位后补一次绑定。
   useEffect(() => {
@@ -169,6 +199,11 @@ export function usePiikShareViewer(
     }
   }, [remoteStream, videoRef, videoVersion])
 
+  const clearLogs = useCallback(() => {
+    logBufferRef.current = []
+    setLogs([])
+  }, [])
+
   const retry = useCallback(() => {
     // 断线后的重连交给信令层；这里只处理「彻底躺平」的手动重来。
     setGeneration((value) => value + 1)
@@ -185,6 +220,8 @@ export function usePiikShareViewer(
     state,
     sharingMode: relaying ? 'relay' : 'direct',
     edges,
+    logs,
+    clearLogs,
     retry,
     pc: sessionRef.current?.receivingPeer ?? null,
   }

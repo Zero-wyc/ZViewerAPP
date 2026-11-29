@@ -8,6 +8,8 @@ import { create } from 'zustand'
 
 const real = {
   '@/modules/subtitles/emby-mkv-match': 'modules/subtitles/emby-mkv-match.ts',
+  '@/modules/subtitles/render-metrics': 'modules/subtitles/render-metrics.ts',
+  '@/modules/subtitles/sync-payload': 'modules/subtitles/sync-payload.ts',
   '@/modules/emby/embyApi': 'modules/emby/embyApi.ts',
   '@/modules/emby/playbackMode': 'modules/emby/playbackMode.ts',
   '@/modules/emby/mediaLibraryOperation': 'modules/emby/mediaLibraryOperation.ts',
@@ -202,11 +204,11 @@ for (const kind of ['emby', 'jellyfin']) {
     let state
     const api = await load('hooks/useSubtitles.ts', {
       useSocket: () => ({}), useEffect() {}, useCallback: fn => fn, useRef: current => ({ current }),
+      useMemo: compute => compute(),
       useState(initial) {
         state = initial()
         return [state, update => { state = update(state) }]
       },
-      getDefaultSubtitleFontSize: () => 12,
       apiFetch: async path => {
         const url = new URL(path, 'https://server.example')
         requests.push(url)

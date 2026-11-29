@@ -59,9 +59,20 @@ export interface CrawlerSourceMeta {
   quality?: string
 }
 
-/** 影片元数据联合类型（ani-subs（含 Kazumi）/ CMS / 爬虫引擎） */
+/** HPP 插件条目需要带上插件与分集身份重新取流。 */
+export interface HghubSourceMeta {
+  kind: 'hghub'
+  plugin: string
+  mediaId: string
+  episodeId: string
+  playlistId?: string
+  serverId?: string
+  originalTitle?: string
+}
+
+/** 影片元数据联合类型（ani-subs（含 Kazumi）/ CMS / HGhub / 爬虫引擎） */
 export type MovieSourceMeta =
-  AniSubsSourceMeta | CmsSourceMeta | CrawlerSourceMeta
+  AniSubsSourceMeta | CmsSourceMeta | CrawlerSourceMeta | HghubSourceMeta
 
 function jsonHeaders(): Record<string, string> {
   return { 'Content-Type': 'application/json' }

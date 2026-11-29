@@ -5,7 +5,7 @@ import { apiFetch, getApiUrl } from '@/lib/api'
 export function AnimePoster({ cover, title, kind, referer, className, onError }: {
   cover?: string
   title: string
-  kind: 'kazumi' | 'anisubs' | 'cms'
+  kind: 'kazumi' | 'anisubs' | 'cms' | 'hghub'
   referer: string
   className?: string
   /** Called only when both the direct image and authenticated proxy fail. */
@@ -22,7 +22,7 @@ export function AnimePoster({ cover, title, kind, referer, className, onError }:
     if (!cover || failed !== identity) return
     const controller = new AbortController()
     let objectUrl: string | undefined
-    const params = new URLSearchParams({ url: cover, referer })
+    const params = new URLSearchParams({ url: cover, referer: kind === 'hghub' ? cover : referer })
     const fail = () => {
       if (controller.signal.aborted) return
       setProxyFailed(identity)

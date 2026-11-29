@@ -37,6 +37,15 @@ import {
   type QualityProfile,
   type VideoSenderParameterReadback,
 } from '../screen-sharing/core/quality.ts'
+import { t } from '../piik-signal/text.ts'
+import {
+  CONNECTION_LOG_LIMIT,
+  candidateFromInit,
+  describeCandidate,
+  describeSelectedPair,
+  type ConnectionLogEntry,
+  type ConnectionLogLevel,
+} from './connection-log.ts'
 
 export interface ShareEndpointHandlers {
   send: (message: PiikClientMessage) => boolean
@@ -44,6 +53,8 @@ export interface ShareEndpointHandlers {
   onStream: (connectionId: string, stream: MediaStream) => void
   onStateChange: (connectionId: string, state: RTCPeerConnectionState) => void
   onRouteFailure?: () => void
+  /** 不传就不收集连接日志。 */
+  onLog?: (entry: ConnectionLogEntry) => void
 }
 
 interface Edge {
@@ -128,6 +139,8 @@ export class ShareEndpoint {
   private closed = false
   /** 房主是否暂停了共享：暂停期间新建的边也要立刻停发。 */
   private sendingPaused = false
+  private readonly logEntries: ConnectionLogEntry[] = []
+  private logSeq = 0
 
   get receivingPeer(): RTCPeerConnection | null {
     return this.sfuReceivingPeer ?? [...this.edges.values()].find(edge => !edge.offerer)?.pc ?? null
@@ -162,6 +175,79 @@ export class ShareEndpoint {
 
   setIceConfig(config: PiikIceConfig): void {
     this.iceConfig = config
+  }
+
+  private log(
+    level: ConnectionLogLevel,
+    message: string,
+    vars?: ConnectionLogEntry['vars'],
+    detail?: string
+  ): void {
+    if (!this.handlers.onLog) return
+    const entry: ConnectionLogEntry = { id: ++this.logSeq, at: Date.now(), level, message }
+    if (vars) entry.vars = vars
+    if (detail) entry.detail = detail
+    this.logEntries.push(entry)
+    if (this.logEntries.length > CONNECTION_LOG_LIMIT) this.logEntries.shift()
+    try {
+      this.handlers.onLog(entry)
+    } catch {
+      /* 展示层异常不能打断协商。 */
+    }
+  }
+
+  connectionLog(): ConnectionLogEntry[] {
+    return [...this.logEntries]
+  }
+
+  private observeIce(edge: Edge | SfuEdge): void {
+    if (!this.handlers.onLog) return
+    const { pc, connectionId } = edge
+    pc.onicecandidateerror = (event) => {
+      if (!this.current(edge)) return
+      this.log(
+        'warn',
+        'STUN 服务器不可达：{{url}}',
+        { url: event.url || '-' },
+        `code=${event.errorCode}${event.errorText ? ` ${event.errorText}` : ''}`
+      )
+    }
+    pc.oniceconnectionstatechange = () => {
+      if (!this.current(edge)) return
+      const state = pc.iceConnectionState
+      this.log(state === 'failed' ? 'error' : 'info', 'ICE 状态：{{state}}', { state }, connectionId)
+    }
+  }
+
+  private logLocalCandidate(edge: Edge | SfuEdge, candidate: RTCIceCandidate): void {
+    if (!this.handlers.onLog) return
+    const summary = describeCandidate(candidate) ?? candidateFromInit(candidate)
+    if (summary) this.log('info', '收集到本地候选：{{candidate}}', { candidate: summary }, edge.connectionId)
+  }
+
+  private logRemoteCandidate(edge: Edge | SfuEdge, candidate: RTCIceCandidateInit): void {
+    if (!this.handlers.onLog) return
+    const summary = candidateFromInit(candidate)
+    if (summary) this.log('info', '收到远端候选：{{candidate}}', { candidate: summary }, edge.connectionId)
+  }
+
+  private async logSelectedPair(edge: Edge | SfuEdge, relay = false): Promise<void> {
+    if (!this.handlers.onLog || !this.current(edge) || typeof edge.pc.getStats !== 'function') return
+    try {
+      const report = await this.statsReport(edge)
+      if (!this.current(edge) || edge.pc.connectionState !== 'connected') return
+      const pair = describeSelectedPair(report)
+      if (!pair) return
+      this.log(
+        'ok',
+        // 服务器转发时选中的是到服务器的候选对，不能写成「打洞成功」
+        relay ? '已选中到服务器的候选对：{{local}} ↔ {{remote}}' : '打洞成功：{{local}} ↔ {{remote}}',
+        { local: pair.local, remote: pair.remote },
+        pair.rttMs === null ? edge.connectionId : `${edge.connectionId} · RTT ${pair.rttMs} ms`
+      )
+    } catch {
+      /* 统计读取失败时跳过候选对记录。 */
+    }
   }
 
   /**
@@ -396,6 +482,7 @@ export class ShareEndpoint {
 
   close(): void {
     this.closed = true
+    this.log('info', t('会话已关闭'))
     for (const edge of this.edges.values()) {
       clearTimeout(edge.recoveryTimer)
       try {
@@ -465,6 +552,7 @@ export class ShareEndpoint {
       for (const [id, edge] of this.sfuEdges) this.dropSfuEdge(id, edge)
       this.sfuRoute = route
       this.armSfuSubscribe(route)
+      this.log('warn', t('直连不可用，改为从服务器接收'), undefined, route.connectionId)
       return
     }
     if (candidate.transport !== 'direct') return
@@ -533,6 +621,7 @@ export class ShareEndpoint {
       const candidate = payload.candidate
       if (!candidate) return
       if (!edge) return
+      this.logRemoteCandidate(edge, candidate)
       if (!edge.remoteReady) {
         edge.pendingCandidates.push(candidate)
         return
@@ -586,6 +675,7 @@ export class ShareEndpoint {
       if (!candidate) return
       const edge = this.sfuEdges.get(message.connectionId) ?? this.createSfuEdge(message)
       if (!edge) return
+      this.logRemoteCandidate(edge, candidate)
       if (!edge.remoteReady) {
         edge.pendingCandidates.push(candidate)
         return
@@ -653,14 +743,19 @@ export class ShareEndpoint {
     this.sfuEdges.set(connectionId, edge)
     // 中转卡住时请服务端做 ICE 重启（subscribe），并计入会话的媒体恢复上限。
     this.armRecovery(edge, 20_000)
+    this.log('info', t('开始从服务器拉流'), undefined, connectionId)
     pc.onicecandidate = (event) => {
-      if (event.candidate) this.sendSfuSignal(edge, { kind: 'candidate', candidate: event.candidate.toJSON() })
+      if (!this.current(edge) || !event.candidate) return
+      this.logLocalCandidate(edge, event.candidate)
+      this.sendSfuSignal(edge, { kind: 'candidate', candidate: event.candidate.toJSON() })
     }
+    this.observeIce(edge)
     pc.ontrack = ({ track }) => {
       if (!this.current(edge)) return
       if (!edge.stream.getTracks().includes(track)) edge.stream.addTrack(track)
       this.incoming = edge.stream
       this.handlers.onStream(connectionId, edge.stream)
+      this.log('ok', track.kind === 'audio' ? t('收到远端声音') : t('收到远端画面'), undefined, connectionId)
       this.relayToChildren(track)
     }
     pc.onconnectionstatechange = () => {
@@ -673,11 +768,16 @@ export class ShareEndpoint {
         clearTimeout(edge.disconnectTimer)
         edge.disconnectTimer = undefined
         this.settleSfu(edge)
+        this.log('ok', t('服务器转发已建立'), undefined, connectionId)
+        void this.logSelectedPair(edge, true)
       } else if (state === 'disconnected' && !edge.disconnectTimer) {
         this.armRecovery(edge, 12_000, true)
       }
       // SFU 失败由服务端按超时判定，这里只关本地连接。
-      if (state === 'failed') this.dropSfuEdge(connectionId, edge)
+      if (state === 'failed') {
+        this.log('error', t('服务器转发失败'), undefined, connectionId)
+        this.dropSfuEdge(connectionId, edge)
+      }
     }
     return edge
   }
@@ -790,17 +890,25 @@ export class ShareEndpoint {
       void this.offer(edge, connectionId)
     }
 
+    this.log(
+      'info',
+      offerer ? t('开始建立直连（发起方）') : t('开始建立直连（接收方）'),
+      undefined,
+      connectionId
+    )
     pc.onicecandidate = (event) => {
       if (!this.current(edge)) return
       const candidate = event.candidate
       // 候选结束（null）不转发：协议允许，但服务端只认真正的候选。
       if (!candidate) return
+      this.logLocalCandidate(edge, candidate)
       this.sendSignal(remotePeerId, {
         kind: 'candidate',
         connectionId,
         candidate: candidate.toJSON(),
       })
     }
+    this.observeIce(edge)
     pc.ontrack = (event) => {
       if (!this.current(edge) || edge.offerer) return
       const track = event.track
@@ -809,12 +917,18 @@ export class ShareEndpoint {
       // 到达时会重新接管；旧边的 track 已随连接关闭而 ended。
       this.incoming = edge.stream
       this.handlers.onStream(connectionId, edge.stream)
+      this.log('ok', track.kind === 'audio' ? t('收到远端声音') : t('收到远端画面'), undefined, connectionId)
       this.relayToChildren(track)
     }
     pc.onconnectionstatechange = () => {
       if (!this.current(edge)) return
       if (!edge.offerer) this.handlers.onStateChange(connectionId, pc.connectionState)
-      if (pc.connectionState === 'connected') { clearTimeout(edge.recoveryTimer); edge.recoveryTimer = undefined; this.settle(edge, connectionId) }
+      if (pc.connectionState === 'connected') {
+        clearTimeout(edge.recoveryTimer)
+        edge.recoveryTimer = undefined
+        this.settle(edge, connectionId)
+        void this.logSelectedPair(edge)
+      }
       if (!edge.offerer && pc.connectionState === 'disconnected' && !edge.recoveryTimer) this.armRecovery(edge, 12_000)
       if (pc.connectionState === 'failed') this.fail(edge, connectionId)
     }
@@ -939,6 +1053,7 @@ export class ShareEndpoint {
     if (!this.current(edge)) return
     if (edge.reported) return
     edge.reported = true
+    this.log('error', t('直连失败，等待重新分配'), undefined, connectionId)
     if (!edge.offerer && this.upstreamPeerId === edge.remotePeerId) {
       this.handlers.send({
         type: 'route-failed',

@@ -136,6 +136,8 @@ function WebrtcWatchPage({ roomId, playerOnly }: WebrtcWatchPageProps) {
     state: shareState,
     sharingMode,
     edges,
+    logs,
+    clearLogs,
   } = usePiikShareViewer({
     roomId,
     videoRef,
@@ -340,7 +342,7 @@ function WebrtcWatchPage({ roomId, playerOnly }: WebrtcWatchPageProps) {
       }
     >
       <PlayerGestureNotice text={gestureNotice} />
-      {!inlinePiP && !isPictureInPicture && <ScreenShareDiagnostics edges={edges} overlay relaying={sharingMode === 'relay'} />}
+      {!inlinePiP && !isPictureInPicture && <ScreenShareDiagnostics edges={edges} overlay relaying={sharingMode === 'relay'} connectionLog={logs} onClearConnectionLog={clearLogs} />}
       <RemoteVideoPlayer
         videoRef={videoRef}
         setVideoRef={setVideoRef}

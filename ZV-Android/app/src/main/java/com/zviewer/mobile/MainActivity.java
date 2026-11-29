@@ -25,6 +25,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(PlayerDisplayPlugin.class);
         registerPlugin(AudioRoutingPlugin.class);
         registerPlugin(BilibiliProxyPlugin.class);
+        registerPlugin(CredentialVaultPlugin.class);
         registerPlugin(SystemMediaSessionPlugin.class);
         registerPlugin(ServerConnectionPlugin.class);
         registerPlugin(ExternalLinksPlugin.class);

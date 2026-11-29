@@ -1,5 +1,7 @@
 import { extractLiveRoomId, mapBilibiliLiveSource } from '@/modules/bilibili/live'
 import { CmsSelector } from '@/modules/cms/CmsSelector'
+import { HghubSelector } from '@/modules/hghub/HghubSelector'
+import { buildHghubProxyUrl, resolveHghubEpisode, type HghubPlaybackParams } from '@/modules/hghub'
 import { enumerateSeriesPages } from '@/modules/emby/seriesPages'
 import { logicalConnectionUrl } from '../../../../platform/connectionTransport'
 import { BiliSearchModal } from './BiliSearchModal'
@@ -33,7 +35,7 @@ import { Modal } from '@/components/ui/Modal'
 import { Tag } from '@/components/ui/Tag'
 
 import { message } from '@/components/ui/message'
-import { useRoomStore } from '@/store/roomStore'
+import { useRoomStore, type HghubSourceMeta } from '@/store/roomStore'
 import { AniSubsSelector } from '@/modules/anisubs/AniSubsSelector'
 import type { AniSubsEpisode } from '@/modules/anisubs'
 import { KazumiSelector } from '@/modules/kazumi/KazumiSelector'
@@ -118,18 +120,20 @@ type SourceType =
   | 'anime'
   | 'kazumi'
   | 'cms'
+  | 'hghub'
   | 'server-files'
 
 const CRAWLER_SEARCH_VALUE = '__crawler-search__'
-const BETA_ONLY_OPTIONS = new Set(['anime', 'kazumi', 'cms', CRAWLER_SEARCH_VALUE])
+const BETA_ONLY_OPTIONS = new Set(['anime', 'kazumi', 'cms', 'hghub', CRAWLER_SEARCH_VALUE])
 
-type CrawlLibrary = 'local' | 'anisubs' | 'kazumi' | 'cms'
+type CrawlLibrary = 'local' | 'anisubs' | 'kazumi' | 'cms' | 'hghub'
 
 const CRAWL_GROUP_SOURCES = new Set<string>([
   'crawler',
   'anime',
   'kazumi',
   'cms',
+  'hghub',
 ])
 
 const CRAWL_LIBRARY_SOURCES: Record<CrawlLibrary, SourceType> = {
@@ -137,6 +141,7 @@ const CRAWL_LIBRARY_SOURCES: Record<CrawlLibrary, SourceType> = {
   anisubs: 'anime',
   kazumi: 'kazumi',
   cms: 'cms',
+  hghub: 'hghub',
 }
 
 const CRAWL_LIBRARY_OPTIONS: { value: CrawlLibrary; label: string }[] = [
@@ -144,6 +149,7 @@ const CRAWL_LIBRARY_OPTIONS: { value: CrawlLibrary; label: string }[] = [
   { value: 'anisubs', label: 'AniSubs 番剧源' },
   { value: 'kazumi', label: 'Kazumi 番剧源' },
   { value: 'cms', label: 'TVBox 采集源' },
+  { value: 'hghub', label: 'HGhub 插件源' },
 ]
 
 /** 由当前 sourceType 反推子源（不在分组内时返回 local）。 */
@@ -151,6 +157,7 @@ function crawlLibraryOf(sourceType: SourceType): CrawlLibrary {
   if (sourceType === 'anime') return 'anisubs'
   if (sourceType === 'kazumi') return 'kazumi'
   if (sourceType === 'cms') return 'cms'
+  if (sourceType === 'hghub') return 'hghub'
   return 'local'
 }
 
@@ -169,9 +176,32 @@ const ALL_SOURCE_OPTIONS: {
   { value: 'anime', label: 'ani-subs 番剧源' },
   { value: 'kazumi', label: 'Kazumi 番剧源' },
   { value: 'cms', label: 'TVBox 采集源' },
+  { value: 'hghub', label: 'HGhub 插件源' },
   { value: 'server-files', label: '服务器文件', rootOnly: true },
   { value: CRAWLER_SEARCH_VALUE, label: '全网搜片' },
 ]
+
+async function resolveHghubSelection(plugin: string, episode: AniSubsEpisode, title: string, serverProxy: boolean) {
+  const raw = episode.playbackParams as Partial<HghubPlaybackParams> | null
+  if (!raw || typeof raw.mediaId !== 'string' || typeof raw.episodeId !== 'string') {
+    throw new Error('插件源影片元数据缺失，请重新添加该影片')
+  }
+  const params = {
+    mediaId: raw.mediaId,
+    episodeId: raw.episodeId,
+    playlistId: typeof raw.playlistId === 'string' ? raw.playlistId : undefined,
+  }
+  const resolved = await resolveHghubEpisode(plugin, params)
+  const sourceMeta: HghubSourceMeta = { kind: 'hghub', plugin, ...params, originalTitle: title }
+  return {
+    url: serverProxy ? buildHghubProxyUrl(resolved.url, resolved.headers) : resolved.url,
+    title,
+    source: 'hghub',
+    format: resolved.format,
+    serverProxy,
+    sourceMeta,
+  }
+}
 
 function extractTitleFromUrl(url: string) {
   try {
@@ -223,6 +253,7 @@ export function MoviePushPanel({ isHost }: MoviePushPanelProps) {
   // 与系统级开关两级门控。
   const [serverProxy, setServerProxy] = useState(false)
   const [cmsOpen, setCmsOpen] = useState(false)
+  const [hghubOpen, setHghubOpen] = useState(false)
   const selectedMountRef = useRef<number | null>(null)
   const [playsvideoEnabled, setPlaysvideoEnabled] = useState(false)
   // 包装 store 的 addMovie：为本面板全部添加路径统一注入 playsvideoEnabled，
@@ -238,7 +269,7 @@ export function MoviePushPanel({ isHost }: MoviePushPanelProps) {
         ...payload,
         sourceMountId: ['webdav', 'ftp', 'openlist', 'emby', 'jellyfin'].includes(payload.source ?? '') ? (payload.sourceMountId ?? selectedMountRef.current) : undefined,
         directLink: payload.source === 'mp4' ? true : payload.directLink,
-        serverProxy: ['anime', 'kazumi', 'cms'].includes(payload.source || '') ? serverProxy : payload.serverProxy,
+        serverProxy: ['anime', 'kazumi', 'cms', 'hghub'].includes(payload.source || '') ? serverProxy : payload.serverProxy,
         playsvideoEnabled:
           payload.source === 'bilibili' ? true : playsvideoEnabled,
       }),
@@ -439,9 +470,46 @@ export function MoviePushPanel({ isHost }: MoviePushPanelProps) {
     }
   }, [])
 
+  const handleSelectHghubEpisode = useCallback(
+    async (plugin: string, episode: AniSubsEpisode, title: string): Promise<string[]> => {
+      if (!isHost || !roomId) {
+        if (!isHost) message.info('只有房主可以播放影片')
+        else message.error('未连接房间')
+        return []
+      }
+      const revision = useRoomStore.getState().roomSessionRevision
+      setLoading(true)
+      try {
+        const payload = await resolveHghubSelection(plugin, episode, title, serverProxy)
+        if (useRoomStore.getState().roomSessionRevision !== revision) return []
+        useRoomStore.getState().setPendingPreviewPlay({
+          url: payload.url,
+          title,
+          sourceType: 'hghub',
+          format: payload.format,
+          playsvideoEnabled,
+          noProxyFallback: !serverProxy,
+        })
+        await addMovie(roomId, payload)
+        if (useRoomStore.getState().roomSessionRevision !== revision) return []
+        message.success('已开始播放并加入列表')
+        void fetchMovies(roomId).catch((err) => {
+          console.error('[MoviePushPanel] fetchMovies after hghub preview failed:', err)
+        })
+        return [episode.id]
+      } catch (err) {
+        message.error(err instanceof Error ? err.message : '加载番剧集数失败')
+        return []
+      } finally {
+        setLoading(false)
+      }
+    },
+    [addMovie, fetchMovies, isHost, playsvideoEnabled, roomId, serverProxy]
+  )
+
   const handleSelectAnimeEpisodes = useCallback(
     async (
-      kind: 'anime' | 'kazumi' | 'cms',
+      kind: 'anime' | 'kazumi' | 'cms' | 'hghub',
       items: { sourceId: string; episode: AniSubsEpisode; title: string }[]
     ): Promise<string[]> => {
       if (!isHost || !roomId) {
@@ -468,6 +536,10 @@ export function MoviePushPanel({ isHost }: MoviePushPanelProps) {
                   originalTitle: item.title,
                 },
               })
+            } else if (kind === 'hghub') {
+              const payload = await resolveHghubSelection(item.sourceId, item.episode, item.title, serverProxy)
+              if (!current()) break
+              await addMovie(roomId, payload)
             } else if (kind === 'cms') {
               const params = item.episode.playbackParams
               await addMovie(roomId, {
@@ -507,7 +579,7 @@ export function MoviePushPanel({ isHost }: MoviePushPanelProps) {
       }
       return added
     },
-    [isHost, roomId, addMovie, fetchMovies]
+    [isHost, roomId, addMovie, fetchMovies, serverProxy]
   )
 
   useEffect(() => {
@@ -1520,6 +1592,7 @@ export function MoviePushPanel({ isHost }: MoviePushPanelProps) {
     }
 
     if (sourceType === 'cms') return <Button variant="primary" block disabled={!isHost} onClick={() => setCmsOpen(true)}>搜索影片</Button>
+    if (sourceType === 'hghub') return <Button variant="primary" block disabled={!isHost} onClick={() => setHghubOpen(true)}>搜索影片</Button>
 
     if (sourceType === 'kazumi') {
       return (
@@ -1784,6 +1857,7 @@ export function MoviePushPanel({ isHost }: MoviePushPanelProps) {
     }
 
     if (sourceType === 'cms') return <p className="text-sm">搜索已配置的 TVBox JSON 采集站，选择播放组及集数加入片单。</p>
+    if (sourceType === 'hghub') return <p className="text-sm">从 HGhub 插件源（HPP 协议）搜索影片并选择集数播放。</p>
 
     if (sourceType === 'anime') {
       return (
@@ -2032,7 +2106,7 @@ export function MoviePushPanel({ isHost }: MoviePushPanelProps) {
           {/* 本地规则库的搜索在主按钮里完成，不再显示通用「添加」按钮 */}
           {sourceType !== 'crawler' && renderActionButton()}
 
-          {['anime', 'kazumi', 'cms'].includes(sourceType) && <PlaybackOptionToggle label="服务器中转"
+          {['anime', 'kazumi', 'cms', 'hghub'].includes(sourceType) && <PlaybackOptionToggle label="服务器中转"
             description="关闭（默认）：一律直连源站，服务器零媒体流量，带防盗链的源需开启才能播放。开启：媒体流一律经服务器中转，兼容性最好但占用服务器流量。"
             checked={serverProxy} disabled={!isHost} onChange={setServerProxy} />}
           {sourceType !== 'bilibili' && sourceType !== 'crawler' && <PlaybackOptionToggle label="浏览器转码引擎"
@@ -2199,6 +2273,19 @@ export function MoviePushPanel({ isHost }: MoviePushPanelProps) {
 
       {sourceType === 'cms' && <CmsSelector open={cmsOpen} onOpenChange={setCmsOpen}
         onSelectEpisodes={items => handleSelectAnimeEpisodes('cms', items)} disabled={!isHost || loading} />}
+      {sourceType === 'hghub' && (
+        <HghubSelector
+          open={hghubOpen}
+          onOpenChange={setHghubOpen}
+          onSelectEpisodes={(items) => {
+            const [item] = items
+            return items.length === 1 && item
+              ? handleSelectHghubEpisode(item.sourceId, item.episode, item.title)
+              : handleSelectAnimeEpisodes('hghub', items)
+          }}
+          disabled={!isHost || loading}
+        />
+      )}
       {sourceType === 'anime' && (
         <AniSubsSelector
           open={animeOpen}

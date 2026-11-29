@@ -14,7 +14,7 @@ export function MovieRuntimeSettings({ movie, isHost }: { movie: Movie; isHost: 
   const canEdit = isHost && !!user && (user.role === 'root' || String(user.id) === String(owner))
   const busy = operation?.status === 'saving' || operation?.status === 'applying'
   const embyLike = movie.sourceType === 'emby' || movie.sourceType === 'jellyfin'
-  const showServerProxy = ['anime', 'kazumi', 'cms'].includes(movie.sourceType) || canSwitchEmbyPlayback(movie)
+  const showServerProxy = ['anime', 'kazumi', 'cms', 'hghub'].includes(movie.sourceType) || canSwitchEmbyPlayback(movie)
   const serverProxy = embyLike ? movie.directLink !== true : movie.serverProxy === true
   const save = async (payload: { serverProxy?: boolean; playsvideoEnabled?: boolean }) => {
     if (!canEdit) return

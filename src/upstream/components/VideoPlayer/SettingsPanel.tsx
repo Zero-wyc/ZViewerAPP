@@ -17,7 +17,11 @@ import { Button } from '@/components/ui/Button'
 import { FontPickerPanel } from '@/components/ui/FontPicker'
 import { cn } from '@/lib/utils'
 import type { SubtitleTrack, EmbeddedTrackInfo } from '@/hooks/useSubtitles'
-import { getDefaultSubtitleFontSize } from '@/modules/subtitles/defaults'
+import {
+  SUBTITLE_FONT_SCALE_DEFAULT,
+  SUBTITLE_FONT_SCALE_MAX,
+  SUBTITLE_FONT_SCALE_MIN,
+} from '@/modules/subtitles/render-metrics'
 import {
   DanmakuStylePanel,
   DanmakuAdvancedSettings,
@@ -55,7 +59,8 @@ interface SettingsPanelProps {
   subtitleEnabled?: boolean
   subtitleTracks?: SubtitleTrack[]
   activeTrackIndex?: number
-  subtitleFontSize?: number
+  /** 字幕字号：画面高度百分比（2~12） */
+  subtitleFontScale?: number
   subtitleOffset?: number
   subtitleShiftX?: number
   subtitleShiftY?: number
@@ -72,7 +77,7 @@ interface SettingsPanelProps {
     filename: string,
     format: string
   ) => void
-  onChangeSubtitleFontSize?: (size: number) => void
+  onChangeSubtitleFontScale?: (scale: number) => void
   onChangeSubtitleOffset?: (offset: number) => void
   onChangeSubtitleShiftX?: (shiftX: number) => void
   onChangeSubtitleShiftY?: (shiftY: number) => void
@@ -107,7 +112,7 @@ export function SettingsPanel(props: SettingsPanelProps) {
     subtitleEnabled,
     subtitleTracks,
     activeTrackIndex,
-    subtitleFontSize,
+    subtitleFontScale,
     subtitleOffset,
     subtitleShiftX,
     subtitleShiftY,
@@ -120,7 +125,7 @@ export function SettingsPanel(props: SettingsPanelProps) {
     onAddSubtitleUrl,
     onAddSubtitleFile,
     onAddSubtitleContent,
-    onChangeSubtitleFontSize,
+    onChangeSubtitleFontScale,
     onChangeSubtitleOffset,
     onChangeSubtitleShiftX,
     onChangeSubtitleShiftY,
@@ -273,12 +278,12 @@ export function SettingsPanel(props: SettingsPanelProps) {
             <Slider
               label="字号"
               size="sm"
-              value={subtitleFontSize ?? getDefaultSubtitleFontSize()}
-              min={12}
-              max={50}
-              step={1}
-              valueFormatter={(v) => `${v}px`}
-              onChange={(v) => onChangeSubtitleFontSize?.(v)}
+              value={subtitleFontScale ?? SUBTITLE_FONT_SCALE_DEFAULT}
+              min={SUBTITLE_FONT_SCALE_MIN}
+              max={SUBTITLE_FONT_SCALE_MAX}
+              step={0.5}
+              valueFormatter={(v) => `${v}%`}
+              onChange={(v) => onChangeSubtitleFontScale?.(v)}
             />
             <Slider
               label="描边"
@@ -740,7 +745,7 @@ export function SettingsPanel(props: SettingsPanelProps) {
                   </div>
                 )}
                 {/* 高级设置入口（字号 / 时间偏移 / 水平位移 / 字体在延伸面板中） */}
-                {(onChangeSubtitleFontSize ||
+                {(onChangeSubtitleFontScale ||
                   onChangeSubtitleOffset ||
                   onChangeSubtitleShiftX ||
                   onChangeSubtitleFontFamily) && (

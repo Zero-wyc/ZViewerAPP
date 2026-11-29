@@ -14,3 +14,18 @@
 .screen-share-diagnostics[data-overlay] { position: absolute; top: 8px; right: 8px; z-index: 30; margin: 0; max-width: min(300px, calc(100% - 16px)); color: #fff; background: rgba(20, 22, 23, .94); border-radius: 6px; padding: 0 10px; }
 .screen-share-diagnostics[data-overlay] .screen-share-diagnostics-content { max-height: min(300px, 55dvh); overflow-y: auto; }
 .screen-share-diagnostics summary:focus-visible { outline: 2px solid var(--appearance-accent, #65d59b); outline-offset: 2px; }
+.screen-share-log { border-top: 1px solid var(--appearance-line, #62696d); padding-top: 4px; }
+.screen-share-log-header { display: flex; align-items: center; gap: 4px; }
+.screen-share-log-header button { display: inline-flex; align-items: center; gap: 4px; min-height: 32px; padding: 0 5px; color: inherit; font: inherit; cursor: pointer; }
+.screen-share-log-header button:first-child { margin-right: auto; padding-left: 0; text-align: left; }
+.screen-share-log-header button[aria-expanded="true"] svg { transform: rotate(180deg); }
+.screen-share-log-header button:focus-visible { outline: 2px solid var(--appearance-accent, #65d59b); }
+.screen-share-log-list { max-height: 180px; overflow-y: auto; padding-right: 4px; }
+.screen-share-log-row { display: grid; grid-template-columns: auto 6px minmax(0, 1fr); gap: 5px; padding: 2px 0; line-height: 1.45; }
+.screen-share-log-row time, .screen-share-log-row small { font-family: monospace; font-size: 11px; opacity: .72; }
+.screen-share-log-row time { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.screen-share-log-dot { width: 6px; height: 6px; margin-top: 6px; border-radius: 50%; background: #9ca3af; }
+.screen-share-log-dot[data-level="ok"] { background: #22c55e; }
+.screen-share-log-dot[data-level="warn"] { background: #f59e0b; }
+.screen-share-log-dot[data-level="error"] { background: #ef4444; }
+.screen-share-log-copy-buffer { position: fixed; top: 0; left: 0; width: 1px; height: 1px; opacity: 0; pointer-events: none; }

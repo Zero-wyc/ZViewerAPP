@@ -5,6 +5,7 @@ import {
   ArrowLeft,
   ArrowRight,
   Cast,
+  Check,
   CheckCircle2,
   ChevronDown,
   Eye,
@@ -18,6 +19,7 @@ import {
   RefreshCw,
   Server,
   ShieldCheck,
+  Trash2,
   UserRound,
   UsersRound,
   Wifi,
@@ -29,6 +31,7 @@ import { useAuthStore } from '@/store/authStore'
 import { useSocket, resetSocket } from '@/hooks/useSocket'
 import { useSystemSettingsStore } from '@/store/systemSettingsStore'
 import { normalizeServerUrl } from './mobile/serverUrl'
+import { listSavedServers, readSavedPassword, rememberServer, removeSavedServer, retryPendingCredentialRemovals, type SavedServer } from './mobile/savedServers'
 import { useNativeBack } from './mobile/useNativeBack'
 import { BilibiliAccount } from './mobile/BilibiliAccount'
 import { AppIcon } from './mobile/AppIcon'
@@ -113,6 +116,15 @@ export default function App() {
   const [allowUntrusted, setAllowUntrusted] = useState(readServerPolicy(serverUrl))
   const [selectedAddress, setSelectedAddress] = useState('')
   const connectionAttempt = useRef<AbortController | null>(null)
+  const [savedServers, setSavedServers] = useState(listSavedServers)
+  const [serverMenuOpen, setServerMenuOpen] = useState(false)
+  const [selectedCandidateId, setSelectedCandidateId] = useState<string | null>(null)
+  const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null)
+  const [readingSavedPassword, setReadingSavedPassword] = useState(false)
+  const passwordRead = useRef(0)
+  const savedPasswordUrl = useRef('')
+  /** 表单里的密码来自（或已保存到）哪个候选；删除该候选时连同表单副本一起清掉。 */
+  const passwordCandidateId = useRef<string | null>(null)
   const [mode, setMode] = useState<LoginMode>('account')
   const [username, setUsername] = useState(previousSession?.user.role === 'guest' ? '' : previousSession?.user.username || '')
   const [password, setPassword] = useState('')
@@ -264,9 +276,18 @@ export default function App() {
   useEffect(() => {
     if (restoreStarted.current) return
     restoreStarted.current = true
+    void Promise.resolve().then(retryPendingCredentialRemovals).catch(() => console.warn('待清除凭据补删失败'))
     if (!previousSession) {
       setRestoring(false)
       return
+    }
+    if (!savedServers.length) {
+      const { serverUrl: address, user } = previousSession
+      const loginMode = user.role === 'guest' ? 'guest' : 'account'
+      void rememberServer({
+        address, resolvedUrl: address, addressMode: 'auto', allowUntrusted: readServerPolicy(address),
+        loginMode, username: loginMode === 'guest' ? '' : user.username,
+      }).then(setSavedServers).catch(() => console.warn('候选服务器保存失败'))
     }
 
     void (async () => {
@@ -292,16 +313,91 @@ export default function App() {
     })()
   }, [])
 
+  const cancelPasswordRead = () => {
+    ++passwordRead.current
+    setReadingSavedPassword(false)
+  }
+
+  const clearServerSelection = () => {
+    connectionAttempt.current?.abort()
+    cancelPasswordRead()
+    setSelectedAddress('')
+    setSelectedCandidateId(null)
+    if (savedPasswordUrl.current) {
+      savedPasswordUrl.current = ''
+      passwordCandidateId.current = null
+      setPassword('')
+    }
+  }
+
+  /** 候选的证书例外只在该 origin 的例外仍有效时生效：撤销后不能被旧候选重新打开。 */
+  const candidateAllowsUntrusted = (entry: SavedServer) => entry.allowUntrusted && readServerPolicy(entry.resolvedUrl)
+
+  const applySavedServer = async (entry: SavedServer) => {
+    connectionAttempt.current?.abort()
+    const read = ++passwordRead.current
+    savedPasswordUrl.current = ''
+    passwordCandidateId.current = null
+    setServerUrl(entry.address)
+    setAddressMode(entry.addressMode)
+    setAllowUntrusted(candidateAllowsUntrusted(entry))
+    setMode(entry.loginMode)
+    setUsername(entry.username)
+    setPassword('')
+    setShowPassword(false)
+    setSelectedAddress(entry.resolvedUrl)
+    setSelectedCandidateId(entry.id)
+    setServerMenuOpen(false)
+    setPendingDeleteId(null)
+    setError('')
+    setReadingSavedPassword(entry.hasPassword)
+    const secret = await readSavedPassword(entry)
+    if (read !== passwordRead.current) return
+    savedPasswordUrl.current = secret ? entry.resolvedUrl : ''
+    passwordCandidateId.current = secret ? entry.id : null
+    setPassword(secret)
+    setReadingSavedPassword(false)
+  }
+
+  const deleteSavedServer = async (id: string) => {
+    setPendingDeleteId(null)
+    if (id === selectedCandidateId || id === passwordCandidateId.current) {
+      cancelPasswordRead()
+      savedPasswordUrl.current = ''
+      passwordCandidateId.current = null
+      setPassword('')
+    }
+    if (id === selectedCandidateId) {
+      setSelectedAddress('')
+      setSelectedCandidateId(null)
+    }
+    setSavedServers(servers => servers.filter(server => server.id !== id))
+    try {
+      setSavedServers(await removeSavedServer(id))
+    } catch {
+      setSavedServers(listSavedServers())
+      console.warn('候选服务器删除失败')
+    }
+  }
+
   const handleLogin = async (event: FormEvent) => {
     event.preventDefault()
-    if (loading) return
+    if (loading || readingSavedPassword) return
     setError('')
     setLoading(true)
     const attempt = new AbortController()
     connectionAttempt.current?.abort()
     connectionAttempt.current = attempt
+    const candidate = savedServers.find(server => server.id === selectedCandidateId && server.resolvedUrl === selectedAddress)
+    let bindingCandidate = false
+    let fetchingCandidate = false
     try {
       resetSocket()
+      if (candidate) {
+        bindingCandidate = true
+        await applyServerPolicy(selectedAddress, allowUntrusted && selectedAddress.startsWith('https:'))
+        bindingCandidate = false
+      }
       const normalizedServer = selectedAddress || await selectServer(serverUrl, addressMode, allowUntrusted, attempt.signal)
       attempt.signal.throwIfAborted()
       if (selectedAddress !== normalizedServer) { setSelectedAddress(normalizedServer); return }
@@ -313,19 +409,36 @@ export default function App() {
       setCustomSocketUrl(normalizedServer)
       resetSessionExpired()
       if (!normalizedServer) throw new Error('请输入服务端地址')
+      if (savedPasswordUrl.current && savedPasswordUrl.current !== normalizedServer) {
+        savedPasswordUrl.current = ''
+        setPassword('')
+        if (mode === 'account') throw new Error('请输入用户名和密码')
+      }
       if (mode === 'account' && (!username.trim() || !password)) {
         throw new Error('请输入用户名和密码')
       }
 
       const endpoint = mode === 'guest' ? '/api/auth/guest' : '/api/auth/login'
-      const response = await fetch(connectionUrl(`${normalizedServer}${endpoint}`), {
+      const loginUrl = `${normalizedServer}${endpoint}`
+      const transportUrl = connectionUrl(loginUrl)
+      fetchingCandidate = Boolean(candidate)
+      const response = await fetch(transportUrl, {
         method: 'POST',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
         body: mode === 'guest' ? '{}' : JSON.stringify({ username: username.trim(), password }),
+        // 带密码的请求不跟随重定向：307/308 会把请求体原样转发到 Location 指向的其他服务器。
+        redirect: mode === 'guest' ? 'follow' : 'error',
         signal: AbortSignal.any([attempt.signal, AbortSignal.timeout(15000)]),
       })
+      if (candidate && transportUrl !== loginUrl && response.status === 502) {
+        // 安卓通道返回固定错误正文，鸿蒙通道返回空正文。
+        const body = (await response.clone().text()).trim()
+        if (!body || body === '服务器连接失败') throw new TypeError('本地服务器连接通道不可用')
+      }
       const data = (await response.json().catch(() => ({}))) as AuthResponse
+      attempt.signal.throwIfAborted()
+      fetchingCandidate = false
       if (!response.ok || !data.success || !data.user || !data.accessToken) {
         throw new Error(data.message || `登录失败 (${response.status})`)
       }
@@ -338,10 +451,36 @@ export default function App() {
         user: data.user,
       }
       persistSession(nextSession)
+      // 表单密码此后绑定到实际登录的服务器：换地址时会被清空，不会发往别处。
+      // 已有同一账号的候选时立即绑定，不等后台保存完成（期间退出并删除候选也能清掉表单密码）。
+      if (mode === 'account') {
+        savedPasswordUrl.current = normalizedServer
+        passwordCandidateId.current = savedServers.find(server => server.resolvedUrl === normalizedServer &&
+          server.loginMode === 'account' && server.username === username.trim())?.id ?? null
+      }
+      const entry = {
+        address: serverUrl.trim(), resolvedUrl: normalizedServer, addressMode, allowUntrusted,
+        loginMode: mode, username: mode === 'account' ? username.trim() : '',
+      }
+      void rememberServer(entry, mode === 'account' ? password : undefined).then(servers => {
+        setSavedServers(servers)
+        const saved = servers.find(server => server.resolvedUrl === entry.resolvedUrl &&
+          server.loginMode === entry.loginMode && server.username === entry.username)
+        if (saved && mode === 'account' && passwordCandidateId.current === null &&
+            savedPasswordUrl.current === entry.resolvedUrl) passwordCandidateId.current = saved.id
+        if (!attempt.signal.aborted) setSelectedCandidateId(saved?.id ?? null)
+      }).catch(() => console.warn('候选服务器保存失败'))
       setScreen('rooms')
       await Promise.all([loadRooms(nextSession), loadPublicSettings(nextSession)])
     } catch (requestError) {
-      setError(statusMessage(requestError))
+      if (!attempt.signal.aborted && (bindingCandidate || (fetchingCandidate &&
+          (requestError instanceof TypeError || (requestError instanceof Error && requestError.name === 'TimeoutError'))))) {
+        setSelectedAddress('')
+        setSelectedCandidateId(null)
+        setError('无法连接已保存的服务器地址，请重新检测')
+      } else {
+        setError(statusMessage(requestError))
+      }
     } finally {
       setLoading(false)
     }
@@ -415,6 +554,7 @@ export default function App() {
 
   const resetConnection = () => {
     connectionAttempt.current?.abort()
+    cancelPasswordRead()
     if (session) void revokeServerConnection(session.serverUrl)
     useSystemSettingsStore.getState().invalidate()
     resetSocket()
@@ -425,6 +565,9 @@ export default function App() {
     setRooms([])
     setError('')
     setSelectedAddress('')
+    setSelectedCandidateId(null)
+    setServerMenuOpen(false)
+    setPendingDeleteId(null)
     setShowPassword(false)
     setScreen('connect')
     navigate('/', { replace: true })
@@ -474,19 +617,59 @@ export default function App() {
                 placeholder="例如 192.168.1.10:3333"
                 value={serverUrl}
                 disabled={loading}
-                onChange={(event) => { connectionAttempt.current?.abort(); setServerUrl(event.target.value); setSelectedAddress(''); setAllowUntrusted(readServerPolicy(event.target.value)) }}
+                onChange={(event) => { clearServerSelection(); setServerUrl(event.target.value); setAllowUntrusted(readServerPolicy(event.target.value)) }}
               />
+              <button className="icon-button server-candidate-toggle" type="button" aria-label="选择已保存的服务器"
+                aria-expanded={serverMenuOpen} disabled={loading}
+                onClick={() => { setServerMenuOpen(!serverMenuOpen); setPendingDeleteId(null) }}>
+                <ChevronDown size={19} aria-hidden="true" />
+              </button>
             </div>
+            {serverMenuOpen && (
+              <ul className="server-candidates">
+                {!savedServers.length && <li className="server-candidates-empty">暂无已保存的服务器，登录成功后会自动保存</li>}
+                {savedServers.map(entry => {
+                  const selected = selectedCandidateId === entry.id
+                  return (
+                    <li className="server-candidate" key={entry.id}>
+                      {pendingDeleteId === entry.id ? (
+                        <div className="server-candidate-confirm">
+                          <span>删除后不再保存此服务器的账号密码</span>
+                          <button type="button" disabled={loading} onClick={() => deleteSavedServer(entry.id)}>删除</button>
+                          <button type="button" disabled={loading} onClick={() => setPendingDeleteId(null)}>取消</button>
+                        </div>
+                      ) : (
+                        <>
+                          <button className="server-candidate-main" type="button" aria-pressed={selected}
+                            disabled={loading} onClick={() => applySavedServer(entry)}>
+                            <span>{entry.resolvedUrl}</span>
+                            <small className="server-candidate-meta">
+                              {entry.loginMode === 'guest' ? '游客' : `账号 ${entry.username}`}
+                              {candidateAllowsUntrusted(entry) && ' · 证书例外'}
+                            </small>
+                            {selected && <Check size={17} aria-hidden="true" />}
+                          </button>
+                          <button className="icon-button server-candidate-delete" type="button" disabled={loading}
+                            aria-label={`删除 ${entry.resolvedUrl} 的保存信息`} onClick={() => setPendingDeleteId(entry.id)}>
+                            <Trash2 size={17} aria-hidden="true" />
+                          </button>
+                        </>
+                      )}
+                    </li>
+                  )
+                })}
+              </ul>
+            )}
 
             <label className="field-label" htmlFor="address-mode">连接模式</label>
             <div className="input-shell connection-mode-field">
               <Globe2 size={19} aria-hidden="true" />
-              <select id="address-mode" value={addressMode} disabled={loading} onChange={event => { setAddressMode(event.target.value as 'auto' | 'custom'); setSelectedAddress('') }}>
+              <select id="address-mode" value={addressMode} disabled={loading} onChange={event => { clearServerSelection(); setAddressMode(event.target.value as 'auto' | 'custom') }}>
                 <option value="auto">自动（优先 HTTPS）</option><option value="custom">自定义完整地址</option>
               </select>
               <ChevronDown size={18} aria-hidden="true" />
             </div>
-            <label className="connection-certificate-option"><input type="checkbox" checked={allowUntrusted} disabled={loading} onChange={event => { setAllowUntrusted(event.target.checked); setSelectedAddress('') }} /><span>允许此服务器使用不受信任的证书</span></label>
+            <label className="connection-certificate-option"><input type="checkbox" checked={allowUntrusted} disabled={loading} onChange={event => { clearServerSelection(); setAllowUntrusted(event.target.checked) }} /><span>允许此服务器使用不受信任的证书</span></label>
             {allowUntrusted && <p className="field-label connection-certificate-note">仅为当前服务器启用证书例外；独立语音服务器仍验证证书。</p>}
             {selectedAddress && <p className="field-label">连接地址：{selectedAddress}</p>}
             <div className="mode-switch" role="tablist" aria-label="登录方式">
@@ -529,7 +712,7 @@ export default function App() {
                     autoComplete="current-password"
                     placeholder="密码"
                     value={password}
-                    onChange={(event) => setPassword(event.target.value)}
+                    onChange={(event) => { cancelPasswordRead(); setPassword(event.target.value) }}
                   />
                   <button
                     className="icon-button"
@@ -553,7 +736,7 @@ export default function App() {
 
             {error && <div className="error-banner">{error}</div>}
 
-            <button className="primary-button" type="submit" disabled={loading}>
+            <button className="primary-button" type="submit" disabled={loading || readingSavedPassword}>
               {loading ? <RefreshCw className="spin" size={19} /> : <LogIn size={19} />}
               {loading ? '正在连接' : !selectedAddress ? '检测服务器地址' : mode === 'guest' ? '游客登录' : '登录并选择房间'}
               {!loading && <ArrowRight size={19} />}

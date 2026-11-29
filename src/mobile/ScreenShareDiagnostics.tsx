@@ -1,5 +1,8 @@
+import { useEffect, useRef, useState } from 'react'
 import { Activity, ChevronDown } from 'lucide-react'
 import { aggregateEdgeStats, type ShareEdgeStats } from '@/modules/screen-sharing/core/edge-stats'
+import { t } from '@/i18n'
+import type { ConnectionLogEntry } from '@/modules/piik-share/connection-log'
 import type { ScreenShareSettings } from '../platform/contracts'
 import './screen-share-diagnostics.css'
 
@@ -7,7 +10,86 @@ const stateLabels = { new: '等待', connecting: '连接中', connected: '已连
 const reasons = { none: '无', cpu: '编码性能', bandwidth: '带宽', other: '其他' }
 const number = (value: number | null | undefined, suffix: string, digits = 0) => value == null || !Number.isFinite(value) ? '暂无' : `${value.toFixed(digits)} ${suffix}`
 
-export function ScreenShareDiagnostics({ edges, settings, overlay = false, relaying = false }: { edges: ShareEdgeStats[]; settings?: ScreenShareSettings; overlay?: boolean; relaying?: boolean }) {
+function formatClock(at: number): string {
+  const date = new Date(at)
+  const pad = (value: number, length = 2) => String(value).padStart(length, '0')
+  return `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}.${pad(date.getMilliseconds(), 3)}`
+}
+
+async function copyLogs(text: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(text)
+    return true
+  } catch {
+    const textarea = document.createElement('textarea')
+    textarea.value = text
+    textarea.readOnly = true
+    textarea.className = 'screen-share-log-copy-buffer'
+    const focused = document.activeElement
+    document.body.append(textarea)
+    try {
+      textarea.select()
+      return document.execCommand('copy')
+    } catch {
+      return false
+    } finally {
+      textarea.remove()
+      if (focused instanceof HTMLElement) focused.focus({ preventScroll: true })
+    }
+  }
+}
+
+function ConnectionLogSection({ entries, onClear }: { entries: ConnectionLogEntry[]; onClear?: () => void }) {
+  const [open, setOpen] = useState(false)
+  const [copied, setCopied] = useState(false)
+  const listRef = useRef<HTMLDivElement>(null)
+  const pinnedRef = useRef(true)
+  useEffect(() => {
+    const list = listRef.current
+    if (list && pinnedRef.current) list.scrollTop = list.scrollHeight
+  }, [entries, open])
+  useEffect(() => {
+    if (!copied) return
+    const timer = setTimeout(() => setCopied(false), 1500)
+    return () => clearTimeout(timer)
+  }, [copied])
+
+  const copy = async () => {
+    const text = entries.map((entry) => {
+      const line = `${formatClock(entry.at)} [${entry.level.toUpperCase()}] ${t(entry.message, entry.vars)}`
+      return entry.detail ? `${line}  (${entry.detail})` : line
+    }).join('\n')
+    if (await copyLogs(text)) setCopied(true)
+  }
+  return <section className="screen-share-log">
+    <div className="screen-share-log-header">
+      <button type="button" aria-expanded={open} onClick={() => {
+        pinnedRef.current = true
+        setOpen(!open)
+      }}>连接日志 <ChevronDown size={14} aria-hidden="true" /></button>
+      <button type="button" onClick={copy}>{copied ? '已复制' : '复制'}</button>
+      {onClear && <button type="button" onClick={onClear}>清空</button>}
+    </div>
+    {open && <div className="screen-share-log-list" ref={listRef} onScroll={({ currentTarget: list }) => {
+      pinnedRef.current = list.scrollTop + list.clientHeight >= list.scrollHeight - 8
+    }}>
+      {entries.map((entry) => <div className="screen-share-log-row" key={entry.id}>
+        <time>{formatClock(entry.at)}</time>
+        <span className="screen-share-log-dot" data-level={entry.level} role="img" aria-label={entry.level} />
+        <span>{t(entry.message, entry.vars)}{entry.detail && <> <small>{entry.detail}</small></>}</span>
+      </div>)}
+    </div>}
+  </section>
+}
+
+export function ScreenShareDiagnostics({ edges, settings, overlay = false, relaying = false, connectionLog, onClearConnectionLog }: {
+  edges: ShareEdgeStats[]
+  settings?: ScreenShareSettings
+  overlay?: boolean
+  relaying?: boolean
+  connectionLog?: ConnectionLogEntry[]
+  onClearConnectionLog?: () => void
+}) {
   const aggregate = aggregateEdgeStats(edges)
   return <details className="screen-share-diagnostics" data-overlay={overlay || undefined}>
     <summary><Activity size={16} aria-hidden="true" /><span>连接与画质</span><ChevronDown size={16} aria-hidden="true" /></summary>
@@ -32,6 +114,7 @@ export function ScreenShareDiagnostics({ edges, settings, overlay = false, relay
           <dt>编码</dt><dd>{number(edge.stats.encodeMsPerFrame, 'ms/帧', 1)} · 受限 {edge.stats.qualityLimitationReason ? reasons[edge.stats.qualityLimitationReason] : '暂无'}</dd>
         </dl>
       </div>)}
+      {connectionLog && connectionLog.length > 0 && <ConnectionLogSection entries={connectionLog} onClear={onClearConnectionLog} />}
     </div>
   </details>
 }
