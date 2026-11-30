@@ -8,7 +8,7 @@
  * 设计原则：libass 就绪前先由兼容层顶着，就绪后无缝切走；任一步失败都退回
  * 兼容层——绝不出现「字幕整个消失」。
  */
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { ParsedCue } from '@/lib/subtitleParser'
 import {
   detectLibassSupport,
@@ -36,6 +36,7 @@ interface SubtitleLayerProps {
   /** 轨道标识：变化时重建 libass 实例并重置就绪/失败状态 */
   trackKey: string
   rendererPreference: SubtitleRendererPreference
+  onLibassActiveChange?: (active: boolean) => void
 }
 
 export function SubtitleLayer({
@@ -52,44 +53,55 @@ export function SubtitleLayer({
   track,
   trackKey,
   rendererPreference,
+  onLibassActiveChange,
 }: SubtitleLayerProps) {
   // 能力探测只做一次：运行期不会突然多出 OffscreenCanvas
   const [support] = useState<LibassSupportResult>(() => detectLibassSupport())
-  /** 已就绪的轨道 key（libass 画布已出字） */
-  const [readyKey, setReadyKey] = useState<string | null>(null)
-  /** 初始化失败过的轨道 key（本轨永久回退兼容层，切轨重试） */
-  const [failedKey, setFailedKey] = useState<string | null>(null)
+  const source = track?.source?.text
 
   const renderer = resolveSubtitleRenderer({
     preference: rendererPreference,
     supported: support.supported,
     bitmap: Boolean(track?.bitmap),
-    hasSource: Boolean(track?.source?.text),
+    hasSource: Boolean(source),
     sourceComplete: track?.sourceComplete !== false,
   })
 
-  const wantLibass = enabled && renderer === 'libass' && failedKey !== trackKey
-  const libassReady = wantLibass && readyKey === trackKey
+  const useLibass = enabled && renderer === 'libass' && Boolean(video)
+  const session = useMemo(
+    () => (useLibass ? { video, source, trackKey } : null),
+    [useLibass, video, source, trackKey]
+  )
+  const [status, setStatus] = useState<{
+    session: typeof session
+    ready: boolean
+  } | null>(null)
+  const wantLibass = session !== null && (status?.session !== session || status.ready)
+  const libassReady = wantLibass && status?.session === session && status.ready
 
-  const handleReady = useCallback(() => setReadyKey(trackKey), [trackKey])
+  const handleReady = useCallback(() => setStatus({ session, ready: true }), [session])
   const handleUnavailable = useCallback(
     (reason: string) => {
       console.warn(
         `[subtitle] libass 不可用，回退兼容模式（${reason}）：${trackKey}`
       )
-      setFailedKey(trackKey)
+      setStatus({ session, ready: false })
     },
-    [trackKey]
+    [session, trackKey]
   )
+
+  useEffect(() => {
+    onLibassActiveChange?.(libassReady)
+  }, [libassReady, onLibassActiveChange])
+  useEffect(() => () => onLibassActiveChange?.(false), [onLibassActiveChange])
 
   return (
     <>
-      {wantLibass && track?.source?.text ? (
+      {wantLibass && source ? (
         <LibassSubtitleLayer
           key={trackKey}
           video={video}
-          source={track.source.text}
-          trackKey={trackKey}
+          source={source}
           offset={offset}
           onReady={handleReady}
           onUnavailable={handleUnavailable}

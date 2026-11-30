@@ -8,9 +8,8 @@ import { resolveSubtitleRenderer } from '../src/upstream/lib/subtitle-renderer-s
 
 const root = new URL('../', import.meta.url)
 const text = path => readFile(new URL(path, root), 'utf8')
-const FONT = 'public/fonts/NotoSansSC-Regular.subset.woff2'
-/** 与上游 check-subtitle-assets.mjs 相同的体积预算。 */
-const FONT_BUDGET = 2.6 * 1024 * 1024
+const FONT = 'public/fonts/NotoSansSC-Regular.woff2'
+const FONT_BUDGET = 7 * 1024 * 1024
 
 async function renderMode(storage) {
   const context = createContext({ window: { localStorage: storage }, WebAssembly, Worker: function Worker() {}, OffscreenCanvas: function OffscreenCanvas() {} })
@@ -63,21 +62,63 @@ test('观看页经 SubtitleLayer 分派字幕，设置面板提供兼容模式�
   }
   const layer = await text('src/upstream/components/VideoPlayer/SubtitleLayer.tsx')
   assert.match(layer, /\{!libassReady \? \(\s*<SubtitleOverlay/)
+  assert.match(layer, /onLibassActiveChange\?\.\(libassReady\)/)
+  assert.match(core, /onLibassActiveChange=\{setSubtitleLibassActive\}/)
+  assert.match(core, /subtitleLibassActive=\{subtitleLibassActive\}/)
   const panel = await text('src/upstream/components/VideoPlayer/SettingsPanel.tsx')
   assert.ok(panel.includes('兼容模式（HTML 渲染）'))
   assert.ok(panel.includes("e.target.checked ? 'compat' : 'libass'"))
   assert.ok(panel.includes('当前环境不支持 libass，已回退到兼容模式'))
+  assert.equal(panel.match(/disabled=\{subtitleLibassActive\}/g)?.length, 4)
   // 客户端兼容层保留 cue HTML 白名单净化。
   assert.match(await text('src/upstream/components/VideoPlayer/SubtitleOverlay.tsx'), /sanitizeCueHtml\(cue\.text\)/)
 })
 
-test('libass 层保留上游的字体、降级与重绘约束', async () => {
+test('libass 初始化时注册已校验的字体，失败时回退', async () => {
   const source = await text('src/upstream/components/VideoPlayer/LibassSubtitleLayer.tsx')
-  for (const needle of ["'/fonts/NotoSansSC-Regular.subset.woff2'", "'/fonts/SourceHanSansCN-Bold.woff2'", 'queryFonts: false',
+  for (const needle of ['loadLibassFonts(baseUrl, controller.signal)', '...fontOptions', 'queryFonts: false',
     'INIT_TIMEOUT_MS = 15000', 'maxRenderHeight: 1080', 'manualRender', 'raiseCanvasUnderLayers', "fail('font')"]) {
     assert.ok(source.includes(needle), needle)
   }
+  assert.doesNotMatch(source, /\.addFonts\(/)
   assert.ok(existsSync(new URL('public/fonts/SourceHanSansCN-Bold.woff2', root)))
+})
+
+test('字体 HTTP 和解码失败不会报告成功，保留可用字体及实际默认字体名', async () => {
+  const baseUrl = 'https://local.test/client/'
+  const requested = []
+  const signal = new AbortController().signal
+  const statuses = [1, 2]
+  const context = createContext({
+    URL,
+    Uint8Array,
+    fetch: async (url, options) => {
+      assert.equal(options.signal, signal)
+      requested.push(url.href)
+      assert.ok(url.href.startsWith(`${baseUrl}fonts/`))
+      const marker = url.pathname.includes('NotoSansSC') ? statuses[0] : statuses[1]
+      return { ok: marker !== 0, status: 404, arrayBuffer: async () => Uint8Array.of(marker).buffer }
+    },
+    FontFace: class {
+      constructor(family, data) { this.valid = new Uint8Array(data)[0] !== 3 }
+      async load() { if (!this.valid) throw new Error('bad font') }
+    },
+  })
+  const module = new SourceTextModule(stripTypeScriptTypes(await text('src/upstream/components/VideoPlayer/libass-fonts.ts')), { context })
+  await module.link(() => assert.fail('Unexpected import'))
+  await module.evaluate()
+  const { loadLibassFonts } = module.namespace
+  const primary = await loadLibassFonts(baseUrl, signal)
+  assert.equal(requested.length, 1)
+  assert.equal(primary.defaultFont, 'Noto Sans SC')
+  assert.deepEqual(Array.from(primary.fonts, font => font[0]), [1])
+  statuses[0] = 3
+  statuses[1] = 2
+  const fallback = await loadLibassFonts(baseUrl, signal)
+  assert.equal(fallback.defaultFont, 'Source Han Sans CN')
+  assert.deepEqual(Array.from(fallback.fonts, font => font[0]), [2])
+  statuses[1] = 0
+  assert.equal(await loadLibassFonts(baseUrl, signal), null)
 })
 
 test('字幕字体、许可与 jassub 版本随包齐全', async () => {
@@ -97,7 +138,7 @@ test('构建产物包含两份 jassub wasm 与字幕字体', { skip: !existsSync
   const wasm = assets.filter(name => /^jassub-worker.*\.wasm$/.test(name))
   assert.ok(wasm.some(name => name.includes('modern')), 'modern wasm')
   assert.ok(wasm.some(name => !name.includes('modern')), 'legacy wasm')
-  assert.ok(existsSync(new URL('dist/fonts/NotoSansSC-Regular.subset.woff2', root)))
+  assert.ok(existsSync(new URL('dist/fonts/NotoSansSC-Regular.woff2', root)))
 })
 
 test('移动端 jassub worker 只放行 Canvas2D 渲染器（WebGL 在旧 WebView 上输出空白）', async () => {

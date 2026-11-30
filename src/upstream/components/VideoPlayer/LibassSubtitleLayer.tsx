@@ -10,7 +10,7 @@
  *  2. 暂停时 rVFC 不会出帧 → 设完轨道/尺寸要主动 `resize(true)` 重绘。
  *  3. 没有字体不是「豆腐块」而是整片不渲染 → 字体注入失败必须上报降级。
  */
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef } from 'react'
 import type JASSUB from 'jassub'
 // 移动端：用强制 Canvas2D 渲染器的 worker 入口替代 jassub 原 worker（原因见 jassub-renderer-policy.ts）
 import workerUrl from './jassub-canvas2d-worker.ts?worker&url'
@@ -18,24 +18,7 @@ import modernWasmUrl from 'jassub/dist/wasm/jassub-worker-modern.wasm?url'
 import modernWasmWorkerUrl from 'jassub/dist/wasm/jassub-worker-modern.js?url'
 import legacyWasmUrl from 'jassub/dist/wasm/jassub-worker.wasm?url'
 import legacyWasmWorkerUrl from 'jassub/dist/wasm/jassub-worker.js?url'
-
-/**
- * 内置字幕字体。
- *
- * libass 在 wasm 里拿不到系统字体，字体缺失时是**整片不渲染**（不是豆腐块），
- * 所以必须随包带一份。这里用 Noto Sans SC Regular 子集（GB2312 全字集，
- * 1.45MB woff2，OFL 1.1，见同目录 OFL-NotoSansSC.txt），
- * 由 `frontend/scripts/build-subtitle-font.py` 生成，别手工替换成完整字库。
- */
-const SUBTITLE_FONT_URL = '/fonts/NotoSansSC-Regular.subset.woff2'
-const SUBTITLE_FONT_FAMILY = 'Noto Sans SC'
-/**
- * 兜底字体。
- *
- * 万一个别环境解不了 woff2（CFF 外包一层 brotli），退回界面已有的思源黑体 Bold——
- * 它在 P0 验证里已确认可用。只在首选失败时才会真正下载这个 6.2MB 文件。
- */
-const FALLBACK_FONT_URL = '/fonts/SourceHanSansCN-Bold.woff2'
+import { loadLibassFonts } from './libass-fonts'
 /** 初始化总超时：wasm 2MB，慢网也要给足 */
 const INIT_TIMEOUT_MS = 15000
 /** renderer 就绪轮询上限（P0 实测 ready 与 renderer 赋值不同步） */
@@ -45,8 +28,6 @@ interface LibassSubtitleLayerProps {
   video: HTMLVideoElement | null
   /** 完整 ASS 脚本 */
   source: string
-  /** 轨道标识：变化即重建实例 */
-  trackKey: string
   /** 字幕时间偏移（秒，正值延迟显示） */
   offset: number
   onReady?: () => void
@@ -86,25 +67,20 @@ async function repaint(
   instance: JASSUB,
   video: HTMLVideoElement
 ): Promise<void> {
-  try {
-    if (video.videoWidth > 0 && video.videoHeight > 0) {
-      await instance.manualRender(
-        {
-          mediaTime: video.currentTime,
-          width: video.videoWidth,
-          height: video.videoHeight,
-          expectedDisplayTime: performance.now(),
-        },
-        true
-      )
-      return
-    }
-    // 元数据都没到（videoWidth=0）：先按容器尺寸对齐，等 loadedmetadata 后的
-    // rVFC 自然会画第一帧
-    await instance.resize(true)
-  } catch {
-    // 忽略：播放开始后 rVFC 会正常重绘
+  if (video.videoWidth > 0 && video.videoHeight > 0) {
+    await instance.manualRender(
+      {
+        mediaTime: video.currentTime,
+        width: video.videoWidth,
+        height: video.videoHeight,
+        expectedDisplayTime: performance.now(),
+      },
+      true
+    )
+    return
   }
+  // 元数据尚未到达：先对齐容器，视频出帧后由 rVFC 绘制。
+  await instance.resize(true)
 }
 
 /**
@@ -132,13 +108,11 @@ function raiseCanvasUnderLayers(video: HTMLVideoElement): void {
 export function LibassSubtitleLayer({
   video,
   source,
-  trackKey,
   offset,
   onReady,
   onUnavailable,
 }: LibassSubtitleLayerProps) {
   const instanceRef = useRef<JASSUB | null>(null)
-  const [ready, setReady] = useState(false)
   // 回调/偏移放 ref：它们变化不该导致实例重建（偏移另有 effect 实时同步）
   const onReadyRef = useRef(onReady)
   const onUnavailableRef = useRef(onUnavailable)
@@ -147,28 +121,33 @@ export function LibassSubtitleLayer({
     onReadyRef.current = onReady
     onUnavailableRef.current = onUnavailable
     offsetRef.current = offset
+    if (instanceRef.current) instanceRef.current.timeOffset = -offset
   }, [onReady, onUnavailable, offset])
 
   useEffect(() => {
     if (!video || !source) return
-    let cancelled = false
-    let instance: JASSUB | null = null
-    const timeoutId = window.setTimeout(
-      () => onUnavailableRef.current?.('timeout'),
-      INIT_TIMEOUT_MS
-    )
+    const controller = new AbortController()
 
     const fail = (reason: string) => {
-      if (cancelled) return
-      cancelled = true
+      if (controller.signal.aborted) return
+      controller.abort()
       onUnavailableRef.current?.(reason)
     }
+    const timeoutId = window.setTimeout(() => fail('timeout'), INIT_TIMEOUT_MS)
 
     void (async () => {
       try {
-        const { default: JASSUBClass } = await import('jassub')
-        if (cancelled) return
-        instance = new JASSUBClass({
+        const baseUrl = new URL(import.meta.env.BASE_URL, document.baseURI).href
+        const [{ default: JASSUBClass }, fontOptions] = await Promise.all([
+          import('jassub'),
+          loadLibassFonts(baseUrl, controller.signal),
+        ])
+        if (controller.signal.aborted) return
+        if (!fontOptions) {
+          fail('font')
+          return
+        }
+        const instance = new JASSUBClass({
           video,
           subContent: source,
           workerUrl,
@@ -178,7 +157,7 @@ export function LibassSubtitleLayer({
           modernWasmWorkerUrl,
           // 不弹系统字体授权面板：桌面端会打断播放
           queryFonts: false,
-          defaultFont: SUBTITLE_FONT_FAMILY,
+          ...fontOptions,
           // 4K 片源按 1080p 渲染，省 GPU/内存（libass 会等比缩放）
           maxRenderHeight: 1080,
           prescaleFactor: 1,
@@ -186,57 +165,38 @@ export function LibassSubtitleLayer({
         })
         instanceRef.current = instance
         await instance.ready
-        if (cancelled) return
+        if (controller.signal.aborted) return
 
         if (!(await waitForRenderer(instance, RENDERER_TIMEOUT_MS))) {
           fail('renderer')
           return
         }
-        // 首选 Noto 子集；失败再试思源黑体（部分老 WebView 的 woff2 解码不稳）
-        let fontOk = await instance.renderer.addFonts([SUBTITLE_FONT_URL])
-        if (!fontOk) {
-          fontOk = await instance.renderer.addFonts([FALLBACK_FONT_URL])
-        }
-        if (!fontOk) {
-          fail('font')
-          return
-        }
-        if (cancelled) return
+        if (controller.signal.aborted) return
 
         raiseCanvasUnderLayers(video)
-        await instance.renderer.setTrack(source)
         await repaint(instance, video)
+        if (controller.signal.aborted) return
         // 打标记：证明「挂载时就已主动画过一帧」。暂停进房时如果不走 manualRender，
         // 画布会一直是空的，而 DOM 上没有任何其它痕迹可查（探针/线上排障都靠它）。
         video.parentElement
           ?.querySelector<HTMLCanvasElement>('canvas.JASSUB')
           ?.setAttribute('data-zviewer-primed', '1')
-        window.clearTimeout(timeoutId)
-        if (!cancelled) {
-          setReady(true)
-          onReadyRef.current?.()
-        }
+        onReadyRef.current?.()
       } catch (err) {
-        window.clearTimeout(timeoutId)
         fail(err instanceof Error ? err.message : String(err))
+      } finally {
+        window.clearTimeout(timeoutId)
       }
     })()
 
     return () => {
       window.clearTimeout(timeoutId)
-      cancelled = true
-      setReady(false)
+      controller.abort()
       const current = instanceRef.current
       instanceRef.current = null
       if (current) void current.destroy().catch(() => undefined)
     }
-    // trackKey 变化即重建；source 对同一条轨道不变，但一并入依赖以保持闭包完整
-  }, [video, trackKey, source])
-
-  // 时间偏移：符号与产品相反（JASSUB 渲染 mediaTime + timeOffset）
-  useEffect(() => {
-    if (instanceRef.current) instanceRef.current.timeOffset = -offset
-  }, [offset, ready])
+  }, [video, source])
 
   return null
 }

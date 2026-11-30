@@ -64,6 +64,7 @@ interface SettingsPanelProps {
   subtitleRendererPreference?: SubtitleRendererPreference
   /** 当前环境是否支持 libass（false 时提示已回退） */
   subtitleLibassSupported?: boolean
+  subtitleLibassActive?: boolean
   /** 字幕字号：画面高度百分比（2~12） */
   subtitleFontScale?: number
   subtitleOffset?: number
@@ -122,6 +123,7 @@ export function SettingsPanel(props: SettingsPanelProps) {
     activeTrackIndex,
     subtitleRendererPreference,
     subtitleLibassSupported,
+    subtitleLibassActive = false,
     subtitleFontScale,
     subtitleOffset,
     subtitleShiftX,
@@ -156,10 +158,6 @@ export function SettingsPanel(props: SettingsPanelProps) {
 
   /** 是否勾选兼容模式（用内置 HTML 渲染） */
   const compatMode = subtitleRendererPreference === 'compat'
-  /** libass 生效时，字号/描边/阴影由 ASS 自带样式决定，滑杆置灰 */
-  const libassMode =
-    subtitleRendererPreference !== 'compat' && subtitleLibassSupported !== false
-
   const [settingsTab, setSettingsTab] = useState<'subtitle' | 'danmaku'>(
     'danmaku'
   )
@@ -184,7 +182,7 @@ export function SettingsPanel(props: SettingsPanelProps) {
   const showAdvancedPanel = advancedOpen && (isDanmakuView || isSubtitleView)
   // 字体面板与高级设置面板互斥（同为向右侧滑出的延伸面板）；
   // 字幕/弹幕 Tab 各自渲染对应的字体选择内容（Tab 切换时已关闭）
-  const showFontPanel = fontPanelOpen
+  const showFontPanel = fontPanelOpen && (isDanmakuView || !subtitleLibassActive)
   const showBrowserPanel =
     browserOpen && isSubtitleView && browseMovieId != null
 
@@ -320,8 +318,8 @@ export function SettingsPanel(props: SettingsPanelProps) {
             <Slider
               label="字号"
               size="sm"
-              disabled={libassMode}
-              className={libassMode ? 'opacity-50' : undefined}
+              disabled={subtitleLibassActive}
+              className={subtitleLibassActive ? 'opacity-50' : undefined}
               value={subtitleFontScale ?? SUBTITLE_FONT_SCALE_DEFAULT}
               min={SUBTITLE_FONT_SCALE_MIN}
               max={SUBTITLE_FONT_SCALE_MAX}
@@ -332,8 +330,8 @@ export function SettingsPanel(props: SettingsPanelProps) {
             <Slider
               label="描边"
               size="sm"
-              disabled={libassMode}
-              className={libassMode ? 'opacity-50' : undefined}
+              disabled={subtitleLibassActive}
+              className={subtitleLibassActive ? 'opacity-50' : undefined}
               value={subtitleStrokeWidth ?? 0}
               min={0}
               max={4}
@@ -344,8 +342,8 @@ export function SettingsPanel(props: SettingsPanelProps) {
             <Slider
               label="阴影"
               size="sm"
-              disabled={libassMode}
-              className={libassMode ? 'opacity-50' : undefined}
+              disabled={subtitleLibassActive}
+              className={subtitleLibassActive ? 'opacity-50' : undefined}
               value={subtitleShadowBlur ?? 4}
               min={0}
               max={12}
@@ -353,12 +351,12 @@ export function SettingsPanel(props: SettingsPanelProps) {
               valueFormatter={(v) => (v > 0 ? `${v}px` : '无')}
               onChange={(v) => onChangeSubtitleShadowBlur?.(v)}
             />
-            {libassMode && (
+            {subtitleLibassActive && (
               <div
                 className="text-[11px] leading-snug"
                 style={{ color: 'var(--md-sys-color-on-surface-variant)' }}
               >
-                字号 / 描边 / 阴影仅兼容模式生效
+                当前 ASS/SSA 字幕使用轨道自带的字体和样式
               </div>
             )}
             <Slider
@@ -406,11 +404,12 @@ export function SettingsPanel(props: SettingsPanelProps) {
               </div>
               <button
                 type="button"
+                disabled={subtitleLibassActive}
                 onClick={() => {
                   setAdvancedOpen(false)
                   setFontPanelOpen((v) => !v)
                 }}
-                className="zen-input-glow flex w-full items-center justify-between gap-2 rounded-[var(--md-sys-shape-corner)] border border-[var(--md-sys-color-outline)] bg-[var(--md-sys-color-surface-container-high)] px-2 py-1 text-xs text-[var(--md-sys-color-on-surface)] transition-all duration-200 hover:border-[var(--md-sys-color-primary)] hover:shadow-sm focus:border-[var(--md-sys-color-primary)] focus:outline-none"
+                className="zen-input-glow flex w-full items-center justify-between gap-2 rounded-[var(--md-sys-shape-corner)] border border-[var(--md-sys-color-outline)] bg-[var(--md-sys-color-surface-container-high)] px-2 py-1 text-xs text-[var(--md-sys-color-on-surface)] transition-all duration-200 hover:border-[var(--md-sys-color-primary)] hover:shadow-sm focus:border-[var(--md-sys-color-primary)] focus:outline-none disabled:opacity-50"
               >
                 <span
                   className="truncate"
