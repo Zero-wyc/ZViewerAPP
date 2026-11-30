@@ -382,3 +382,71 @@ test('viewer signaling recovery preserves a live media edge and reports an edge 
   session.stop()
   assert.equal(h.timers.size, 0)
 })
+
+test('relay viewers keep their recovery budget across failed direct convergences that the server restores', async () => {
+  const h = await harness(async () => Response.json(credentials({ role: 'viewer', viewerGrant: 'fixture-grant' })))
+  h.context.MediaStream = class {
+    tracks = []
+    addTrack(track) { this.tracks.push(track) }
+    getTracks() { return this.tracks }
+  }
+  const pcs = []
+  h.context.RTCPeerConnection = class {
+    connectionState = 'new'
+    constructor() { pcs.push(this) }
+    getTransceivers() { return [] }
+    async setRemoteDescription() {}
+    async createAnswer() { return { type: 'answer', sdp: 'fixture' } }
+    async setLocalDescription() {}
+    async addIceCandidate() {}
+    close() { this.connectionState = 'closed' }
+    reach(state) { this.connectionState = state; this.onconnectionstatechange?.() }
+  }
+  const errors = []
+  let exhausted = 0
+  const { PiikShareSession } = await h.load('src/upstream/modules/piik-share/session.ts')
+  const session = new PiikShareSession('room', { onStatus() {}, onStream() {}, onStateChange() {},
+    onError: message => errors.push(message), onRecoveryExhausted: () => { exhausted++ } })
+  await session.start()
+  const socket = h.sockets[0]; socket.open()
+  socket.message({ type: 'authenticated', protocol: 'piik-v24', peerId: 'viewer', role: 'viewer', hostOnline: true,
+    routeRevision: 1, routeAssignment: { upstream: { kind: 'sfu' }, childPeerIds: [], sfuPublicationGeneration: 'gen' } })
+  let revision = 1
+  // 服务端把观众接回中继（sfu:reuse），订阅边连通。
+  const relay = async id => {
+    socket.message({ type: 'route-update', phase: 'prepare', revision: ++revision,
+      assignment: { upstream: { kind: 'sfu' }, childPeerIds: [], sfuPublicationGeneration: 'gen' },
+      candidate: { childPeerId: 'viewer', connectionId: id, transport: 'sfu', qualityProbe: false } })
+    socket.message({ type: 'sfu-config', revision, publicationGeneration: 'gen', connectionId: id })
+    await flush()
+    assert.equal(session.relaySubscribed, true)
+    pcs.at(-1).reach('connected')
+  }
+  // 服务端尝试直连收敛：观众关掉中继、等房主 offer，这条直连打不通。
+  const failedConvergence = async id => {
+    socket.message({ type: 'route-update', phase: 'prepare', revision: ++revision,
+      assignment: { upstream: { kind: 'peer', peerId: 'host' }, childPeerIds: [] },
+      candidate: { childPeerId: 'viewer', connectionId: id, transport: 'direct', qualityProbe: false } })
+    assert.equal(session.relaySubscribed, false)
+    socket.message({ type: 'signal', fromPeerId: 'host',
+      payload: { kind: 'description', connectionId: id, description: { type: 'offer', sdp: 'fixture' } } })
+    await flush()
+    pcs.at(-1).reach('failed')
+    assert.equal(socket.sent.filter(frame => frame.type === 'route-failed').at(-1)?.connectionId, id)
+  }
+  for (let i = 0; i < 4; i++) {
+    await relay(`relay-${i}`)
+    await failedConvergence(`direct-${i}`)
+  }
+  assert.deepEqual(errors, [])
+  assert.equal(exhausted, 0)
+  // 没有任何入边连通的连续失败仍然受 3 次上限约束。
+  await relay('relay-final')
+  await failedConvergence('direct-a')
+  await failedConvergence('direct-b')
+  assert.equal(exhausted, 0)
+  await failedConvergence('direct-c')
+  assert.equal(exhausted, 1)
+  assert.deepEqual(errors, ['媒体连接恢复已达 3 次上限，请检查网络后手动重连'])
+  session.stop()
+})

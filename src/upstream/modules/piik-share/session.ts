@@ -119,7 +119,14 @@ export class PiikShareSession {
     this.endpoint = new ShareEndpoint(this.iceConfig, this.stream, {
       send: (message) => this.client?.send(message) ?? false,
       onStream: this.handlers.onStream,
-      onStateChange: this.handlers.onStateChange,
+      onStateChange: (connectionId, state) => {
+        // 入边（直连或服务器转发）真正连通就清零恢复计数：上限只拦「一直连不上」。
+        // 服务端 v5.4.0 起会在直连收敛失败后自动把观众接回中继，每一次失败的
+        // 收敛都会走到 onRouteFailure；不清零的话，中继观众经历几次正常的收敛
+        // 尝试就会被「3 次上限」强行断开。
+        if (state === 'connected') this.mediaFailures = 0
+        this.handlers.onStateChange(connectionId, state)
+      },
       onLog: this.handlers.onLog,
       onRouteFailure: () => {
         if (++this.mediaFailures < 3) return
