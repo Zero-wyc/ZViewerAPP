@@ -4,12 +4,23 @@
 
 ## 当前维护基线（2026-11-30）
 
-- Android / HarmonyOS 当前本地构建版本为 2.6.5 / 265，对齐服务端上游 `v5.4.0`（`c6be7736`）；上一正式发行版为 2.6.4 / 264。NAS 部署独立于客户端构建。
+- Android / HarmonyOS 当前本地构建版本为 2.6.6 / 266，对齐服务端上游 `v5.4.0`（`c6be7736`），字幕渲染对齐上游 libass；上一正式发行版为 2.6.5 / 265。NAS 部署独立于客户端构建。
 - **客户端目前不支持 Live2D**：不提供角色显示、模型导入、动作表情、语音口型或摄像头动捕。已移除入口、模块、Cubism/MediaPipe/Pixi 依赖、静态资源及专用摄像头权限。后续同步服务端更新时，不得自动恢复此功能。
 - 保留 B站点播/直播、房主身份解析与候选 CDN 自动换节点、番剧聚合、音乐、弹幕字幕、Piik 语音与投屏，以及完整中文字体和 FFmpeg 等在用播放器资源。
 - Android 仅发行 ARM64，启用原生库 ZIP 压缩、R8 和资源压缩；HarmonyOS 解压随包网页资源，保留离线启动能力。
 - iOS 维持 2.3.6 / build40；本轮不修改或构建 iOS。
 - 旧记录描述当时状态；2.5.0 的 Live2D 支持已在 2.5.1 移除。
+
+## 2.6.6 libass 字幕渲染对齐（2026-11-30）
+
+- 对齐上游 v5.3.9 起的字幕渲染方式（服务端仍为 `v5.4.0`，无新改动）：ASS/SSA 轨道的脚本已定型（`source.text` 存在且 `sourceComplete !== false`）、不是 PGS 位图轨、本机偏好为 libass 且环境支持 WebAssembly、Worker 与 OffscreenCanvas 时，交给 libass（`jassub@2.5.38`）渲染；其余情况走原 HTML 兼容层（`SubtitleOverlay`，保留客户端独有的 cue 白名单净化）。libass 就绪前由兼容层顶着，初始化超时（15 秒）、renderer 未就绪或字体注入失败时，本轨回退兼容层，切轨重试。
+- 照搬上游文件：`components/VideoPlayer/SubtitleLayer.tsx`（分派）、`LibassSubtitleLayer.tsx`（实例生命周期：`queryFonts: false`、`maxRenderHeight: 1080`、暂停进房用 `manualRender` 预热、画布 z-index 跟随视频抬一档、偏移实时同步）、`lib/subtitle-renderer-support.ts`、`hooks/useSubtitleRenderMode.ts`（偏好存 `localStorage` 的 `zviewer.subtitle.renderer`，不进房间协议），以及 `public/fonts/NotoSansSC-Regular.subset.woff2`（GB2312 子集，约 1.95MB，OFL 1.1）。`WatchTogetherCore.tsx` 改用 `SubtitleLayer`，轨道键为「影片:轨道:标签:源文本长度」。`SettingsPanel.tsx` 字幕高级设置新增「兼容模式（HTML 渲染）」开关；libass 模式下「字号 / 描边 / 阴影」滑杆置灰（由 ASS 自带样式决定），与上游一致。
+- **客户端差异一：jassub 强制 Canvas2D 渲染器。** jassub 在 worker 里按 WebGL2 → WebGL1 → Canvas2D 选渲染器。验收发现 Android WebView 109 上 WebGL2 渲染器能上传纹理、发起绘制且没有 GL 错误，但输出始终为空，而 libass 初始化成功会撤掉兼容层，结果是字幕整体消失。同一帧用 Canvas2D 渲染器中英文、矢量图形与描边全部正确，逐帧耗时也不更高（约 16ms 对 19ms）。桌面 Edge 158（含 SwiftShader）两种渲染器都正常，问题只出在旧 WebView。国内大量机型的 WebView 不随商店更新，因此 `LibassSubtitleLayer` 的 worker 换成 `jassub-canvas2d-worker.ts`：先加载 jassub 自带 worker，再用 `jassub-renderer-policy.ts` 的 `forceCanvas2dRenderer` 拒绝 worker 内的 WebGL/WebGL2 上下文，让 jassub 走自带的 Canvas2D 兜底。不修改 `node_modules`。
+- **客户端差异二：鸿蒙本地资源的字符集。** `Index.ets` 的 `localResource` 原先给所有资源都设 `setResponseEncoding('utf-8')`，wasm 因此变成 `application/wasm; charset=utf-8`，ArkWeb（Chromium 144）的 WebAssembly 流式编译以「Incorrect response MIME type」拒绝，libass 在鸿蒙上无法启动（会回退兼容层）。现仅对 html/js/css/json/svg 声明字符集（`isTextResource`），wasm、字体与图片只发 MIME。
+- 资源与许可：Android 由 Capacitor 本地服务按扩展名返回 `application/wasm`，无需改动。新增 `public/licenses/JASSUB-MIT.txt`，`THIRD-PARTY-NOTICES.md`（根目录与 `public/licenses`）补充 JASSUB/libass/HarfBuzz/FriBiDi（LGPL-2.1-or-later，独立 wasm 文件、可替换重建）/FreeType 与 Noto Sans SC（OFL 1.1）。`lfa-ponyfill` 的 postinstall 只是联网刷新随包 `fonts.json`，被 npm allow-scripts 拦下不影响使用（`queryFonts: false`）。APK 与 HAP 各增大约 4MB（两份 wasm 与字体）。
+- 真机级验收（在 App 自己的 WebView 内按 `LibassSubtitleLayer` 同一套参数初始化打包后的 jassub，通过 DevTools 驱动并截图）：Android 13 模拟器、WebView 109（仅 legacy 非 SIMD wasm）下中文、`\pos`、`\frz`、颜色、描边、字号覆盖全部正确，wasm/worker/字体 MIME 正常；HarmonyOS 7.0 模拟器（ArkWeb 144）修复字符集后 180ms 就绪并正确出字。模拟器用 x86_64 临时探针包（临时加 x86_64 ABI 与 amd64 Go 核心，构建后恢复，Go 核心 AAR 逐字节一致），不进入发布包。
+- 新增 `scripts/v540-libass.test.mjs`（分派规则、偏好存储与异常回退、观看页与设置面板接线、libass 层约束、字体/许可/版本、构建产物、Canvas2D 策略、鸿蒙字符集，共 8 项）与上游 `src/upstream/lib/__tests__/renderer-support.test.ts`（8 项），均纳入 `test:alignment`。
+- 549 项客户端回归中 548 项通过、1 项为既有跳过（新增 libass 字幕 16 项）。Android 构建产物为签名 APK（ARM64，Android v2 签名）。真机实际影片中的特效字幕待验收。安装包见 [2.6.6 Release](https://github.com/Zero-wyc/ZViewerAPP/releases/tag/client-v2.6.6)。
 
 ## 2.6.5 对齐服务端 v5.4.0（2026-11-30）
 

@@ -39,6 +39,14 @@ function mimeType(path: string): string {
   return 'application/octet-stream';
 }
 
+// 只给文本资源声明字符集。wasm 等二进制资源带上 charset 后 Content-Type 变成
+// 「application/wasm; charset=utf-8」，ArkWeb 的 WebAssembly 流式编译会以
+// 「Incorrect response MIME type」拒绝，libass（jassub）字幕渲染因此无法启动。
+function isTextResource(path: string): boolean {
+  return path.endsWith('.html') || path.endsWith('.js') || path.endsWith('.css') ||
+    path.endsWith('.json') || path.endsWith('.svg');
+}
+
 class HarmonyHost {
   private context: common.UIAbilityContext;
   private controller: webview.WebviewController;
@@ -284,7 +292,7 @@ struct Index {
     this.resources.read(rawPath).then((body: ArrayBuffer) => {
       response.setResponseData(body);
       response.setResponseMimeType(mimeType(rawPath));
-      response.setResponseEncoding('utf-8');
+      if (isTextResource(rawPath)) response.setResponseEncoding('utf-8');
       response.setResponseCode(200);
       response.setReasonMessage('OK');
     }).catch(() => {

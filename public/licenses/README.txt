@@ -19,3 +19,8 @@ See THIRD-PARTY-NOTICES.md and package-lock.json in the source repository.
 The embedded ZViewerCLI core retains its MIT notice in ZViewerCLI-MIT.txt.
 Go runtime/mobile BSD terms and go-qrcode MIT terms are in Go-BSD.txt and
 go-qrcode-MIT.txt respectively.
+
+ASS/SSA subtitles use JASSUB (MIT, JASSUB-MIT.txt) with libass, HarfBuzz,
+FriBiDi (LGPL-2.1-or-later) and FreeType compiled to WebAssembly; the
+Noto Sans SC subtitle font is under the SIL OFL 1.1 (fonts/OFL-NotoSansSC.txt).
+See THIRD-PARTY-NOTICES.md for sources and the LGPL relink notes.
