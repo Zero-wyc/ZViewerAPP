@@ -62,7 +62,7 @@ export const playerDisplay: PlayerDisplayPort = {
       setOrientationLocked(true)
       return
     }
-    if (platform === 'android' || platform === 'ios') {
+    if (platform === 'android') {
       await capacitorDisplay.toggleOrientation({ isLandscape })
       setOrientationLocked(true)
       return
@@ -77,7 +77,7 @@ export const playerDisplay: PlayerDisplayPort = {
       const setImmersive = getHarmonyBridge()?.setImmersive
       if (!setImmersive) throw new Error('Harmony immersive bridge is unavailable')
       await setImmersive.call(getHarmonyBridge(), enabled)
-    } else if (platform === 'android' || platform === 'ios') {
+    } else if (platform === 'android') {
       await capacitorDisplay.setImmersive({ enabled })
     }
   },
@@ -88,7 +88,7 @@ export const playerDisplay: PlayerDisplayPort = {
       const unlock = getHarmonyBridge()?.unlockOrientation
       if (!unlock) throw new Error('Harmony orientation bridge is unavailable')
       await unlock.call(getHarmonyBridge())
-    } else if (platform === 'android' || platform === 'ios') {
+    } else if (platform === 'android') {
       await capacitorDisplay.unlockOrientation()
     } else {
       screen.orientation?.unlock?.()

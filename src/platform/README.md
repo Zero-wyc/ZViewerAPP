@@ -30,14 +30,10 @@ cancellation, event teardown, permission gates and orientation restoration.
 `toggleOrientation({ isLandscape })` requests the specified direction, rather
 than toggling it; fullscreen follows actual decoded video dimensions.
 
-## iOS
+## Planned iOS adapter
 
-The shipping `ZV-iOS` application uses React Native / Expo, its own UI and Expo
-native modules. The historical Capacitor `ios` runtime branch here is not its
-implementation. Share platform-independent DTOs, state machines and protocol
-tests incrementally; DOM/CSS components and native media backends remain separate.
-The iOS Go source baseline requires review before the next native build.
+The macOS rebuild will use this platform boundary for Swift plugins and load
+the same bundled React pages. See the [iOS rebuild plan](../../docs/ios-rebuild-plan.md).
 
-See the [Android architecture and package audit](../../docs/android-maintenance-architecture.md),
-[HarmonyOS guide](../../docs/harmonyos-maintenance-architecture.md) and
-[iOS guide](../../docs/ios-maintenance-architecture.md) for current boundaries.
+See the [Android architecture and package audit](../../docs/android-maintenance-architecture.md) and
+[HarmonyOS guide](../../docs/harmonyos-maintenance-architecture.md) for current host behavior.

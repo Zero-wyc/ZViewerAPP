@@ -16,7 +16,5 @@ export const audioRouting: AudioRoutingPort = {
     } else if (platform === 'harmony') {
       await getHarmonyBridge()?.setMediaPlaybackPreferred?.(enabled)
     }
-    // WKWebView already uses the media route by default. An iOS-specific
-    // AVAudioSession adapter can be added here without changing callers.
   },
 }

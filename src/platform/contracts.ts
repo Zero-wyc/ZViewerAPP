@@ -1,4 +1,4 @@
-export type RuntimePlatform = 'web' | 'android' | 'ios' | 'harmony'
+export type RuntimePlatform = 'web' | 'android' | 'harmony'
 
 export interface BilibiliProxyStatus {
   supported: boolean

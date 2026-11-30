@@ -4,11 +4,11 @@
 
 ZViewer 是一款手机和平板客户端，用来和朋友一起看视频、一起听音乐、接收投屏和进行房间语音。使用前需要准备可访问的 [ZViewer 服务端](https://github.com/Zero-wyc/ZViewer)，再在 App 中填写地址并登录。
 
-[下载当前版本](https://github.com/Zero-wyc/ZViewerAPP/releases/tag/client-v2.5.1) · [发行说明](https://github.com/Zero-wyc/ZViewerAPP/releases/tag/client-v2.5.1) · [反馈问题](https://github.com/Zero-wyc/ZViewerAPP/issues) · [历史更新](CHANGELOG.md)
+[下载当前版本与发行说明](https://github.com/Zero-wyc/ZViewerAPP/releases/latest) · [反馈问题](https://github.com/Zero-wyc/ZViewerAPP/issues) · [历史更新](CHANGELOG.md)
 
 ## 下载与安装
 
-Android / HarmonyOS 当前已发布版本为 **2.5.1（251）**；iOS / iPadOS 当前版本为 **2.3.6（build 40）**，iOS 安装包保留在 2.3.6 Release。
+下表列出 Android / HarmonyOS 2.5.1（251）的安装方式。各版本安装包见 [Releases](https://github.com/Zero-wyc/ZViewerAPP/releases)。
 
 2.5.1 精简双端安装包，保留新版 B站解析、直播、番剧聚合、音乐、Piik 语音和投屏。**客户端目前不支持 Live2D**，已移除角色、模型、口型与摄像头动捕相关代码和资源。服务端的独立功能不受影响。
 
@@ -20,11 +20,8 @@ Android 仅支持 **ARM64（arm64-v8a）**；鸿蒙使用随包资源按需解�
 | --- | --- | --- |
 | Android | **2.5.1（251）** · [APK](https://github.com/Zero-wyc/ZViewerAPP/releases/download/client-v2.5.1/ZViewer-Client-2.5.1-android.apk) | 允许安装该来源的应用后安装。要求 Android 7.0 / API 24 或更高版本、ARM64 设备；不提供 x86 或 32 位 ARM 安装包。 |
 | HarmonyOS | **2.5.1（251）** · [HAP](https://github.com/Zero-wyc/ZViewerAPP/releases/download/client-v2.5.1/ZViewer-Client-2.5.1-harmonyos.hap) | 要求 HarmonyOS 6.1 / API 23 或更高版本。通过 DevEco Studio、HDC 等设备支持的开发者安装方式安装，签名及设备授权需匹配；当前不是应用商店安装包。 |
-| iOS / iPadOS | **2.3.6（build 40）** · [未签名 IPA](https://github.com/Zero-wyc/ZViewerAPP/releases/download/client-v2.3.6/ZViewer-iOS-2.3.6-build40-unsigned.ipa) | 要求 iOS / iPadOS 16.4 或更高版本，支持 iPhone 和 iPad。需使用自己的有效证书及设备授权签名后侧载，不能直接点击 IPA 安装。 |
 
-iOS 安装包已经内置运行所需的 JavaScript，安装后无需 Expo Go、Metro 或连接开发电脑。Android 和 HarmonyOS 也将界面、播放器打包在 App 内，仍需连接服务端获取房间和媒体。
-
-Android / HarmonyOS 沿用既有发布签名；签名一致时可按平台规则覆盖旧正式版。iOS 更新需保持兼容的个人签名身份。卸载前请保存服务器地址和设置，卸载会清除本机数据。
+Android / HarmonyOS 沿用既有发布签名；签名一致时可按平台规则覆盖旧正式版。卸载前请保存服务器地址和设置，卸载会清除本机数据。
 
 ## 2.5.1 更新了什么
 
@@ -36,7 +33,7 @@ Android / HarmonyOS 沿用既有发布签名；签名一致时可按平台规则
 
 ## 第一次连接
 
-1. 准备一个可访问的 ZViewer 服务端地址。Android / HarmonyOS 可输入 `IP:端口` 并选择自动模式，也可填写完整 HTTP / HTTPS 地址；IPv6 地址带端口时使用 `[IPv6地址]:端口`。iOS 请填写完整地址。
+1. 准备一个可访问的 ZViewer 服务端地址。可输入 `IP:端口` 并选择自动模式，也可填写完整 HTTP / HTTPS 地址；IPv6 地址带端口时使用 `[IPv6地址]:端口`。
 2. 如果自己的 HTTPS 服务器使用自签名证书，在连接页允许该服务器使用不受信任的证书。此选项默认关闭，只对选定服务器生效。
 3. 使用服务端账号登录；服务端允许游客时，也可以选择游客登录。
 4. 在大厅加入房间，或在拥有权限时创建房间。有密码或入房审批的房间需要按提示完成准入。
@@ -50,10 +47,10 @@ Android / HarmonyOS 沿用既有发布签名；签名一致时可按平台规则
 | --- | --- |
 | 一起看 | 从 B站、Emby / Jellyfin、目录、番剧或 CMS 等已配置来源添加视频；按来源提供搜索、分 P、分集和批量添加。房主控制播放，观众按权限操作。 |
 | 一起听 | 选择网易云或 B站歌曲，管理队列、查看歌词和评论、拖动进度；提供顺序循环、按顺序播放、单曲循环和随机播放。账号授权内容需要登录对应音乐账号。 |
-| 投屏与屏幕共享 | 接收网页或桌面端的 WebRTC / OBS 投屏。Android / HarmonyOS 可在系统授权及设备支持时共享本机屏幕；iOS build40 另含原生主动共享测试能力，宿主与广播扩展需要有效签名及共享权限，方向真机复验仍待完成。 |
+| 投屏与屏幕共享 | 接收网页或桌面端的 WebRTC / OBS 投屏。Android / HarmonyOS 可在系统授权及设备支持时共享本机屏幕。 |
 | 房间语音与聊天 | 在房间中打开语音入口，按需授予麦克风权限；支持聊天、成员列表和房间设置。播放控制申请与入房审批分别管理。 |
-| 弹幕与字幕 | 支持弹幕显示、类型过滤及字幕；入口和格式支持因平台不同，iOS 设置中提供字幕 / 弹幕页和在线弹幕管理。 |
-| 外观与横竖屏 | 支持深浅主题、背景和布局设置。视频全屏按实际画面方向适配；iPad 方向与窗口由系统管理。 |
+| 弹幕与字幕 | 支持弹幕显示、类型过滤及字幕。 |
+| 外观与横竖屏 | 支持深浅主题、背景和布局设置。视频全屏按实际画面方向适配。 |
 
 媒体内容和来源由使用者及服务端提供。本项目不附带服务端账号、影片或音乐资源；Kazumi 来源需在设置中手动启用。
 
@@ -62,19 +59,11 @@ Android / HarmonyOS 沿用既有发布签名；签名一致时可按平台规则
 1. 从音乐面板搜索歌曲、导入歌单或选择 B站视频，加入队列后播放。
 2. 展开底部播放器查看完整歌词和进度；歌曲评论与播放列表可单独打开，关闭后回到播放器。
 3. Android / HarmonyOS 点击播放模式图标，依次切换“列表循环 → 单曲循环 → 随机播放”；“按顺序播放（播完停止 / B站推荐连播）”可从右上角更多菜单选择。
-4. 从音乐账号 / 设置入口登录并调整音质。iOS 的房间评论位于右侧抽屉，歌曲评论在播放器内独立打开。
-
-### iOS 使用说明
-
-- B站可选画质同时受账号权限和设备解码能力限制；通过硬件解码探测的设备最高可提供 4K 30fps SDR，HDR、杜比、AV1 和 60fps 当前未开放。模拟器的画质限制更低。
-- 一起听支持当前曲目的后台音频和系统媒体控制。系统长时间挂起 App 后的自动切歌、房间同步及后台恢复仍受限制，不能保证所有设备与网络场景都连续运行。
-- 模拟器、自动检查和安装包检查各有验证范围，具体记录及尚待验收的场景见 [iOS 维护文档](docs/ios-maintenance-architecture.md)。
+4. 从音乐账号 / 设置入口登录并调整音质。
 
 ## 获取源码
 
-当前完整三端源码以 [main 分支](https://github.com/Zero-wyc/ZViewerAPP/tree/main) 为准，可直接 [下载 main 源码 ZIP](https://github.com/Zero-wyc/ZViewerAPP/archive/refs/heads/main.zip)。
-
-`client-v2.3.6` 标签已同步到包含 Mac iOS build32 至 build40 更新的合并提交，Release 自动源码归档包含三端源码；继续开发请使用 main。Android / HarmonyOS 保留原 2.3.6 / 236 安装包，无需额外下载手工打包的 Source Code 附件。
+从 [main 分支](https://github.com/Zero-wyc/ZViewerAPP/tree/main) 获取源码，或[下载 main 源码 ZIP](https://github.com/Zero-wyc/ZViewerAPP/archive/refs/heads/main.zip)。
 
 ## 本地开发
 
@@ -102,18 +91,7 @@ cd ZV-Android
 
 HarmonyOS 先运行 `npm run harmony:web`，再用 DevEco Studio 打开 `ZV-HarmonyOS/`，配置本机 SDK、设备授权和签名后构建。不要手改自动生成的网页资源，详见 [HarmonyOS 维护文档](docs/harmonyos-maintenance-architecture.md)。
 
-iOS 需要在子目录单独安装依赖：
-
-```sh
-cd ZV-iOS
-npm ci
-npm run check
-npm run test:contracts
-node scripts/stage-native-core.cjs --verify-only
-npm start
-```
-
-`npm run check` 包含 VLC 持久补丁检查、lint 和 TypeScript；`npm run test:contracts` 运行 18 项协议与音乐队列回归，来源检查核对 12 个共享 Go 文件。历史完整测试集不在这些命令中。原生编译和运行仍需要 macOS / Xcode。Expo Go / Web 可用于预览界面，VLC、Go、LiveKit 等自定义原生能力需要原生 App。IPA 构建在 macOS 上按 [iOS 维护流程](docs/ios-maintenance-architecture.md)另行安排。
+iOS 目前处于重构规划阶段，后续在 macOS 上接入同一份 React 页面。见 [iOS 重构计划](docs/ios-rebuild-plan.md)。
 
 正式签名需要自己的密钥、证书及授权材料。不要将密码、Cookie、令牌、签名文件或本机 SDK 配置提交到仓库。安装包的 SHA-256 在构建结束时计算一次，发布时复用对应校验文件。
 
@@ -124,11 +102,10 @@ npm start
 | `src/mobile/`、`src/upstream/`、`src/platform/` | Android / HarmonyOS 的界面、共享业务和原生能力适配 |
 | `ZV-Android/`、`native/bilicore/` | Android 原生宿主与共享 Go 解析核心 |
 | `ZV-HarmonyOS/` | HarmonyOS ArkTS / ArkWeb 宿主 |
-| `ZV-iOS/` | 独立 Expo / React Native / VLC 客户端 |
-| `scripts/`、`docs/` | 构建工具与三端维护文档 |
+| `scripts/`、`docs/` | 构建工具、平台维护文档与重构计划 |
 | `public/`、`vendor/` | 静态资源、媒体库及其本地补丁 |
 
-维护文档：[Android](docs/android-maintenance-architecture.md) · [HarmonyOS](docs/harmonyos-maintenance-architecture.md) · [iOS](docs/ios-maintenance-architecture.md) · [跨平台移植](PORTING.md) · [贡献指南](CONTRIBUTING.md)。
+维护文档：[Android](docs/android-maintenance-architecture.md) · [HarmonyOS](docs/harmonyos-maintenance-architecture.md) · [跨平台移植](PORTING.md) · [贡献指南](CONTRIBUTING.md)。
 
 ## 致谢与许可
 

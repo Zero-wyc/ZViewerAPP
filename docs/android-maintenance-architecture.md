@@ -8,7 +8,7 @@
 - **客户端目前不支持 Live2D**：不提供角色显示、模型导入、动作表情、语音口型或摄像头动捕。已移除入口、模块、Cubism/MediaPipe/Pixi 依赖、静态资源及专用摄像头权限。后续同步服务端更新时，不得自动恢复此功能。
 - 保留 B站点播/直播、房主身份解析与候选 CDN 自动换节点、番剧聚合、音乐、弹幕字幕、Piik 语音与投屏，以及完整中文字体和 FFmpeg 等在用播放器资源。
 - Android 仅发行 ARM64，启用原生库 ZIP 压缩、R8 和资源压缩；HarmonyOS 解压随包网页资源，保留离线启动能力。
-- iOS 维持 2.3.6 / build40；本轮不修改或构建 iOS。
+- iOS 新宿主将在 macOS 上接入这份共享前端，实施顺序见 [iOS 重构计划](ios-rebuild-plan.md)。
 - 旧记录描述当时状态；2.5.0 的 Live2D 支持已在 2.5.1 移除。
 
 ## 2.6.7 libass 字体与字幕样式控件（2026-11-30）
@@ -58,7 +58,6 @@
 - **客户端目前不支持 Live2D**：不提供角色显示、模型导入、动作表情、语音口型或摄像头动捕。已移除入口、模块、Cubism/MediaPipe/Pixi 依赖、静态资源及专用摄像头权限。后续同步服务端更新时，不得自动恢复此功能。
 - 保留 B站点播/直播、房主身份解析与候选 CDN 自动换节点、番剧聚合、音乐、弹幕字幕、Piik 语音与投屏，以及完整中文字体和 FFmpeg 等在用播放器资源。
 - Android 仅发行 ARM64，启用原生库 ZIP 压缩、R8 和资源压缩；HarmonyOS 解压随包网页资源，保留离线启动能力。
-- iOS 维持 2.3.6 / build40；本轮不修改或构建 iOS。
 - 旧记录描述当时状态；2.5.0 的 Live2D 支持已在 2.5.1 移除。
 
 ）与密码长度（≤1024）。网页开发环境只存内存。
@@ -158,7 +157,7 @@
 - 模拟器：Android 17 x86_64 的 ARM64 转译环境、HarmonyOS Pura 90 Pro 安装正式签名包，验证本地界面、游客登录、房间列表、入房、合成 MP4 播放及进度推进、评论、音乐歌单与播放器入口。测试服务器从本地 `ec0ac153` 源码构建，媒体和账号为隔离合成数据。
 - 语音：权限入口/面板可用；隔离环境中的 Piik 媒体连接未完成，不能据此认定语音通话或投屏收发已通过。B站真实账号/线路、MKV 特殊音轨、蓝牙、后台长时播放及实体设备的跨端同步仍需实机复验；未声称全场景功能验收通过。
 
-## 三端共享范围与适配边界
+## 共享前端与宿主边界
 
 ```mermaid
 flowchart TD
@@ -166,40 +165,25 @@ flowchart TD
   Ports --> Android[Android Capacitor / Java]
   Ports --> Harmony[HarmonyOS ArkWeb / ArkTS]
   Android --> Go[native/bilicore Go 解析与代理]
-  IOS[iOS React Native / Expo 页面] --> Swift[Swift / Objective-C 原生模块]
-  Swift --> Baseline[经审核的 Go 来源基线]
+  Ports -. macOS 重构计划 .-> IOS[iOS Capacitor / Swift]
 ```
 
-iOS 的 Go 来源属于同一代码家族，但固定基线校验与当前源码已经不一致；图中不是正在自动同步的依赖。Android/HarmonyOS 使用同一 Vite 生产前端，宿主同步副本不是第二套业务源码。
+Android/HarmonyOS 使用同一 Vite 前端。修改页面、样式、交互和房间逻辑时直接改根目录 `src/`，宿主在构建时同步 `dist/`。
 
 | 层 | 已共享内容 | 必须单独适配的部分 |
 | --- | --- | --- |
-| 页面、移动交互 | Android/HarmonyOS 共用 `src/App.tsx`、`src/mobile/`、`src/upstream/components/` 与 CSS | iOS 用 RN 控件、Expo Router、safe area 和原生手势；DOM/CSS 组件不能直接复用 |
-| 房间与业务 | 双端共用 API/Socket.IO、状态 store、成员权限、片单、音乐队列、字幕弹幕、Piik 信令 | iOS 目前有独立 `src/lib`、hooks、state；契约需另行对齐 |
-| 播放策略 | 双端共用来源选择、影片身份、同步、取消/恢复和播放器设置 | Android WebView、HarmonyOS ArkWeb、iOS VLCKit 的轨道/解码/seek/回调不同 |
-| 平台契约 | 双端统一 `src/platform/contracts.ts` 和能力接口 | Android Capacitor 插件；Harmony bootstrap → `zviewerHost.request` → ArkTS service；iOS Expo Module |
-| B站解析/网络 | Android 与 iOS 有 Go 核心来源；前端消费统一的解析结果和媒体身份 | HarmonyOS 为 ArkTS Resolver/LocalProxy/Wbi；Keystore、Harmony 凭据存储、Keychain 及 TLS/Cookie 通道独立 |
-| 屏幕共享 | 双端共用 Piik 信令、会话状态、画质参数和 UI | Android MediaProjection + 随包 WebRTC；Harmony ArkWeb `getDisplayMedia` / `RTCPeerConnection` + 原生授权；iOS ReplayKit/广播扩展与现有 LiveKit |
+| 页面、移动交互 | `src/App.tsx`、`src/mobile/`、`src/upstream/components/` 与 CSS | 宿主提供安全区、键盘和窗口尺寸 |
+| 房间与业务 | API/Socket.IO、状态 store、成员权限、片单、音乐队列、字幕弹幕、Piik 信令 | 宿主提供连接、凭据和媒体资源 |
+| 播放策略 | 来源选择、影片身份、同步、取消/恢复和播放器设置 | WebView 和 ArkWeb 的轨道、解码及事件需分别实测 |
+| 平台契约 | `src/platform/contracts.ts` 和各能力适配器 | Android 注册 Capacitor 插件，鸿蒙通过 bootstrap 和 `zviewerHost.request` 转给 ArkTS |
+| B站解析/网络 | 前端消费统一的解析结果和媒体身份 | Android 使用 Go 核心和 Keystore，鸿蒙使用 ArkTS Resolver/LocalProxy/Wbi 和系统凭据存储 |
+| 屏幕共享 | Piik 信令、会话状态、画质参数和 UI | Android 用 MediaProjection 和随包 WebRTC，鸿蒙用 ArkWeb `getDisplayMedia` / `RTCPeerConnection` 和原生授权 |
 | 系统能力 | 双端共用调用接口和大部分生命周期策略 | 权限、后台音频、媒体通知、音频路由、亮度、方向、安全区、系统返回、更新安装按平台实现 |
 | 构建发布 | 版本/协议/验收规则可统一 | APK/HAP/IPA、签名、SDK、架构和上架流程独立 |
 
 源码入口：`src/platform/runtime.ts` 选择平台；`src/platform/screenShare.ts` 选择原生共享后端；`ZV-HarmonyOS/scripts/bridge-bootstrap.js` 注入桥；`ZV-Android/app/src/main/java/com/zviewer/mobile/MainActivity.java` 注册插件。`native/bilicore` 不是三端通用原生运行时。
 
-本次按 Git 跟踪文件粗略统计，排除文件名含 test 的源文件及生成目录：共享 Web 468 个文件 / 104,532 行，Android Java 12 / 1,722，Harmony ArkTS/JS 14 / 2,221，共享 Go 9 / 3,199；iOS UI/业务 156 / 10,061、原生模块 19 / 2,203。该口径包含从上游移植的代码，不能当作功能复用率。双端 UI/业务已经高度共享，主要新增收益在跨 iOS 的业务契约。
-
-## 提高复用比例的实施顺序
-
-| 优先级 | 建议 | 实际收益与边界 |
-| --- | --- | --- |
-| 1 | 在仓库内提取无 DOM、无 React、无原生依赖的 TypeScript contracts/domain 包 | 先统一影片/房间/成员 DTO、事件名、错误码、媒体身份、时间/URL 纯函数；Web 与 RN 都可引用。当前尚未实施 |
-| 2 | 提取业务状态机，注入 HTTP、Socket、时钟、存储和播放端口 | 逐步共用会话续期、取消/重试、队列推进、权限判断、播放同步决策。不要让共用包访问 window/localStorage/Capacitor |
-| 3 | 统一合同测试与请求/响应样例 | Go、ArkTS、iOS 对同一组脱敏样例断言，先消除 B站解析、错误码和 Piik 的协议漂移，再决定是否合并实现 |
-| 4 | 收紧平台边界 | `src/mobile/useAppVisibility.ts` 目前直接 import `@capacitor/app`，应下沉到生命周期端口；桥请求/返回/取消可从单一 schema 生成 TS 类型与校验 |
-| 5 | 保持原生后端独立，按能力探测 | 不为了减少代码行数重写 iOS UI，也不为鸿蒙强行增加 Go/WebRTC 运行库。系统能力差异仍需真实设备回归 |
-
-iOS 是当前明显的协议差异点：共享/语音仍走 LiveKit；`stage-native-core.cjs --verify-only` 本轮在 `mobile/mobile.go` 报 `Native source differs from the reviewed baseline`。其审核来源为 `7ebacfb2ca2dbd6f359a04ea44016cfacb883bc6`。下一次 Mac 原生构建前必须逐项审核共享 Go 增量并更新基线、桥和合同测试，不能只替换摘要绕过检查。
-
-建议先交付 DTO/纯函数共享与合同测试，再移植 iOS 协议；每批保留现有播放器实例、取消和生命周期语义。将业务代码进一步共用主要减少维护分叉，并不会自动移除 APK 的原生库。
+第三个宿主将从这套页面直接接入。能力分派、Go 复用范围和验收步骤见 [iOS 重构计划](ios-rebuild-plan.md)。
 
 ## Android 包体积审计与 ARM64 优化
 
@@ -239,7 +223,7 @@ iOS 是当前明显的协议差异点：共享/语音仍走 LiveKit；`stage-nat
 | 视频显示、返回与系统媒体 | `src/mobile/PlayerDisplayControls.tsx`、`useNativeBack.ts`、`useSystemMediaSession.ts`；原生实现为 `PlayerDisplayPlugin.java`、`SystemMediaSessionPlugin.java`、`PlaybackService.java`。全屏退出须恢复方向与系统栏。 |
 | B 站解析、账号、代理 | `native/bilicore/core/`、`native/bilicore/mobile/`、`scripts/build-bilicore.mjs`、`BilibiliProxyPlugin.java`、`src/platform/bilibiliProxy.ts`；WBI、PGC、UGC、画质与音轨仍需分别回归。Cookie 留在本机原生/Go 层。 |
 | 媒体库与番剧 | `src/upstream/modules/emby/`、`jellyfin/`、`kazumi/`、`anisubs/`、`modules/player/services/library-hls-proxy.ts`；HLS 相对路径用选定服务器路由，媒体库版本使用真实 MediaSource ID。 |
-| 音乐与语音 | `src/upstream/modules/music/`、`voice-chat/`、`src/mobile/useMusicAudioRouting.ts`、`AudioRoutingPlugin.java`；私人漫游仅房主在片单写入成功确认后推进，双端语音使用 Piik v24 信令及返回的票据/ICE 配置；iOS LiveKit 不属于此链路。 |
+| 音乐与语音 | `src/upstream/modules/music/`、`voice-chat/`、`src/mobile/useMusicAudioRouting.ts`、`AudioRoutingPlugin.java`；私人漫游仅房主在片单写入成功确认后推进，双端语音使用 Piik v24 信令及返回的票据/ICE 配置。 |
 | 更新入口 | `src/mobile/AboutApp.tsx`、`appUpdates.ts`、`src/platform/appUpdates.ts`、`ExternalLinksPlugin.java`；只识别正式客户端 Release 和 APK，下载链接由系统浏览器打开。 |
 
 `src/upstream` 是按服务端协议移植的共享业务，`src/mobile` 是双端移动 UI，`src/platform` 是可替换平台契约。`public/`、`vendor/mediabunny/` 和 `vendor/playsvideo/` 是运行时资源。playsvideo 本地媒体修复直接维护在 vendored 副本中，依赖升级见 [维护记录](../vendor/MEDIABUNNY-LOCAL-PATCHES.md)。

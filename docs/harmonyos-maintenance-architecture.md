@@ -8,7 +8,7 @@
 - **客户端目前不支持 Live2D**：不提供角色显示、模型导入、动作表情、语音口型或摄像头动捕。已移除入口、模块、Cubism/MediaPipe/Pixi 依赖、静态资源及专用摄像头权限。后续同步服务端更新时，不得自动恢复此功能。
 - 保留 B站点播/直播、房主身份解析与候选 CDN 自动换节点、番剧聚合、音乐、弹幕字幕、Piik 语音与投屏，以及完整中文字体和 FFmpeg 等在用播放器资源。
 - Android 仅发行 ARM64，启用原生库 ZIP 压缩、R8 和资源压缩；HarmonyOS 解压随包网页资源，保留离线启动能力。
-- iOS 维持 2.3.6 / build40；本轮不修改或构建 iOS。
+- iOS 新宿主将在 macOS 上接入这份共享前端，实施顺序见 [iOS 重构计划](ios-rebuild-plan.md)。
 - 旧记录描述当时状态；2.5.0 的 Live2D 支持已在 2.5.1 移除。
 
 ## 2.6.7 libass 字体与字幕样式控件（2026-11-30）
@@ -58,7 +58,6 @@
 - **客户端目前不支持 Live2D**：不提供角色显示、模型导入、动作表情、语音口型或摄像头动捕。已移除入口、模块、Cubism/MediaPipe/Pixi 依赖、静态资源及专用摄像头权限。后续同步服务端更新时，不得自动恢复此功能。
 - 保留 B站点播/直播、房主身份解析与候选 CDN 自动换节点、番剧聚合、音乐、弹幕字幕、Piik 语音与投屏，以及完整中文字体和 FFmpeg 等在用播放器资源。
 - Android 仅发行 ARM64，启用原生库 ZIP 压缩、R8 和资源压缩；HarmonyOS 解压随包网页资源，保留离线启动能力。
-- iOS 维持 2.3.6 / build40；本轮不修改或构建 iOS。
 - 旧记录描述当时状态；2.5.0 的 Live2D 支持已在 2.5.1 移除。
 
 ）与密码长度（≤1024）。网页开发环境只存内存。
@@ -160,7 +159,7 @@
 
 ## 共享架构与鸿蒙适配入口
 
-完整三端共享矩阵、复用实施顺序和包体积数据集中在 [Android 指南](android-maintenance-architecture.md)，避免三份手册重复维护同一组结论。
+双端共享矩阵和包体积数据见 [Android 指南](android-maintenance-architecture.md)。第三个宿主的接入方式见 [iOS 重构计划](ios-rebuild-plan.md)。
 
 - 与 Android 共用全部 `src/upstream/`、`src/mobile/` 页面和主要业务逻辑；`npm run harmony:web` 生成同一前端，再注入鸿蒙 bootstrap。
 - `src/platform/` 保留能力契约；`bridge-bootstrap.js`、`Index.ets`、`services/` 实现 ArkWeb 消息、TLS/连接、凭据、解析与代理、AVSession、后台任务、权限、方向和返回。
@@ -180,7 +179,7 @@
 | 共享界面和业务 | 根目录 `src/App.tsx`、`src/upstream/`、`src/mobile/`、`src/platform/`；HarmonyOS 通过平台契约分派能力，避免在共享 UI 中直接调用 ArkTS。 |
 | 更新入口 | `src/mobile/AboutApp.tsx`、`src/mobile/appUpdates.ts`、`ExternalLinks` 平台能力；HarmonyOS 入口显示宿主版本并打开正式 Release 下载地址。 |
 
-共享业务仍需遵守移动端房间权限、播放器异步取消、真实媒体身份与本机代理 URL 分离等约束。原生 ArkTS API、WebView 注入、权限与系统媒体行为只在 HarmonyOS 工程验证，不能用 Android 插件或 iOS Expo 模拟替代。
+共享业务仍需遵守移动端房间权限、播放器异步取消、真实媒体身份与本机代理 URL 分离等约束。原生 ArkTS API、WebView 注入、权限与系统媒体行为在 HarmonyOS 工程验证。
 
 ### ArkWeb 与平台桥的完整路径
 

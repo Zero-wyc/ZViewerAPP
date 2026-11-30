@@ -9,7 +9,7 @@ export function getHarmonyBridge(): HarmonyNativeBridge | undefined {
 export function getRuntimePlatform(): RuntimePlatform {
   if (getHarmonyBridge()) return 'harmony'
   const platform = Capacitor.getPlatform()
-  if (platform === 'android' || platform === 'ios') return platform
+  if (platform === 'android') return platform
   return 'web'
 }
 

@@ -2,7 +2,8 @@
 
 The shared frontend lives in `src/`, native adapters in `src/platform/`, and
 Android's host in `ZV-Android/`. Keep Capacitor imports inside the platform
-boundary. iOS and HarmonyOS retain independent host directories.
+boundary. The HarmonyOS host lives in `ZV-HarmonyOS/`. For future iOS work,
+follow the [macOS rebuild plan](docs/ios-rebuild-plan.md).
 
 Install Node 24, Go 1.26.8, JDK 21, Android SDK 36 and NDK r30. Configure
 `ANDROID_HOME`, `ANDROID_NDK_HOME` and `JAVA_HOME` for your machine. Run:
