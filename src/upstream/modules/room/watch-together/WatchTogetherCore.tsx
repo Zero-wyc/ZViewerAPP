@@ -782,7 +782,7 @@ export function WatchTogetherCore({
   // SubtitleLayer 负责分派：ASS/SSA 且脚本定型时走 libass（JASSUB），
   // 其余（SRT/VTT/PGS、流式提取中途、能力不足）走兼容层（原 SubtitleOverlay）。
   const subtitleRenderMode = useSubtitleRenderMode()
-  const [subtitleLibassActive, setSubtitleLibassActive] = useState(false)
+  const [subtitleLibassFont, setSubtitleLibassFont] = useState<string | null>()
   const activeSubtitleTrack =
     subtitles.activeTrackIndex >= 0
       ? (subtitles.subtitleTracks[subtitles.activeTrackIndex] ?? null)
@@ -1765,7 +1765,7 @@ export function WatchTogetherCore({
             track={activeSubtitleTrack}
             trackKey={subtitleTrackKey}
             rendererPreference={subtitleRenderMode.preference}
-            onLibassActiveChange={setSubtitleLibassActive}
+            onLibassFontChange={setSubtitleLibassFont}
           />,
           slots.overlayRoot
         )}
@@ -1908,7 +1908,7 @@ export function WatchTogetherCore({
               activeTrackIndex={subtitles.activeTrackIndex}
               subtitleRendererPreference={subtitleRenderMode.preference}
               subtitleLibassSupported={subtitleRenderMode.supported}
-              subtitleLibassActive={subtitleLibassActive}
+              subtitleLibassFont={subtitleLibassFont}
               subtitleFontScale={subtitles.subtitleFontScale}
               subtitleOffset={subtitles.subtitleOffset}
               subtitleShiftX={subtitles.subtitleShiftX}

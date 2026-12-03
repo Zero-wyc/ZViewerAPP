@@ -62,9 +62,9 @@ test('观看页经 SubtitleLayer 分派字幕，设置面板提供兼容模式�
   }
   const layer = await text('src/upstream/components/VideoPlayer/SubtitleLayer.tsx')
   assert.match(layer, /\{!libassReady \? \(\s*<SubtitleOverlay/)
-  assert.match(layer, /onLibassActiveChange\?\.\(libassReady\)/)
-  assert.match(core, /onLibassActiveChange=\{setSubtitleLibassActive\}/)
-  assert.match(core, /subtitleLibassActive=\{subtitleLibassActive\}/)
+  assert.match(layer, /onLibassFontChange\?\.\(libassReady \? family : undefined\)/)
+  assert.match(core, /onLibassFontChange=\{setSubtitleLibassFont\}/)
+  assert.match(core, /subtitleLibassFont=\{subtitleLibassFont\}/)
   const panel = await text('src/upstream/components/VideoPlayer/SettingsPanel.tsx')
   assert.ok(panel.includes('兼容模式（HTML 渲染）'))
   assert.ok(panel.includes("e.target.checked ? 'compat' : 'libass'"))
@@ -72,6 +72,8 @@ test('观看页经 SubtitleLayer 分派字幕，设置面板提供兼容模式�
   // libass 生效时只锁字号/描边/阴影，字体可选（与服务端 v5.4.1 一致）
   assert.equal(panel.match(/disabled=\{subtitleLibassActive\}/g)?.length, 3)
   assert.match(panel, /const showFontPanel = fontPanelOpen\n/)
+  assert.match(panel, /所选字体不可用，当前使用/)
+  assert.match(panel, /所选字体不可用，已恢复轨道字体设置/)
   // 客户端兼容层保留 cue HTML 白名单净化。
   assert.match(await text('src/upstream/components/VideoPlayer/SubtitleOverlay.tsx'), /sanitizeCueHtml\(cue\.text\)/)
 })
@@ -96,7 +98,10 @@ async function fontLoader(baseUrl, statuses, requested) {
       assert.ok(options.signal)
       requested.push(url.href)
       assert.ok(url.href.startsWith(`${baseUrl}fonts/`))
-      const marker = url.pathname.includes('NotoSansSC') ? statuses[0] : statuses[1]
+      const index = ['NotoSansSC', 'SourceHanSansCN', 'MaokenZhuyuanTi']
+        .findIndex(name => url.pathname.includes(name))
+      assert.notEqual(index, -1)
+      const marker = statuses[index] ?? 0
       return { ok: marker !== 0, status: 404, arrayBuffer: async () => Uint8Array.of(marker).buffer }
     },
     FontFace: class {
@@ -108,6 +113,7 @@ async function fontLoader(baseUrl, statuses, requested) {
   const deps = {
     '@/lib/local-fonts': await load('src/upstream/lib/local-fonts.ts'),
     '@/modules/subtitles/ass-font-override': await load('src/upstream/modules/subtitles/ass-font-override.ts'),
+    '@/modules/subtitles/bundled-subtitle-fonts': await load('src/upstream/modules/subtitles/bundled-subtitle-fonts.ts'),
   }
   const module = await load('src/upstream/components/VideoPlayer/libass-fonts.ts')
   await module.link(specifier => deps[specifier] ?? assert.fail(`Unexpected import ${specifier}`))
@@ -135,7 +141,7 @@ test('字体 HTTP 和解码失败不会报告成功，保留可用字体及实�
   assert.equal(await loadLibassFonts(baseUrl, '', signal), null)
 })
 
-test('播放器字体选择映射到 libass 可用字体（移动端只有内置两款）', async () => {
+test('播放器字体选择映射到 libass 可用的内置字体', async () => {
   const baseUrl = 'https://local.test/client/'
   const signal = new AbortController().signal
   const statuses = [1, 2]
@@ -159,6 +165,29 @@ test('播放器字体选择映射到 libass 可用字体（移动端只有内置
   statuses[0] = 0
   statuses[1] = 2
   assert.deepEqual(await pick("'Source Han Sans SC', sans-serif"), { selected: 'Source Han Sans CN', fonts: [2], requested: 2 })
+})
+
+test('移动端可直接解析房间同步的猫啃珠圆体，字体失效时安全回退', async () => {
+  const baseUrl = 'https://local.test/client/'
+  const signal = new AbortController().signal
+  const statuses = [1, 2, 4]
+  const requested = []
+  const load = await fontLoader(baseUrl, statuses, requested)
+
+  for (const name of ['"MaokenZhuyuanTi"', "'maokenzhuyuanti'", '猫啃珠圆体']) {
+    requested.length = 0
+    const result = await load(baseUrl, name, signal)
+    assert.equal(result.selectedFamily, 'MaokenZhuyuanTi')
+    assert.equal(result.defaultFont, 'Noto Sans SC')
+    assert.deepEqual(Array.from(result.fonts, font => font[0]), [1, 4])
+    assert.deepEqual(requested, [
+      `${baseUrl}fonts/NotoSansSC-Regular.woff2`,
+      `${baseUrl}fonts/MaokenZhuyuanTi-Regular.woff2`,
+    ])
+  }
+  statuses[2] = 3
+  assert.equal((await load(baseUrl, 'MaokenZhuyuanTi', signal)).selectedFamily, null)
+  assert.equal((await load(baseUrl, 'MaokenZhuyuanTi, sans-serif', signal)).selectedFamily, 'Noto Sans SC')
 })
 
 test('字体或轨道变化都会重建 libass 实例', async () => {
@@ -186,6 +215,8 @@ test('字幕字体、许可与 jassub 版本随包齐全', async () => {
   assert.ok(existsSync(font), FONT)
   assert.ok(statSync(font).size <= FONT_BUDGET)
   assert.match(await text('public/fonts/OFL-NotoSansSC.txt'), /SIL OPEN FONT LICENSE/i)
+  assert.ok(existsSync(new URL('public/fonts/MaokenZhuyuanTi-Regular.woff2', root)))
+  assert.match(await text('public/fonts/OFL-MaokenZhuyuanTi.txt'), /SIL OPEN FONT LICENSE/i)
   assert.match(await text('public/licenses/JASSUB-MIT.txt'), /JASSUB contributors/)
   const notices = await text('THIRD-PARTY-NOTICES.md')
   assert.ok(notices.includes('LGPL-2.1-or-later') && notices.includes('OFL'))
@@ -199,6 +230,7 @@ test('构建产物包含两份 jassub wasm 与字幕字体', { skip: !existsSync
   assert.ok(wasm.some(name => name.includes('modern')), 'modern wasm')
   assert.ok(wasm.some(name => !name.includes('modern')), 'legacy wasm')
   assert.ok(existsSync(new URL('dist/fonts/NotoSansSC-Regular.woff2', root)))
+  assert.ok(existsSync(new URL('dist/fonts/MaokenZhuyuanTi-Regular.woff2', root)))
 })
 
 test('移动端 jassub worker 只放行 Canvas2D 渲染器（WebGL 在旧 WebView 上输出空白）', async () => {

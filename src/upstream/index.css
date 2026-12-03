@@ -25,6 +25,11 @@
   font-style: normal;
   font-display: swap;
 }
+@font-face {
+  font-family: 'MaokenZhuyuanTi';
+  src: url('/fonts/MaokenZhuyuanTi-Regular.woff2') format('woff2');
+  font-display: swap;
+}
 
 /* 歌单搜索过滤框（Hydrogen SongFilterInput compact 1:1）：
    纯 CSS 放大镜（圆环 + 45° 柄），随 hover/focus-within 变亮 */

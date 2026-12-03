@@ -2,6 +2,8 @@ import { useCallback, useState } from 'react'
 import { Check, Loader2, Monitor } from 'lucide-react'
 import { canQueryLocalFonts, queryLocalFonts } from '@/lib/local-fonts'
 import { cn } from '@/lib/utils'
+import { subtitleFontCandidates } from '@/modules/subtitles/ass-font-override'
+import { MAOKEN_ZHUYUAN, isMaokenZhuyuan } from '@/modules/subtitles/bundled-subtitle-fonts'
 
 /** 字体选项：value 为 CSS font-family 值（'' 表示默认） */
 interface FontOption {
@@ -35,6 +37,7 @@ const BUILTIN_FONTS: FontOption[] = [
 ]
 
 const STORAGE_SYSTEM_KEY = 'zviewer:system-fonts'
+const MAOKEN_VALUE = `"${MAOKEN_ZHUYUAN.family}"`
 
 function loadSystemFontsCache(): string[] {
   try {
@@ -54,6 +57,7 @@ export interface FontPickerPanelProps {
   value: string
   onChange: (value: string) => void
   className?: string
+  subtitle?: boolean
 }
 
 /**
@@ -66,11 +70,15 @@ export function FontPickerPanel({
   value,
   onChange,
   className,
+  subtitle = false,
 }: FontPickerPanelProps) {
   const [systemFonts, setSystemFonts] = useState<string[]>(loadSystemFontsCache)
   const [loadingSystem, setLoadingSystem] = useState(false)
 
   const canQuerySystemFonts = canQueryLocalFonts()
+  const visibleSystemFonts = subtitle
+    ? systemFonts.filter((family) => !isMaokenZhuyuan(family))
+    : systemFonts
 
   const loadSystemFonts = useCallback(async () => {
     if (!canQueryLocalFonts() || loadingSystem) return
@@ -152,12 +160,18 @@ export function FontPickerPanel({
         {BUILTIN_FONTS.map((f) =>
           renderItem(f.value || 'default', f.label, f.value, f.value === value)
         )}
-        {systemFonts.length > 0 && (
+        {subtitle && renderItem(
+          MAOKEN_VALUE,
+          MAOKEN_ZHUYUAN.label,
+          MAOKEN_VALUE,
+          isMaokenZhuyuan(subtitleFontCandidates(value)[0])
+        )}
+        {visibleSystemFonts.length > 0 && (
           <>
             <div className="px-2.5 pb-0.5 pt-2 text-[10px] font-medium uppercase tracking-wide text-[var(--md-sys-color-on-surface-variant)]">
               系统字体
             </div>
-            {systemFonts.map((family) =>
+            {visibleSystemFonts.map((family) =>
               renderItem(family, family, `"${family}"`, `"${family}"` === value)
             )}
           </>

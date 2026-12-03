@@ -36,7 +36,8 @@ interface SubtitleLayerProps {
   /** 轨道标识：变化时重建 libass 实例并重置就绪/失败状态（字体变化同理） */
   trackKey: string
   rendererPreference: SubtitleRendererPreference
-  onLibassActiveChange?: (active: boolean) => void
+  /** undefined: libass inactive; null: no override; string: applied family. */
+  onLibassFontChange?: (family: string | null | undefined) => void
 }
 
 export function SubtitleLayer({
@@ -53,7 +54,7 @@ export function SubtitleLayer({
   track,
   trackKey,
   rendererPreference,
-  onLibassActiveChange,
+  onLibassFontChange,
 }: SubtitleLayerProps) {
   // 能力探测只做一次：运行期不会突然多出 OffscreenCanvas
   const [support] = useState<LibassSupportResult>(() => detectLibassSupport())
@@ -74,26 +75,30 @@ export function SubtitleLayer({
   )
   const [status, setStatus] = useState<{
     session: typeof session
-    ready: boolean
+    family: string | null | undefined
   } | null>(null)
-  const wantLibass = session !== null && (status?.session !== session || status.ready)
-  const libassReady = wantLibass && status?.session === session && status.ready
+  const family = status?.session === session ? status.family : undefined
+  const wantLibass = session !== null && (status?.session !== session || family !== undefined)
+  const libassReady = wantLibass && family !== undefined
 
-  const handleReady = useCallback(() => setStatus({ session, ready: true }), [session])
+  const handleReady = useCallback(
+    (family: string | null) => setStatus({ session, family }),
+    [session]
+  )
   const handleUnavailable = useCallback(
     (reason: string) => {
       console.warn(
         `[subtitle] libass 不可用，回退兼容模式（${reason}）：${trackKey}`
       )
-      setStatus({ session, ready: false })
+      setStatus({ session, family: undefined })
     },
     [session, trackKey]
   )
 
   useEffect(() => {
-    onLibassActiveChange?.(libassReady)
-  }, [libassReady, onLibassActiveChange])
-  useEffect(() => () => onLibassActiveChange?.(false), [onLibassActiveChange])
+    onLibassFontChange?.(libassReady ? family : undefined)
+  }, [family, libassReady, onLibassFontChange])
+  useEffect(() => () => onLibassFontChange?.(undefined), [onLibassFontChange])
 
   return (
     <>

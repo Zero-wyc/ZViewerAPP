@@ -18,6 +18,8 @@ import { FontPickerPanel } from '@/components/ui/FontPicker'
 import { cn } from '@/lib/utils'
 import type { SubtitleTrack, EmbeddedTrackInfo } from '@/hooks/useSubtitles'
 import type { SubtitleRendererPreference } from '@/lib/subtitle-renderer-support'
+import { subtitleFontCandidates } from '@/modules/subtitles/ass-font-override'
+import { MAOKEN_ZHUYUAN, isMaokenZhuyuan } from '@/modules/subtitles/bundled-subtitle-fonts'
 import {
   SUBTITLE_FONT_SCALE_DEFAULT,
   SUBTITLE_FONT_SCALE_MAX,
@@ -64,7 +66,7 @@ interface SettingsPanelProps {
   subtitleRendererPreference?: SubtitleRendererPreference
   /** 当前环境是否支持 libass（false 时提示已回退） */
   subtitleLibassSupported?: boolean
-  subtitleLibassActive?: boolean
+  subtitleLibassFont?: string | null
   /** 字幕字号：画面高度百分比（2~12） */
   subtitleFontScale?: number
   subtitleOffset?: number
@@ -123,7 +125,7 @@ export function SettingsPanel(props: SettingsPanelProps) {
     activeTrackIndex,
     subtitleRendererPreference,
     subtitleLibassSupported,
-    subtitleLibassActive = false,
+    subtitleLibassFont,
     subtitleFontScale,
     subtitleOffset,
     subtitleShiftX,
@@ -185,6 +187,15 @@ export function SettingsPanel(props: SettingsPanelProps) {
   const showFontPanel = fontPanelOpen
   const showBrowserPanel =
     browserOpen && isSubtitleView && browseMovieId != null
+  const subtitleLibassActive = subtitleLibassFont !== undefined
+  const requestedFont = subtitleFontCandidates(subtitleFontFamily ?? '')[0]
+  const requestedFontLabel = isMaokenZhuyuan(requestedFont)
+    ? MAOKEN_ZHUYUAN.label
+    : requestedFont
+  const subtitleFontFallback = requestedFont && subtitleLibassActive &&
+    requestedFont.toLowerCase() !== subtitleLibassFont?.toLowerCase() &&
+    !(isMaokenZhuyuan(requestedFont) && isMaokenZhuyuan(subtitleLibassFont)) &&
+    !(requestedFont.toLowerCase() === 'source han sans sc' && subtitleLibassFont === 'Source Han Sans CN')
 
   const handleAddSubtitleUrl = () => {
     const url = subtitleUrlInput.trim()
@@ -356,7 +367,7 @@ export function SettingsPanel(props: SettingsPanelProps) {
                 className="text-[11px] leading-snug"
                 style={{ color: 'var(--md-sys-color-on-surface-variant)' }}
               >
-                字号 / 描边 / 阴影由 ASS/SSA 轨道样式决定；选择字体后改用所选字体
+                字号 / 描边 / 阴影由 ASS/SSA 轨道样式决定
               </div>
             )}
             <Slider
@@ -414,15 +425,17 @@ export function SettingsPanel(props: SettingsPanelProps) {
                   className="truncate"
                   style={{ fontFamily: subtitleFontFamily || undefined }}
                 >
-                  {subtitleFontFamily
-                    ? subtitleFontFamily
-                        .replace(/["']/g, '')
-                        .split(',')[0]
-                        ?.trim() || '自定义'
-                    : '默认'}
+                  {requestedFontLabel ?? '默认'}
                 </span>
                 <ChevronRight className="h-3.5 w-3.5 shrink-0 text-[var(--md-sys-color-on-surface-variant)]" />
               </button>
+              {subtitleFontFallback && (
+                <p role="status" className="mt-1 text-[11px] leading-snug text-[var(--md-sys-color-on-surface-variant)]">
+                  {subtitleLibassFont
+                    ? `所选字体不可用，当前使用 ${subtitleLibassFont}`
+                    : '所选字体不可用，已恢复轨道字体设置'}
+                </p>
+              )}
             </div>
           </div>
         )}
@@ -452,6 +465,7 @@ export function SettingsPanel(props: SettingsPanelProps) {
         ) : (
           <FontPickerPanel
             value={subtitleFontFamily ?? ''}
+            subtitle
             onChange={(v) => onChangeSubtitleFontFamily?.(v)}
           />
         )}

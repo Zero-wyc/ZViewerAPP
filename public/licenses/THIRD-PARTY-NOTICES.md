@@ -62,6 +62,14 @@ It is converted with `fonttools ttLib.woff2 compress -o NotoSansSC-Regular.woff2
 with its character coverage intact. The SIL Open Font License 1.1 ships at
 `public/fonts/OFL-NotoSansSC.txt`. Original font: https://github.com/notofonts/noto-cjk.
 
+## Subtitle font (MaokenZhuyuanTi)
+
+`public/fonts/MaokenZhuyuanTi-Regular.woff2` is MaokenZhuyuanTi Regular
+Version 1.000 (2023-02-22), compressed from the original TTF without subsetting.
+The TTF is also distributed in `@fontpkg/maoken-zhuyuan-ti@1.0.0`.
+The SIL Open Font License 1.1 and copyright notices are included in
+`public/fonts/OFL-MaokenZhuyuanTi.txt`. Publisher: https://www.maoken.com/freefonts/17948.html.
+
 ## JavaScript dependencies
 
 Dependency versions and origins are recorded in `package-lock.json`. React,

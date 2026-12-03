@@ -1,12 +1,19 @@
 import { getGrantedLocalFonts } from '@/lib/local-fonts'
 import { subtitleFontCandidates } from '@/modules/subtitles/ass-font-override'
+import { MAOKEN_ZHUYUAN } from '@/modules/subtitles/bundled-subtitle-fonts'
 
 const NOTO = { file: 'NotoSansSC-Regular.woff2', family: 'Noto Sans SC' }
 const SOURCE_HAN = {
   file: 'SourceHanSansCN-Bold.woff2',
   family: 'Source Han Sans CN',
 }
-const BUNDLED_FONTS = [NOTO, SOURCE_HAN] as const
+const FALLBACK_FONTS = [NOTO, SOURCE_HAN]
+const BUNDLED_FONTS = new Map<string, BundledFont>([
+  ...FALLBACK_FONTS.map((font) => [font.family.toLowerCase(), font] as const),
+  ['source han sans sc', SOURCE_HAN],
+  [MAOKEN_ZHUYUAN.family.toLowerCase(), MAOKEN_ZHUYUAN],
+  [MAOKEN_ZHUYUAN.label, MAOKEN_ZHUYUAN],
+])
 
 /** CSS generic families resolve to concrete faces, ending with the bundled Noto. */
 const GENERIC_FAMILIES = new Map([
@@ -15,7 +22,7 @@ const GENERIC_FAMILIES = new Map([
   ['monospace', ['Consolas', 'Menlo', 'Courier New', 'DejaVu Sans Mono']],
 ])
 
-type BundledFont = (typeof BUNDLED_FONTS)[number]
+type BundledFont = (typeof FALLBACK_FONTS)[number]
 
 export interface LibassFontOptions {
   defaultFont: string
@@ -60,9 +67,8 @@ async function loadLocalFaces(family: string, localFonts: LocalFonts) {
  * Load the libass default font and, when the player font picker has a value,
  * the face the ASS styles should be rewritten to.
  *
- * Mobile WebViews cannot enumerate system fonts, so only the two bundled faces
- * (Noto Sans SC / Source Han Sans) can be selected there; anything else keeps
- * the track's own fonts, which libass renders with the default font.
+ * Mobile WebViews resolve font choices against bundled faces. Desktop browsers
+ * can also load fonts through already-granted Local Font Access.
  */
 export async function loadLibassFonts(
   baseUrl: string,
@@ -71,7 +77,7 @@ export async function loadLibassFonts(
 ): Promise<LibassFontOptions | null> {
   // JASSUB's URL loader reports success even if all downloads failed.
   let fallback: { family: string; bytes: Uint8Array } | null = null
-  for (const font of BUNDLED_FONTS) {
+  for (const font of FALLBACK_FONTS) {
     if (signal.aborted) return null
     const bytes = await loadBundledFont(font, baseUrl, signal)
     if (bytes) {
@@ -103,13 +109,16 @@ export async function loadLibassFonts(
     if (lower === base.family.toLowerCase()) return result(base.family)
 
     const local = await loadLocalFaces(candidate, localFonts)
+    if (signal.aborted) return null
     if (local) return result(local.family, local.bytes)
 
-    if (lower === 'source han sans sc' || lower === SOURCE_HAN.family.toLowerCase()) {
-      if (base.family === SOURCE_HAN.family) return result(base.family)
+    const bundled = BUNDLED_FONTS.get(lower)
+    if (bundled) {
+      if (base.family === bundled.family) return result(base.family)
       // Continue through the CSS stack if this face is unavailable.
-      const bytes = await loadBundledFont(SOURCE_HAN, baseUrl, signal)
-      if (bytes) return result(SOURCE_HAN.family, [bytes])
+      const bytes = await loadBundledFont(bundled, baseUrl, signal)
+      if (signal.aborted) return null
+      if (bytes) return result(bundled.family, [bytes])
     }
   }
   return result(null)

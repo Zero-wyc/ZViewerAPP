@@ -33,7 +33,7 @@ interface LibassSubtitleLayerProps {
   fontFamily: string
   /** 字幕时间偏移（秒，正值延迟显示） */
   offset: number
-  onReady?: () => void
+  onReady?: (selectedFamily: string | null) => void
   /** 不可用原因（timeout / renderer / font / 异常信息），调用方据此回退兼容模式 */
   onUnavailable?: (reason: string) => void
 }
@@ -198,7 +198,7 @@ export function LibassSubtitleLayer({
         video.parentElement
           ?.querySelector<HTMLCanvasElement>('canvas.JASSUB')
           ?.setAttribute('data-zviewer-primed', '1')
-        onReadyRef.current?.()
+        onReadyRef.current?.(selectedFamily)
       } catch (err) {
         fail(err instanceof Error ? err.message : String(err))
       } finally {
