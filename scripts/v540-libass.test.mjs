@@ -69,14 +69,17 @@ test('观看页经 SubtitleLayer 分派字幕，设置面板提供兼容模式�
   assert.ok(panel.includes('兼容模式（HTML 渲染）'))
   assert.ok(panel.includes("e.target.checked ? 'compat' : 'libass'"))
   assert.ok(panel.includes('当前环境不支持 libass，已回退到兼容模式'))
-  assert.equal(panel.match(/disabled=\{subtitleLibassActive\}/g)?.length, 4)
+  // libass 生效时只锁字号/描边/阴影，字体可选（与服务端 v5.4.1 一致）
+  assert.equal(panel.match(/disabled=\{subtitleLibassActive\}/g)?.length, 3)
+  assert.match(panel, /const showFontPanel = fontPanelOpen\n/)
   // 客户端兼容层保留 cue HTML 白名单净化。
   assert.match(await text('src/upstream/components/VideoPlayer/SubtitleOverlay.tsx'), /sanitizeCueHtml\(cue\.text\)/)
 })
 
 test('libass 初始化时注册已校验的字体，失败时回退', async () => {
   const source = await text('src/upstream/components/VideoPlayer/LibassSubtitleLayer.tsx')
-  for (const needle of ['loadLibassFonts(baseUrl, controller.signal)', '...fontOptions', 'queryFonts: false',
+  for (const needle of ['loadLibassFonts(baseUrl, fontFamily, controller.signal)', '...fontOptions', 'queryFonts: false',
+    'overrideAssFont(source, selectedFamily)', 'subContent: script', '}, [video, source, fontFamily])',
     'INIT_TIMEOUT_MS = 15000', 'maxRenderHeight: 1080', 'manualRender', 'raiseCanvasUnderLayers', "fail('font')"]) {
     assert.ok(source.includes(needle), needle)
   }
@@ -84,16 +87,13 @@ test('libass 初始化时注册已校验的字体，失败时回退', async () =
   assert.ok(existsSync(new URL('public/fonts/SourceHanSansCN-Bold.woff2', root)))
 })
 
-test('字体 HTTP 和解码失败不会报告成功，保留可用字体及实际默认字体名', async () => {
-  const baseUrl = 'https://local.test/client/'
-  const requested = []
-  const signal = new AbortController().signal
-  const statuses = [1, 2]
+async function fontLoader(baseUrl, statuses, requested) {
   const context = createContext({
     URL,
     Uint8Array,
+    window: {},
     fetch: async (url, options) => {
-      assert.equal(options.signal, signal)
+      assert.ok(options.signal)
       requested.push(url.href)
       assert.ok(url.href.startsWith(`${baseUrl}fonts/`))
       const marker = url.pathname.includes('NotoSansSC') ? statuses[0] : statuses[1]
@@ -104,21 +104,81 @@ test('字体 HTTP 和解码失败不会报告成功，保留可用字体及实�
       async load() { if (!this.valid) throw new Error('bad font') }
     },
   })
-  const module = new SourceTextModule(stripTypeScriptTypes(await text('src/upstream/components/VideoPlayer/libass-fonts.ts')), { context })
-  await module.link(() => assert.fail('Unexpected import'))
+  const load = async path => new SourceTextModule(stripTypeScriptTypes(await text(path)), { context })
+  const deps = {
+    '@/lib/local-fonts': await load('src/upstream/lib/local-fonts.ts'),
+    '@/modules/subtitles/ass-font-override': await load('src/upstream/modules/subtitles/ass-font-override.ts'),
+  }
+  const module = await load('src/upstream/components/VideoPlayer/libass-fonts.ts')
+  await module.link(specifier => deps[specifier] ?? assert.fail(`Unexpected import ${specifier}`))
   await module.evaluate()
-  const { loadLibassFonts } = module.namespace
-  const primary = await loadLibassFonts(baseUrl, signal)
+  return module.namespace.loadLibassFonts
+}
+
+test('字体 HTTP 和解码失败不会报告成功，保留可用字体及实际默认字体名', async () => {
+  const baseUrl = 'https://local.test/client/'
+  const requested = []
+  const signal = new AbortController().signal
+  const statuses = [1, 2]
+  const loadLibassFonts = await fontLoader(baseUrl, statuses, requested)
+  const primary = await loadLibassFonts(baseUrl, '', signal)
   assert.equal(requested.length, 1)
   assert.equal(primary.defaultFont, 'Noto Sans SC')
+  assert.equal(primary.selectedFamily, null)
   assert.deepEqual(Array.from(primary.fonts, font => font[0]), [1])
   statuses[0] = 3
   statuses[1] = 2
-  const fallback = await loadLibassFonts(baseUrl, signal)
+  const fallback = await loadLibassFonts(baseUrl, '', signal)
   assert.equal(fallback.defaultFont, 'Source Han Sans CN')
   assert.deepEqual(Array.from(fallback.fonts, font => font[0]), [2])
   statuses[1] = 0
-  assert.equal(await loadLibassFonts(baseUrl, signal), null)
+  assert.equal(await loadLibassFonts(baseUrl, '', signal), null)
+})
+
+test('播放器字体选择映射到 libass 可用字体（移动端只有内置两款）', async () => {
+  const baseUrl = 'https://local.test/client/'
+  const signal = new AbortController().signal
+  const statuses = [1, 2]
+  const requested = []
+  const load = await fontLoader(baseUrl, statuses, requested)
+  const pick = async family => {
+    requested.length = 0
+    const result = await load(baseUrl, family, signal)
+    return { selected: result.selectedFamily, fonts: Array.from(result.fonts, font => font[0]), requested: requested.length }
+  }
+  // 思源黑体：额外加载随包的思源黑体，默认字体仍为 Noto
+  assert.deepEqual(await pick("'Source Han Sans SC', 'Noto Sans SC', sans-serif"), { selected: 'Source Han Sans CN', fonts: [1, 2], requested: 2 })
+  assert.deepEqual(await pick("'Noto Sans SC', sans-serif"), { selected: 'Noto Sans SC', fonts: [1], requested: 1 })
+  // 系统字体在 WebView 里枚举不到：无衬线类回落到 Noto，衬线/等宽保持轨道字体
+  assert.deepEqual(await pick("'Microsoft YaHei', sans-serif"), { selected: 'Noto Sans SC', fonts: [1], requested: 1 })
+  assert.deepEqual(await pick("'SimSun', 'Songti SC', serif"), { selected: null, fonts: [1], requested: 1 })
+  // 思源黑体坏了：沿着 CSS 字体栈继续回落到 Noto
+  statuses[1] = 3
+  assert.deepEqual(await pick("'Source Han Sans SC', 'Noto Sans SC', sans-serif"), { selected: 'Noto Sans SC', fonts: [1], requested: 2 })
+  // Noto 坏了、默认字体已是思源黑体：不重复加载
+  statuses[0] = 0
+  statuses[1] = 2
+  assert.deepEqual(await pick("'Source Han Sans SC', sans-serif"), { selected: 'Source Han Sans CN', fonts: [2], requested: 2 })
+})
+
+test('字体或轨道变化都会重建 libass 实例', async () => {
+  const layer = await text('src/upstream/components/VideoPlayer/SubtitleLayer.tsx')
+  assert.ok(layer.includes('key={JSON.stringify([trackKey, fontFamily])}'))
+  assert.ok(layer.includes('fontFamily={fontFamily}'))
+  assert.match(layer, /\{ video, source, trackKey, fontFamily \}/)
+  const picker = await text('src/upstream/components/ui/FontPicker.tsx')
+  assert.ok(picker.includes(`{ label: 'Noto Sans SC', value: "'Noto Sans SC', sans-serif" }`))
+  assert.ok(picker.includes("from '@/lib/local-fonts'"))
+  assert.doesNotMatch(picker, /navigator\.queryLocalFonts/)
+})
+
+test('播放器舞台保持独立视频层（对齐服务端 v5.4.1）', async () => {
+  const css = await text('src/upstream/modules/art-player/art-overrides.css')
+  assert.match(css, /\.zart-stage-host,\s*\.zart-stage-host\.glass-card \{[^}]*backdrop-filter: none !important;/)
+  assert.match(css, /\.zart-stage video \{[^}]*border-radius: 0 !important;[^}]*filter: none !important;[^}]*transform: none !important;/)
+  const layout = await text('src/upstream/modules/room/components/RoomLayout.tsx')
+  assert.ok(layout.includes("'zart-stage-host relative flex"))
+  assert.ok(layout.includes('"relative aspect-[4/3] w-full overflow-hidden bg-black md:aspect-video"'))
 })
 
 test('字幕字体、许可与 jassub 版本随包齐全', async () => {

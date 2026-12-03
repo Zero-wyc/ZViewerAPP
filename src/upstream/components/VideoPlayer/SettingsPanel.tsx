@@ -182,7 +182,7 @@ export function SettingsPanel(props: SettingsPanelProps) {
   const showAdvancedPanel = advancedOpen && (isDanmakuView || isSubtitleView)
   // 字体面板与高级设置面板互斥（同为向右侧滑出的延伸面板）；
   // 字幕/弹幕 Tab 各自渲染对应的字体选择内容（Tab 切换时已关闭）
-  const showFontPanel = fontPanelOpen && (isDanmakuView || !subtitleLibassActive)
+  const showFontPanel = fontPanelOpen
   const showBrowserPanel =
     browserOpen && isSubtitleView && browseMovieId != null
 
@@ -356,7 +356,7 @@ export function SettingsPanel(props: SettingsPanelProps) {
                 className="text-[11px] leading-snug"
                 style={{ color: 'var(--md-sys-color-on-surface-variant)' }}
               >
-                当前 ASS/SSA 字幕使用轨道自带的字体和样式
+                字号 / 描边 / 阴影由 ASS/SSA 轨道样式决定；选择字体后改用所选字体
               </div>
             )}
             <Slider
@@ -404,7 +404,6 @@ export function SettingsPanel(props: SettingsPanelProps) {
               </div>
               <button
                 type="button"
-                disabled={subtitleLibassActive}
                 onClick={() => {
                   setAdvancedOpen(false)
                   setFontPanelOpen((v) => !v)

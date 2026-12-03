@@ -380,7 +380,10 @@ export function RoomLayout({
       >
         {/* 左侧播放器：决定整个容器高度，flex-1 随侧栏开闭平滑改变宽度 */}
         <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-          <div className="relative aspect-[4/3] w-full overflow-hidden rounded-lg bg-black md:aspect-video">
+          {/* 不给视频容器加圆角裁剪：border-radius + clip 会让 <video> 离开独立
+              视频层（与服务端 v5.4.1 一致，桌面 Chromium 的 RTX VSR/HDR、
+              移动 WebView 的视频 overlay 都依赖独立视频层）。 */}
+          <div className="relative aspect-[4/3] w-full overflow-hidden bg-black md:aspect-video">
             {renderMainContent()}
             {isNativeFullscreen && !webFullscreen && rightPanelNode}
           </div>
@@ -440,7 +443,8 @@ export function RoomLayout({
         <Card
           disableAnimation={webFullscreen}
           className={cn(
-            'relative flex flex-none flex-col overflow-hidden min-h-0 bg-transparent',
+            // zart-stage-host：见 art-overrides.css，播放器卡片不做 backdrop-filter
+            'zart-stage-host relative flex flex-none flex-col overflow-hidden min-h-0 bg-transparent',
             webFullscreen
               ? 'h-full w-full !rounded-none !border-0 !bg-black !p-0 !shadow-none !backdrop-filter-none'
               : 'w-full max-w-6xl p-3 md:p-6'

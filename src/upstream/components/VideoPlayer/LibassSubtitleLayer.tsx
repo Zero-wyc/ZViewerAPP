@@ -18,6 +18,7 @@ import modernWasmUrl from 'jassub/dist/wasm/jassub-worker-modern.wasm?url'
 import modernWasmWorkerUrl from 'jassub/dist/wasm/jassub-worker-modern.js?url'
 import legacyWasmUrl from 'jassub/dist/wasm/jassub-worker.wasm?url'
 import legacyWasmWorkerUrl from 'jassub/dist/wasm/jassub-worker.js?url'
+import { overrideAssFont } from '@/modules/subtitles/ass-font-override'
 import { loadLibassFonts } from './libass-fonts'
 /** 初始化总超时：wasm 2MB，慢网也要给足 */
 const INIT_TIMEOUT_MS = 15000
@@ -28,6 +29,8 @@ interface LibassSubtitleLayerProps {
   video: HTMLVideoElement | null
   /** 完整 ASS 脚本 */
   source: string
+  /** 播放器字体选择（CSS font-family，'' 表示沿用轨道自带字体） */
+  fontFamily: string
   /** 字幕时间偏移（秒，正值延迟显示） */
   offset: number
   onReady?: () => void
@@ -108,6 +111,7 @@ function raiseCanvasUnderLayers(video: HTMLVideoElement): void {
 export function LibassSubtitleLayer({
   video,
   source,
+  fontFamily,
   offset,
   onReady,
   onUnavailable,
@@ -138,18 +142,23 @@ export function LibassSubtitleLayer({
     void (async () => {
       try {
         const baseUrl = new URL(import.meta.env.BASE_URL, document.baseURI).href
-        const [{ default: JASSUBClass }, fontOptions] = await Promise.all([
+        const [{ default: JASSUBClass }, fonts] = await Promise.all([
           import('jassub'),
-          loadLibassFonts(baseUrl, controller.signal),
+          loadLibassFonts(baseUrl, fontFamily, controller.signal),
         ])
         if (controller.signal.aborted) return
-        if (!fontOptions) {
+        if (!fonts) {
           fail('font')
           return
         }
+        const { selectedFamily, ...fontOptions } = fonts
+        // 选了播放器字体：把 ASS 样式与内联 \fn 改成该字体（与网页端一致）
+        const script = selectedFamily
+          ? overrideAssFont(source, selectedFamily)
+          : source
         const instance = new JASSUBClass({
           video,
-          subContent: source,
+          subContent: script,
           workerUrl,
           wasmUrl: legacyWasmUrl,
           modernWasmUrl,
@@ -175,6 +184,14 @@ export function LibassSubtitleLayer({
 
         raiseCanvasUnderLayers(video)
         await repaint(instance, video)
+        if (video.paused && !controller.signal.aborted) {
+          // 暂停时换字体/换轨：新 OffscreenCanvas 要等下一帧才有画面可呈现，
+          // 暂停的视频又不会再触发 rVFC，所以再补画一次。
+          await new Promise<void>((resolve) =>
+            requestAnimationFrame(() => resolve())
+          )
+          if (!controller.signal.aborted) await repaint(instance, video)
+        }
         if (controller.signal.aborted) return
         // 打标记：证明「挂载时就已主动画过一帧」。暂停进房时如果不走 manualRender，
         // 画布会一直是空的，而 DOM 上没有任何其它痕迹可查（探针/线上排障都靠它）。
@@ -196,7 +213,7 @@ export function LibassSubtitleLayer({
       instanceRef.current = null
       if (current) void current.destroy().catch(() => undefined)
     }
-  }, [video, source])
+  }, [video, source, fontFamily])
 
   return null
 }

@@ -33,7 +33,7 @@ interface SubtitleLayerProps {
   fontFamily?: string
   /** 当前字幕轨（libass 需要 source.text / bitmap / sourceComplete） */
   track?: SubtitleTrack | null
-  /** 轨道标识：变化时重建 libass 实例并重置就绪/失败状态 */
+  /** 轨道标识：变化时重建 libass 实例并重置就绪/失败状态（字体变化同理） */
   trackKey: string
   rendererPreference: SubtitleRendererPreference
   onLibassActiveChange?: (active: boolean) => void
@@ -69,8 +69,8 @@ export function SubtitleLayer({
 
   const useLibass = enabled && renderer === 'libass' && Boolean(video)
   const session = useMemo(
-    () => (useLibass ? { video, source, trackKey } : null),
-    [useLibass, video, source, trackKey]
+    () => (useLibass ? { video, source, trackKey, fontFamily } : null),
+    [useLibass, video, source, trackKey, fontFamily]
   )
   const [status, setStatus] = useState<{
     session: typeof session
@@ -99,9 +99,10 @@ export function SubtitleLayer({
     <>
       {wantLibass && source ? (
         <LibassSubtitleLayer
-          key={trackKey}
+          key={JSON.stringify([trackKey, fontFamily])}
           video={video}
           source={source}
+          fontFamily={fontFamily}
           offset={offset}
           onReady={handleReady}
           onUnavailable={handleUnavailable}

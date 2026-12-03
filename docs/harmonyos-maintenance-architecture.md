@@ -1,15 +1,27 @@
 # HarmonyOS 客户端维护文档
 
-维护入口：[当前基线](#当前维护基线2026-11-30) · [架构源码](#架构与源码入口) · [构建与清理](#构建发布与清理) · [历史记录](#历史版本记录)
+维护入口：[当前基线](#当前维护基线2026-12-02) · [架构源码](#架构与源码入口) · [构建与清理](#构建发布与清理) · [历史记录](#历史版本记录)
 
-## 当前维护基线（2026-11-30）
+## 当前维护基线（2026-12-02）
 
-- Android / HarmonyOS 当前维护版本为 2.6.7 / 267，对齐服务端上游 `v5.4.0`（`c6be7736`）。NAS 部署独立于客户端构建。
+- Android / HarmonyOS 当前维护版本为 2.6.8 / 268，对齐服务端上游 `v5.4.2`（`62441b20`）。NAS 部署独立于客户端构建。
 - **客户端目前不支持 Live2D**：不提供角色显示、模型导入、动作表情、语音口型或摄像头动捕。已移除入口、模块、Cubism/MediaPipe/Pixi 依赖、静态资源及专用摄像头权限。后续同步服务端更新时，不得自动恢复此功能。
 - 保留 B站点播/直播、房主身份解析与候选 CDN 自动换节点、番剧聚合、音乐、弹幕字幕、Piik 语音与投屏，以及完整中文字体和 FFmpeg 等在用播放器资源。
 - Android 仅发行 ARM64，启用原生库 ZIP 压缩、R8 和资源压缩；HarmonyOS 解压随包网页资源，保留离线启动能力。
 - iOS 新宿主将在 macOS 上接入这份共享前端，实施顺序见 [iOS 重构计划](ios-rebuild-plan.md)。
 - 旧记录描述当时状态；2.5.0 的 Live2D 支持已在 2.5.1 移除。
+
+## 2.6.8 对齐服务端 v5.4.2 与 ASS 字体选择（2026-12-02）
+
+- 服务端上游更新到 `v5.4.2`（`62441b20`）。v5.4.1 起与客户端相关的改动：PR #56 的 ASS/SSA 字体覆盖、播放器恢复独立视频层（N 卡 VSR）、房间幽灵会话导致的“空房间判满”。v5.4.2 只精简注释。房间人数修复完全在服务端（准入、列表、管理端统一按在线 socket 计数，启动时回收残留会话），客户端照常显示 `viewerCount/maxViewers`，无需改动。服务端拆分 `MoviePushPanel` 数据源和 `CrawlerTab` 属于零行为重构，客户端不跟进。
+- 移植 PR #56：新增 `modules/subtitles/ass-font-override.ts`（与上游同源，含单测），把 `[V4+/V4 Styles]` 的 `Fontname` 改成所选字体（保留竖排 `@` 前缀），并删除 `Dialogue` 覆盖块里的 `\fn`（含 `\t(...)` 内，`Comment` 行和正文里的字面 `\fn` 不动）。字体选择 `''` 时脚本原样交给 libass。
+- `libass-fonts.ts` 改为 `loadLibassFonts(baseUrl, fontFamily, signal)`：默认字体仍按 Noto Sans SC → 思源黑体两级校验（HTTP + `FontFace` 解码）；再按 CSS 字体栈找可用字形：已授权的本机字体（`lib/local-fonts.ts`，移动端 WebView 无 Local Font Access，实际为空）→ 与默认字体同名时直接复用 → `Source Han Sans SC/CN` 时额外加载随包思源黑体。`sans-serif` 末位映射到 Noto Sans SC，`serif`/`monospace` 无随包字形，找不到时返回 `selectedFamily: null`、保留轨道字体。返回的 `selectedFamily` 由 `LibassSubtitleLayer` 交给 `overrideAssFont`。
+- `SubtitleLayer` 的会话与 `LibassSubtitleLayer` 的 key 都包含 `fontFamily`，换字体即重建 libass 实例（重建期间兼容层顶上）。`LibassSubtitleLayer` 同步上游的暂停首帧补画：暂停时先 `manualRender`，等一帧 `requestAnimationFrame` 后再画一次。
+- `SettingsPanel`：libass 接管时只锁字号/描边/阴影（`disabled={subtitleLibassActive}` 3 处），字体按钮和字体面板保持可用，提示改为“字号 / 描边 / 阴影由 ASS/SSA 轨道样式决定；选择字体后改用所选字体”。`FontPicker` 新增“Noto Sans SC”选项，系统字体枚举改走 `lib/local-fonts.ts`（`window.queryLocalFonts`）。
+- 对齐 v5.4.1 独立视频层：`RoomLayout` 播放器容器去掉 `rounded-lg`，播放器卡片加 `zart-stage-host`；`art-overrides.css` 让 `.zart-stage-host` 关闭 `backdrop-filter`，并锁定 `.zart-stage video` 无圆角/滤镜/变换。客户端视频旋转走原生方向锁，不受影响。
+- 测试：`ass-font-override.test.ts` 加入 `test:alignment`；`v540-libass.test.mjs` 覆盖字体映射、两级回退下的选择、重建 key、设置面板锁定范围和独立视频层样式。typecheck 与全部测试脚本通过。
+- 验收：临时探针页挂载客户端真实 `SubtitleLayer`，暂停/播放状态下切换 思源黑体 → Noto Sans SC → 宋体 → 默认，用系统截图统计字幕像素。桌面 Chrome、Android 13 模拟器 Chrome/WebView 109（`google_apis` x86_64）和 HarmonyOS 7.0 模拟器 ArkWeb 144 均通过：思源黑体整体变粗（样式行和内联 `\fn` 行都生效），其余三项与默认一致，恢复默认像素还原，无 libass 降级。ArkWeb 的宿主会拦截非 `https://zviewer.local/` 的导航，探针以临时 Vite 入口打进 debug HAP 的 rawfile，验收后已重新同步正式网页资源。探针文件已删除，结果存于 `release/client-v2.6.8/acceptance/`。
+- 签名包 `ZViewer-Client-2.6.8-harmonyos.hap`（17,870,953 字节）由 `release/client-v2.6.8/build-local.ps1` 构建。
 
 ## 2.6.7 libass 字体与字幕样式控件（2026-11-30）
 
