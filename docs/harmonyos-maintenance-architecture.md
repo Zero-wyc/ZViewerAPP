@@ -1,15 +1,27 @@
 # HarmonyOS 客户端维护文档
 
-维护入口：[当前基线](#当前维护基线2026-12-02) · [架构源码](#架构与源码入口) · [构建与清理](#构建发布与清理) · [历史记录](#历史版本记录)
+维护入口：[当前基线](#当前维护基线2026-12-06) · [架构源码](#架构与源码入口) · [构建与清理](#构建发布与清理) · [历史记录](#历史版本记录)
 
-## 当前维护基线（2026-12-02）
+## 当前维护基线（2026-12-06）
 
-- Android / HarmonyOS 当前维护版本为 2.6.8 / 268，对齐服务端上游 `v5.4.2`（`62441b20`）。NAS 部署独立于客户端构建。
+- Android / HarmonyOS 当前维护版本为 2.7.0 / 270，对齐服务端上游 `v5.4.3`（main `33cf3274`）。NAS 部署独立于客户端构建。
 - **客户端目前不支持 Live2D**：不提供角色显示、模型导入、动作表情、语音口型或摄像头动捕。已移除入口、模块、Cubism/MediaPipe/Pixi 依赖、静态资源及专用摄像头权限。后续同步服务端更新时，不得自动恢复此功能。
-- 保留 B站点播/直播、房主身份解析与候选 CDN 自动换节点、番剧聚合、音乐、弹幕字幕、Piik 语音与投屏，以及完整中文字体和 FFmpeg 等在用播放器资源。
+- 保留 B站点播/直播、Twitch 直播与往期直播（Beta，手机端经服务器中转）、房主身份解析与候选 CDN 自动换节点、番剧聚合、音乐、弹幕字幕、Piik 语音与投屏，以及完整中文字体和 FFmpeg 等在用播放器资源。
 - Android 仅发行 ARM64，启用原生库 ZIP 压缩、R8 和资源压缩；HarmonyOS 解压随包网页资源，保留离线启动能力。
 - iOS 新宿主将在 macOS 上接入这份共享前端，实施顺序见 [iOS 重构计划](ios-rebuild-plan.md)。
 - 旧记录描述当时状态；2.5.0 的 Live2D 支持已在 2.5.1 移除。
+
+## 2.7.0 对齐服务端 v5.4.3 与 Twitch 直播（2026-12-06）
+
+- 本地服务端源码由 `v5.4.2`（`62441b20`）更新到上游 main `33cf3274`，即 `v5.4.3` 加两个提交：桌面控制台页脚文案、README。本地 CLI 源码更新到 `4d326827`（CLI `v5.4.1` 之后的 DoH、Twitch 直连与 CDN 候选合并）。v5.4.3 中与客户端相关的改动只有两项：新增 Twitch 直播源（Beta），以及删除 B站下载到服务器（`POST /api/server-files/bilibili-download`）。m3u8 代理改为 `no-store`、媒体中转恢复代理支持、Twitch 域前置直连都只在服务端，客户端无需改动。网页端设计语言统一（`IconButton`/`Tabs`/`Chip`/`Switch`）、评论面板层级与高度、`mkv-embedded` 拆分、死代码清理和 i18n 重生成，逐文件核对后确认都不改变行为，客户端不跟进。
+- **Twitch 模块**：`modules/twitch/{types,live,api}.ts` 与上游同源。`live.ts` 识别频道链接、裸频道名和录播链接（`/videos/<数字>`），规则与服务端 `ExtractLogin`/`ExtractVOD` 相同。`api.ts` 调用 `resolve-twitch-live`（20 秒超时，可带 `movieId`）、`twitch/search` 和 `twitch/vods`（15 秒超时）。
+- **添加影片**：`MoviePushPanel` 的来源列表在「哔哩哔哩」后加入「Twitch 直播」，与番剧源一样受 `betaFeaturesEnabled` 门控，关闭 Beta 时回退到哔哩哔哩并关闭搜索弹窗。输入框回车或「添加」走 `twitch-submit.ts`：频道一步解析入库（未开播也允许，`duration: 0`），录播按点播入库并带上游时长；两者都写 `format: 'hls'`、`serverProxy: true`，`playsvideoEnabled` 固定为 false。`TwitchSearchModal` 移植自上游：直播中的频道直接添加，离线频道进入往期直播列表；移动端改为单列卡片，往期直播请求加代际，返回或换频道后丢弃旧响应。B站「添加」按钮改为不把点击事件当作覆盖地址传入。
+- **播放**：`movie-source-resolver.ts` 新增 `resolveTwitchOnline`，每次播放都重新解析，不复用 recovery 地址（usher 签名约 4 小时）。录播返回 `isLive: false` 与上游时长，可拖动；直播未开播时提示「主播当前未开播」。`liveDirect` 取 `movie.serverProxy === false`，只表示房间线路意图，随状态广播给网页端。`useVideoSource` 中 `liveDirect` 对 Twitch 录播同样生效（与上游一致），本机代理只接 `sourceType === 'bilibili'` 的直播 FLV；Twitch（HLS）一律把 `liveDirect` 改回 false，经服务器中转。usher 主清单的 CORS 只回显 `https://www.twitch.tv`，WebView 直连失败后由播放器回退 `/api/proxy`，与上游网页端相同。观众使用房主广播的地址，不单独解析。
+- **片单**：Twitch 影片显示「Twitch」来源标签；只有直播链接带「直播」标记，录播不带。`TwitchRouteSettings` 代替运行设置，提供「服务器中转 / 电脑端 CLI」两档，经 `saveMoviePlaybackSettings({ serverProxy })` 保存并重载当前影片，只有 root 或房间所有者可改。Twitch 不提供浏览器转码开关。
+- **B站下载移除**：删除 `serverFilesApi.downloadBilibiliVideo` 和三个下载类型。客户端原本就没有调用入口，只清理失效接口。
+- **合并 [PR #3](https://github.com/Zero-wyc/ZViewerAPP/pull/3)**：`styles.css` 给 `.credential-fields` 设 `grid-template-columns: minmax(0, 1fr)`，并给 `.input-shell` 加 `width: 100%; min-width: 0`、图标加 `flex-shrink: 0`、输入框加 `width: 100%`，防止窄屏 WebView 中输入框的固有宽度撑破登录卡片。全局已有 `box-sizing: border-box`，`width: 100%` 不会叠加内边距；影响范围是登录页和建房弹窗的输入框。
+- **测试**：新增 `scripts/v543-twitch.test.mjs`（录播/频道识别、解析接口参数与错误文案、入库载荷、录播解析失败不入库、解析分支、移动端线路回退、面板与片单接线、下载接口移除，共 8 项）与上游 `modules/twitch/__tests__/live.test.ts`（4 项），均纳入 `test:alignment`。typecheck 通过，569 项客户端回归全部通过（piik 78、music toolbar 8、bilibili 81、alignment 182、maintenance 195、live 11、upstream 5、packaging 6、playsvideo 3）。本地服务端 `go build ./...` 通过，`internal/twitch`、`netproxy`、`proxy` 和 `api` 的 Twitch 相关测试通过。
+- 构建：`npm run harmony:web` 同步并压缩网页资源后，由 `release/client-v2.7.0/build-local.ps1` 构建签名包 `ZViewer-Client-2.7.0-harmonyos.hap`（19,976,508 字节，`versionCode 270`），摘要见同目录 `harmony-build-record.json`。ArkWeb 同样无法直连 usher 主清单，Twitch 经服务器中转播放，宿主无需改动。本轮未做模拟器或真机验收：Twitch 搜索与播放需要服务端能访问 Twitch（国内依赖服务端的域前置直连），登录页输入框需在窄屏设备上复核。
 
 ## 2.6.9 ASS 字体同步（2026-12-03）
 
@@ -67,19 +79,7 @@
 - **字号**：`subtitleFontSize`（px）改为 `subtitleFontScale`（画面高度 2%–12%，默认 6%），`render-metrics.ts` 按扣黑边后的画面高度换算字号，描边/阴影按 720p 基准缩放；只带 `fontSize` 的旧载荷不换算。删除 `modules/subtitles/defaults.ts`（按屏幕短边给 12/15px 的旧默认）。`WatchTogetherCore.tsx` 去掉 `::cue` 固定 px；弹幕的 `style.fontSize` 不受影响。轨道新增 `source`（ASS 原文）/`sourceComplete`/`bitmap`，`mkv-embedded.ts` 增加 `onSource` 增量交付；客户端只透传，渲染仍走 `SubtitleOverlay`。
 - **HGhub 插件源**：新增 `modules/hghub/`（仅播放端 API：sources/search/detail/episodes/resolve 与代理 URL，不含插件导入管理）。`movie-source-resolver.ts` 的 `resolveHghubOnline` 每次重新解析、不复用 recovery 地址；`media-policy.ts`、`useVideoSource.ts` 观众重解析白名单、`hls-proxy.ts` 子清单代理路径、`MovieRuntimeSettings.tsx` 中转开关均加入 `hghub`（服务端 `antileechModules` 已含 hghub，参数与 kazumi/cms 相同）。`MoviePushPanel.tsx` 在 beta 来源与全网搜片分组中提供「HGhub 插件源」。`CrawlerSearchModal.tsx` 打开时不再重置，仅换房间清空。
 - **共享连接日志**：`piik-share/connection-log.ts` 照搬上游；`endpoint.ts` 在直连边与 SFU 订阅边记录本地/远端候选、`icecandidateerror`、ICE 状态、选中候选对（复用 4 秒统计超时）、收到音视频与转发建立/失败。日志只在传入 `onLog` 时收集，回调异常被吞掉，事件受 `current(edge)` 守卫，不改变协商状态机。`usePiikShareViewer` 以 150ms 批量返回 `logs`/`clearLogs`（上限 200 条）；`ScreenShareDiagnostics` 观众端显示可折叠「连接日志」，可复制/清空，房主端不显示。
-- **候选服务器（新功能）**：`src/mobile/savedServers.ts` 在 `zviewer-mobile-saved-servers` 只保存元数据（地址、规范地址、连接模式、证书例外、登录方式、用户名、是否有密码、最近使用），按规范地址+登录方式+用户名判重，最多 20 条，删除、淘汰和游客覆盖时清除原生密码，写入串行化。密码经 `src/platform/credentialVault.ts` 进入原生安全存储：Android `CredentialVaultPlugin.java`（AndroidKeyStore 别名 `zviewer.server.credential.v1`，AES/GCM，候选 id 作 AAD，`noBackupFilesDir/server-credentials.enc`，单线程串行）；HarmonyOS `ServerCredentialStore.ets`（每个候选一个 Asset，别名 `zviewer.server.credential.v1.<id>`，`DEVICE_FIRST_UNLOCKED`），经 `Index.ets` 的 `save/read/removeServerCredential` action 与 `bridge-bootstrap.js` 暴露，两端均校验 id（`^[A-Za-z0-9-]{8,64}# HarmonyOS 客户端维护文档
-
-维护入口：[当前基线](#当前维护基线2026-11-30) · [架构源码](#架构与源码入口) · [构建与清理](#构建发布与清理) · [历史记录](#历史版本记录)
-
-## 当前维护基线（2026-11-30）
-
-- Android / HarmonyOS 当前本地构建版本为 2.6.4 / 264，对齐服务端上游 `v5.3.9`（`35f312cc`）；上一正式发行版为 2.6.3 / 263。NAS 部署独立于客户端构建。
-- **客户端目前不支持 Live2D**：不提供角色显示、模型导入、动作表情、语音口型或摄像头动捕。已移除入口、模块、Cubism/MediaPipe/Pixi 依赖、静态资源及专用摄像头权限。后续同步服务端更新时，不得自动恢复此功能。
-- 保留 B站点播/直播、房主身份解析与候选 CDN 自动换节点、番剧聚合、音乐、弹幕字幕、Piik 语音与投屏，以及完整中文字体和 FFmpeg 等在用播放器资源。
-- Android 仅发行 ARM64，启用原生库 ZIP 压缩、R8 和资源压缩；HarmonyOS 解压随包网页资源，保留离线启动能力。
-- 旧记录描述当时状态；2.5.0 的 Live2D 支持已在 2.5.1 移除。
-
-）与密码长度（≤1024）。网页开发环境只存内存。
+- **候选服务器（新功能）**：`src/mobile/savedServers.ts` 在 `zviewer-mobile-saved-servers` 只保存元数据（地址、规范地址、连接模式、证书例外、登录方式、用户名、是否有密码、最近使用），按规范地址+登录方式+用户名判重，最多 20 条，删除、淘汰和游客覆盖时清除原生密码，写入串行化。密码经 `src/platform/credentialVault.ts` 进入原生安全存储：Android `CredentialVaultPlugin.java`（AndroidKeyStore 别名 `zviewer.server.credential.v1`，AES/GCM，候选 id 作 AAD，`noBackupFilesDir/server-credentials.enc`，单线程串行）；HarmonyOS `ServerCredentialStore.ets`（每个候选一个 Asset，别名 `zviewer.server.credential.v1.<id>`，`DEVICE_FIRST_UNLOCKED`），经 `Index.ets` 的 `save/read/removeServerCredential` action 与 `bridge-bootstrap.js` 暴露，两端均校验 id（`^[A-Za-z0-9-]{8,64}$`）与密码长度（≤1024）。网页开发环境只存内存。
 - **登录流程**：`App.tsx` 地址框右侧下拉箭头展开候选列表（行内二次确认删除）。选中候选后回填表单并读取密码，登录按钮直接为「登录并选择房间」；提交时先 `applyServerPolicy` 重新绑定原生连接通道再登录，通道或网络失败时清空候选并提示「无法连接已保存的服务器地址，请重新检测」，回到原有两步检测流程；服务端业务错误照常显示。修改地址/连接模式/证书例外会清除自动回填的密码，避免把已保存密码发往其他地址。登录成功后后台保存候选；升级用户在候选为空时由旧会话迁移一条（无密码）。退出登录不影响候选。
 - 532 项客户端回归中 531 项通过、1 项为既有跳过（新增 v539 字幕 10 项、HGhub 6 项、字幕净化 6 项、候选服务器与凭据 25 项等）。改动经 gpt-6.2-astra 独立审查（gemini-4-neon 席因 agy 启动超时两次未完成）：首轮核实 9 项问题已修复（字幕 cue HTML 白名单净化、撤销的证书例外不被旧候选重新启用、带密码登录禁止重定向、密码与登录地址绑定、原生删除失败登记重试、HGhub 请求头大小写与线路 serverId、SFU 日志文案）；定向复审又发现 7 项（游客残留密码补删、登记失败不继续删除、新密码回滚登记、手动登录即时绑定候选、净化器非字符串/平方级扫描/比较符），均已修复并补测。F7（HGhub 预览播放观众复用房主地址）与 F10（内嵌 ASS 源文本 Layer 置零）与上游 v5.3.9 行为一致，未在客户端改动。HarmonyOS 构建产物为签名 HAP（Release，verify-app 签名验证通过）。真机候选服务器与字幕互通待验收。安装包见 [2.6.4 Release](https://github.com/Zero-wyc/ZViewerAPP/releases/tag/client-v2.6.4)。
 

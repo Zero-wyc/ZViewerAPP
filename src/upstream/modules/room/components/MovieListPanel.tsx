@@ -26,6 +26,7 @@ import {
   getBilibiliUserInfo,
 } from '@/modules/bilibili/bilibiliApi'
 import { extractLiveRoomId } from '@/modules/bilibili/live'
+import { isTwitchLiveUrl } from '@/modules/twitch/live'
 import {
   extractBvid,
   extractBangumiId,
@@ -50,6 +51,7 @@ import { isEmbeddedBilibiliHost, getEmbeddedProxyStatus } from '../../../../plat
 import { getBilibiliResolveSource } from '../../../../platform/bilibiliResolvePreference'
 import { NativeQualitySelect } from '@/modules/bilibili/NativeQualitySelect'
 import { MovieRuntimeSettings } from './MovieRuntimeSettings'
+import { TwitchRouteSettings } from './TwitchRouteSettings'
 import { AutoContinueToggle } from './AutoContinueToggle'
 import { getNativeQualityPolicy } from '@/modules/bilibili/nativeQualityPolicy'
 
@@ -73,6 +75,7 @@ const SOURCE_LABELS: Record<string, string> = {
   smb: 'SMB',
   emby: 'Emby',
   jellyfin: 'Jellyfin',
+  twitch: 'Twitch',
 }
 
 /** 格式标签映射，用于在影片卡片中显示真实媒体格式 */
@@ -850,7 +853,8 @@ export function MovieListPanel({
                             movie.format.toUpperCase()
                           : SOURCE_LABELS[movie.sourceType] || movie.sourceType}
                       </Tag>
-                      {extractLiveRoomId(movie.url) > 0 && (
+                      {(extractLiveRoomId(movie.url) > 0 ||
+                        (movie.sourceType === 'twitch' && isTwitchLiveUrl(movie.url))) && (
                         <Tag
                           className="inline-flex items-center gap-1"
                           style={{
@@ -980,7 +984,9 @@ export function MovieListPanel({
                   <Button size="sm" variant="secondary" icon={<ArrowUp className="h-4 w-4" />} disabled={isExiting || sorting || movies[0]?.id === movie.id} onClick={() => void moveMovie(movie.id, -1)}>上移</Button>
                   <Button size="sm" variant="secondary" icon={<ArrowDown className="h-4 w-4" />} disabled={isExiting || sorting || movies[movies.length - 1]?.id === movie.id} onClick={() => void moveMovie(movie.id, 1)}>下移</Button>
                 </div>}
-                {movie.sourceType !== 'bilibili' && !isScreenShare && <MovieRuntimeSettings movie={movie} isHost={isHost} />}
+                {movie.sourceType !== 'bilibili' && movie.sourceType !== 'twitch' && !isScreenShare && <MovieRuntimeSettings movie={movie} isHost={isHost} />}
+                {/* Twitch 直播与往期直播：影片级播放线路（中转 / 电脑端 CLI），不提供浏览器转码 */}
+                {movie.sourceType === 'twitch' && !isScreenShare && <TwitchRouteSettings movie={movie} isHost={isHost} />}
                 {/* B站解析设置：每个 B站 影片独享一份配置；房主可操作，观众可查看并独立开启 CLI 代理 */}
                 {movie.sourceType === 'bilibili' && !isScreenShare && (
                   extractLiveRoomId(movie.url) > 0 ? <BilibiliLiveSettings movieId={movie.id} isHost={isHost} /> : <BilibiliParseSettings movieId={movie.id} isHost={isHost} />

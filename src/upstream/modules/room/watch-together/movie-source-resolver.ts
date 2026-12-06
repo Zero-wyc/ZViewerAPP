@@ -19,6 +19,7 @@ import { resolveBilibiliWithOptions, resolveBilibiliLive } from '@/modules/bilib
 import { extractBvid, extractBangumiId, registerCliCandidates, resolveBangumiViaCli, resolveBilibiliViaCli } from '@/modules/bilibili/cliApi'
 import { normalizeBilibiliInput, isBilibiliShortLink } from '@/modules/bilibili/input'
 import { extractLiveRoomId } from '@/modules/bilibili/live'
+import { resolveTwitchLive } from '@/modules/twitch/api'
 import { useCliAgentStore } from '@/store/cliAgentStore'
 import { getBilibiliParseOptions } from '@/modules/bilibili/parseOptions'
 import { useSystemSettingsStore } from '@/store/systemSettingsStore'
@@ -622,6 +623,31 @@ export async function resolveHghubOnline(movie: Movie): Promise<ResolvedMovieSou
   }
 }
 
+/**
+ * Twitch 直播与往期直播（对齐服务端 v5.4.3）：usher 地址带 sig/token 签名（约 4 小时），
+ * 每次播放都重新解析，recovery 的旧地址一律不复用。
+ *
+ * liveDirect 只表达房间线路意图（movie.serverProxy === false 即 CLI），由
+ * useVideoSource 按端决定：移动端内置代理只处理 B站，HLS 一律回退服务器中转；
+ * 广播出去的 liveDirect 供已连接 CLI 的网页端直连。
+ */
+async function resolveTwitchOnline(movie: Movie): Promise<ResolvedMovieSource> {
+  const live = await resolveTwitchLive(movie.url, { movieId: movie.id })
+  const liveDirect = movie.serverProxy === false
+  // 往期直播是点播：有时长、可 seek，isLive 必须为 false
+  if (live.isVod) {
+    if (!live.videoUrl) throw new Error(live.message || '往期直播解析失败')
+    return { sourceUrl: live.videoUrl, format: 'hls', duration: live.duration ?? movie.duration ?? 0,
+      headers: undefined, reusedRecoveryUrl: false, isLive: false, liveDirect,
+      playsvideoEnabled: false }
+  }
+  if (live.liveStatus !== 1 || !live.videoUrl) {
+    throw new Error(live.message || '主播当前未开播，请开播后再播放')
+  }
+  return { sourceUrl: live.videoUrl, format: 'hls', duration: 0, headers: undefined,
+    reusedRecoveryUrl: false, isLive: true, liveDirect, playsvideoEnabled: false }
+}
+
 /** Playback broadcasts can precede movie-list in either relay direction. */
 export async function resolveViewerMovieSource(
   movie: Movie,
@@ -691,6 +717,8 @@ export async function resolveMovieSource({
   if (sourceType === 'kazumi') return resolveKazumiOnline(movie, recovery?.sourceUrl)
 
   if (sourceType === 'hghub') return resolveHghubOnline(movie)
+
+  if (sourceType === 'twitch') return resolveTwitchOnline(movie)
 
   if (sourceType === 'cms') {
     const meta = movie.sourceMeta

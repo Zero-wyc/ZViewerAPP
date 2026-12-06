@@ -5,6 +5,8 @@ import { buildHghubProxyUrl, resolveHghubEpisode, type HghubPlaybackParams } fro
 import { enumerateSeriesPages } from '@/modules/emby/seriesPages'
 import { logicalConnectionUrl } from '../../../../platform/connectionTransport'
 import { BiliSearchModal } from './BiliSearchModal'
+import { TwitchSearchModal } from './TwitchSearchModal'
+import { addTwitchMovie } from './twitch-submit'
 import { PlaybackOptionToggle } from './PlaybackOptionToggle'
 import { FullMediaNameToggle } from '@/components/FullMediaNameToggle'
 import { EpisodeViewToggle } from '@/components/EpisodeViewToggle'
@@ -121,10 +123,13 @@ type SourceType =
   | 'kazumi'
   | 'cms'
   | 'hghub'
+  // Twitch 直播与往期直播：频道链接一步解析入库（无清晰度中间态）
+  | 'twitch'
   | 'server-files'
 
 const CRAWLER_SEARCH_VALUE = '__crawler-search__'
-const BETA_ONLY_OPTIONS = new Set(['anime', 'kazumi', 'cms', 'hghub', CRAWLER_SEARCH_VALUE])
+// Twitch 直播与服务端 v5.4.3 一致按 Beta 功能门控（国内需域前置直连，稳定性仍在观察）
+const BETA_ONLY_OPTIONS = new Set(['anime', 'kazumi', 'cms', 'hghub', 'twitch', CRAWLER_SEARCH_VALUE])
 
 type CrawlLibrary = 'local' | 'anisubs' | 'kazumi' | 'cms' | 'hghub'
 
@@ -167,6 +172,7 @@ const ALL_SOURCE_OPTIONS: {
   rootOnly?: boolean
 }[] = [
   { value: 'bilibili', label: '哔哩哔哩' },
+  { value: 'twitch', label: 'Twitch 直播' },
   { value: 'mp4', label: '视频直链' },
   { value: 'webdav', label: 'WebDAV' },
   { value: 'ftp', label: 'FTP' },
@@ -246,6 +252,7 @@ export function MoviePushPanel({ isHost }: MoviePushPanelProps) {
   const [sourceType, setSourceType] = useState<SourceType>('bilibili')
   const [url, setUrl] = useState('')
   const [biliSearchOpen, setBiliSearchOpen] = useState(false)
+  const [twitchSearchOpen, setTwitchSearchOpen] = useState(false)
   const [loading, setLoading] = useState(false)
   const [qualityLoading, setQualityLoading] = useState(false)
   // 影片级浏览器播放引擎（playsvideo）开关：默认关闭——强制原生直连播放
@@ -270,8 +277,9 @@ export function MoviePushPanel({ isHost }: MoviePushPanelProps) {
         sourceMountId: ['webdav', 'ftp', 'openlist', 'emby', 'jellyfin'].includes(payload.source ?? '') ? (payload.sourceMountId ?? selectedMountRef.current) : undefined,
         directLink: payload.source === 'mp4' ? true : payload.directLink,
         serverProxy: ['anime', 'kazumi', 'cms', 'hghub'].includes(payload.source || '') ? serverProxy : payload.serverProxy,
+        // Twitch 只有 HLS（H.264/AAC），由 hls.js 原生播放，不进浏览器转码管线
         playsvideoEnabled:
-          payload.source === 'bilibili' ? true : playsvideoEnabled,
+          payload.source === 'bilibili' ? true : payload.source === 'twitch' ? false : playsvideoEnabled,
       }),
     [addMovieStore, playsvideoEnabled, serverProxy]
   )
@@ -350,10 +358,11 @@ export function MoviePushPanel({ isHost }: MoviePushPanelProps) {
   useEffect(() => {
     if (
       !betaFeaturesEnabled &&
-      CRAWL_GROUP_SOURCES.has(sourceType)
+      (CRAWL_GROUP_SOURCES.has(sourceType) || sourceType === 'twitch')
     ) {
       // eslint-disable-next-line react-hooks/set-state-in-effect -- 仅在 betaFeaturesEnabled 切换时回退一次，非每次渲染触发
       setCrawlerSearchOpen(false)
+      setTwitchSearchOpen(false)
       setSourceType('bilibili')
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1345,7 +1354,7 @@ export function MoviePushPanel({ isHost }: MoviePushPanelProps) {
 
   // 统一添加影片：对 webdav/ftp/openlist/mp4 合并 resolve+add 为单步操作
   // bilibili 仍走两步：先 handleResolve 解析 → 选清晰度 → handleAddMovie 添加
-  const handleAddMovie = async () => {
+  const handleAddMovie = async (overrideUrl?: string) => {
     if (!isHost) {
       message.info('没有添加影片权限')
       return
@@ -1358,7 +1367,19 @@ export function MoviePushPanel({ isHost }: MoviePushPanelProps) {
     setLoading(true)
     setResolveProgress('正在添加影片...')
     try {
-      if (sourceType === 'bilibili' && resolvedMovie) {
+      if (sourceType === 'twitch') {
+        // 搜索弹窗选中后直接添加：此时 url 状态尚未提交，用回传的链接
+        const added = await addTwitchMovie({
+          roomId,
+          input: overrideUrl ?? url,
+          addMovie,
+          setResolveProgress,
+        })
+        if (added) {
+          resetForm()
+          message.success('影片已添加')
+        }
+      } else if (sourceType === 'bilibili' && resolvedMovie) {
         const title = resolvedMovie.title || url.trim()
         // 存展开后的完整地址：短链（b23.tv 等）由后端解析时 302 展开，
         // 下游 BV 号提取 / 分 P 解析 / 弹幕匹配不再依赖短链可达性
@@ -1619,7 +1640,7 @@ export function MoviePushPanel({ isHost }: MoviePushPanelProps) {
             block
             loading={loading}
             icon={<Plus className="h-4 w-4" />}
-            onClick={handleAddMovie}
+            onClick={() => void handleAddMovie()}
             disabled={!isHost}
           >
             添加
@@ -1672,6 +1693,37 @@ export function MoviePushPanel({ isHost }: MoviePushPanelProps) {
         .filter((m) => m.type === type)
         .map((m) => ({ value: String(m.id), label: m.name })),
     ]
+
+    if (sourceType === 'twitch') {
+      return (
+        <div className="flex min-w-0 items-center gap-2">
+          <Input
+            className="min-w-0 flex-1"
+            size="sm"
+            value={url}
+            onChange={(e) => setUrl(e.target.value)}
+            placeholder="Twitch 频道链接、频道名或录播链接"
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault()
+                void handleAddMovie()
+              }
+            }}
+          />
+          <Button size="sm" variant="secondary" icon={<Search className="h-4 w-4" />} disabled={!isHost || loading} onClick={() => setTwitchSearchOpen(true)}>搜索</Button>
+          <TwitchSearchModal
+            open={twitchSearchOpen}
+            onClose={() => setTwitchSearchOpen(false)}
+            onSelect={(pickedUrl) => {
+              if (!isHost || loading) { message.info('当前无法添加影片'); return }
+              setUrl(pickedUrl)
+              setTwitchSearchOpen(false)
+              void handleAddMovie(pickedUrl)
+            }}
+          />
+        </div>
+      )
+    }
 
     if (sourceType === 'bilibili' || sourceType === 'mp4') {
       return (
@@ -2109,7 +2161,8 @@ export function MoviePushPanel({ isHost }: MoviePushPanelProps) {
           {['anime', 'kazumi', 'cms', 'hghub'].includes(sourceType) && <PlaybackOptionToggle label="服务器中转"
             description="关闭（默认）：一律直连源站，服务器零媒体流量，带防盗链的源需开启才能播放。开启：媒体流一律经服务器中转，兼容性最好但占用服务器流量。"
             checked={serverProxy} disabled={!isHost} onChange={setServerProxy} />}
-          {sourceType !== 'bilibili' && sourceType !== 'crawler' && <PlaybackOptionToggle label="浏览器转码引擎"
+          {sourceType === 'twitch' && <Text type="secondary" className="text-xs">直播中的频道添加后按直播播放；离线主播可在搜索里选择往期直播。播放线路默认服务器中转，房主可在影片卡片里切换。</Text>}
+          {sourceType !== 'bilibili' && sourceType !== 'crawler' && sourceType !== 'twitch' && <PlaybackOptionToggle label="浏览器转码引擎"
             description="开启：MKV/DTS 等非常规格式由浏览器端重封装/转码播放。关闭：强制原生直连，不兼容编码将无声。"
             checked={playsvideoEnabled} disabled={!isHost} onChange={setPlaysvideoEnabled} />}
           {resolveProgress && (
