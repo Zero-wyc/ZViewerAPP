@@ -4,12 +4,19 @@
 
 ## 当前维护基线（2026-12-07）
 
-- Android / HarmonyOS 当前维护版本为 2.7.1 / 271，对齐服务端上游 `v5.4.5`（main `298e6fc`）。NAS 部署独立于客户端构建。
+- Android / HarmonyOS 当前维护版本为 2.7.2 / 272，对齐服务端上游 `v5.4.5`（main `298e6fc`）。NAS 部署独立于客户端构建。
 - **客户端目前不支持 Live2D**：不提供角色显示、模型导入、动作表情、语音口型或摄像头动捕。已移除入口、模块、Cubism/MediaPipe/Pixi 依赖、静态资源及专用摄像头权限。后续同步服务端更新时，不得自动恢复此功能。
 - 保留 B站点播/直播、Twitch 直播与往期直播（Beta，手机端经服务器中转）、房主身份解析与候选 CDN 自动换节点、番剧聚合、音乐、弹幕字幕、Piik 语音与投屏，以及完整中文字体和 FFmpeg 等在用播放器资源。
 - Android 仅发行 ARM64，启用原生库 ZIP 压缩、R8 和资源压缩；HarmonyOS 解压随包网页资源，保留离线启动能力。
 - iOS 新宿主将在 macOS 上接入这份共享前端，实施顺序见 [iOS 重构计划](ios-rebuild-plan.md)。
 - 旧记录描述当时状态；2.5.0 的 Live2D 支持已在 2.5.1 移除。
+
+## 2.7.2 内嵌字幕提取中同步观众（2026-12-07）
+
+- **问题**：用户反馈 Emby「众筹服」的《干物妹！小埋》S1E1 第一个版本（2160P MKV 1.8GB）添加内嵌字幕后，手机房主正常显示，网页端游客看不到；《我的妹妹哪有这么可爱》正常。在用户服务器（v5.3.9）复现：小埋这条是 MKV 真内嵌 ASS，`/api/subtitles/embedded-extract` 时 Emby 返回 404，房主回退到前端 `streamMkvSubtitleTrack` 稀疏提取；《我的妹妹》1080P 版本的字幕是 Emby 外挂（`isExternal`），服务端一次拿全并立即广播。`streamEmbeddedTrack` 原来只在提取结束时 `broadcastTracks` 一次，而网盘直链每个 Range 都要经 Emby 302，实测约 2 次请求/秒，150 秒只扫完约 2%，整条轨要 1～2 小时，观众在此期间收不到任何字幕。上游网页端 `useSubtitles.ts` 是同样设计，网页房主也会遇到。
+- **修复**：`sync-payload.ts` 新增 `createProgressBroadcaster` 与 `progressBroadcastInterval`。首批 cues 进轨约 0.5 秒后广播一次进度快照，之后按 cue 数在 15～60 秒之间放宽间隔（50ms/条），窗口内有新 cues 就在窗口末尾补发；提取结束或中止时取消，定稿仍由 `finishSource` 全量广播。快照从 `stateRef` 取最新状态，去掉本轨未定型的 `source`（`sourceComplete: false` 时观众只走 compat 渲染，用不到源文本，包体约减半）。观众侧沿用现有 `subtitle-tracks` 合并逻辑，旧版网页端与客户端无需更新。宿主无需改动。
+- **测试**：新增上游 `src/upstream/modules/subtitles/__tests__/progress-broadcast.test.ts`（间隔夹取、首包与尾部补发、取消，3 项），纳入 `test:alignment`。
+- 构建：`npm run harmony:web` 同步网页资源后，由 `release/client-v2.7.2/build-local.ps1` 构建签名包 `ZViewer-Client-2.7.2-harmonyos.hap`（19,976,509 字节，`versionCode 272`，Release、SignHap 通过，`build-profile.json5` 已还原），摘要见同目录 `harmony-build-record.json`。
 
 ## 2.7.1 对齐服务端 v5.4.5（2026-12-07）
 

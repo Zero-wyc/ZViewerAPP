@@ -108,3 +108,83 @@ export function createSettingsDebouncer<T>(
     pending: () => latest != null,
   }
 }
+
+/** 流式提取期间首个进度快照的延迟：等首批 cues 提交到 React 状态后再发 */
+export const PROGRESS_BROADCAST_FIRST_MS = 500
+/** 进度快照的最小 / 最大间隔 */
+export const PROGRESS_BROADCAST_MIN_MS = 15_000
+export const PROGRESS_BROADCAST_MAX_MS = 60_000
+/** 每条 cue 给间隔增加的毫秒数：轨道越大，单包越重，发得越稀 */
+const PROGRESS_BROADCAST_MS_PER_CUE = 50
+
+/**
+ * 进度快照间隔：随已提取 cue 数线性增长，夹在 15s~60s。
+ *
+ * 每个快照都是全量轨道，间隔固定会让总流量随提取时长二次增长；
+ * 按 cue 数放宽后，一集番剧（几百到上千条）整个提取期总共几十包。
+ */
+export function progressBroadcastInterval(cueCount: number): number {
+  const scaled = Math.max(0, cueCount) * PROGRESS_BROADCAST_MS_PER_CUE
+  return Math.min(
+    PROGRESS_BROADCAST_MAX_MS,
+    Math.max(PROGRESS_BROADCAST_MIN_MS, scaled)
+  )
+}
+
+export interface ProgressBroadcaster {
+  /** 有新 cues 进轨时调用；首次约 0.5s 后发，之后按间隔尾部触发 */
+  notify: (cueCount: number) => void
+  /** 提取结束 / 取消时调用：丢弃待发快照（定稿由调用方单独全量广播） */
+  cancel: () => void
+}
+
+/**
+ * 流式提取期间的进度快照调度器。
+ *
+ * 背景：MKV 内嵌字幕走前端稀疏提取时，GB 级片源经网盘 302 跳转，
+ * 完整扫完一条轨可能要 1~2 小时。原来只在提取结束时广播一次，
+ * 房主本地秒级出字幕，观众却要等到提取完成才看得到。
+ *
+ * 这里保证：首批 cues 到达后尽快同步一次，之后按间隔补发，
+ * 窗口内有新 cues 就在窗口末尾补一包（不会丢最后一批）。
+ */
+export function createProgressBroadcaster(
+  send: () => void,
+  opts: {
+    firstDelayMs?: number
+    intervalFor?: (cueCount: number) => number
+    now?: () => number
+  } = {}
+): ProgressBroadcaster {
+  const firstDelayMs = opts.firstDelayMs ?? PROGRESS_BROADCAST_FIRST_MS
+  const intervalFor = opts.intervalFor ?? progressBroadcastInterval
+  const now = opts.now ?? (() => Date.now())
+  let timer: ReturnType<typeof setTimeout> | null = null
+  let lastSentAt: number | null = null
+  let cancelled = false
+
+  const fire = () => {
+    timer = null
+    if (cancelled) return
+    lastSentAt = now()
+    send()
+  }
+
+  return {
+    notify: (cueCount: number) => {
+      if (cancelled || timer != null) return
+      const delay =
+        lastSentAt == null
+          ? firstDelayMs
+          : Math.max(0, lastSentAt + intervalFor(cueCount) - now())
+      timer = setTimeout(fire, delay)
+    },
+    cancel: () => {
+      cancelled = true
+      if (timer != null) {
+        clearTimeout(timer)
+        timer = null
+      }
+    },
+  }
+}
