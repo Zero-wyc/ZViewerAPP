@@ -2,8 +2,8 @@
   "app": {
     "bundleName": "com.zviewer.mobile",
     "vendor": "ZViewer",
-    "versionCode": 270,
-    "versionName": "2.7.0",
+    "versionCode": 271,
+    "versionName": "2.7.1",
     "icon": "$media:app_icon",
     "label": "$string:app_name"
   }

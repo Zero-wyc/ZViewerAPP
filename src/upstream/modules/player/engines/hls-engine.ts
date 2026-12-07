@@ -9,6 +9,7 @@
  * 已有代理及防盗链来源的清单、分片与密钥继续使用对应代理。
  */
 import Hls from 'hls.js'
+import type { HlsConfig } from 'hls.js'
 import { getApiUrl, notifyRoomAccessDenied } from '@/lib/api'
 import { readHlsProxySource, buildHlsProxyRequest, isServerApiUrl } from '../services/hls-proxy'
 import { connectionUrl, logicalConnectionUrl } from '../../../../platform/connectionTransport'
@@ -182,6 +183,52 @@ function createProxyLoader(sourceUrl: string, headers?: Record<string, string>,
   }
 }
 
+/**
+ * hls.js 配置：直播与点播的缓冲策略分开（对齐服务端 v5.4.5）
+ *
+ * - 直播起播位置由 liveSyncDurationCount 决定（离直播边缘几个分片）。
+ *   Twitch / B站 都是 2s 分片，默认 3 片要多等一片、延迟也多 2s；降到 2 片，
+ *   用 liveMaxLatencyDurationCount 兜住抖动（超出 6 片才跳回边缘）。
+ * - 点播保持前向 30s / 硬上限 120s / 已播 90s：hls.js 默认
+ *   maxMaxBufferLength=600s、backBufferLength=Infinity，长片会把 MSE 攒到 GB 级。
+ *
+ * startFragPrefetch 对两者都是纯收益：不等 level 解析完就先取首个分片。
+ * startPosition 保留客户端行为：恢复进度时先加载目标位置所在分片
+ * （ArkWeb 在 HAVE_METADATA 时提前 seek 可能一直停在 seeking）。
+ */
+function buildHlsConfig(
+  isLive: boolean,
+  opts: { loader: HlsConfig['loader']; startPosition: number }
+): Partial<HlsConfig> {
+  return {
+    enableWorker: true,
+    // Twitch 不是 LL-HLS，lowLatencyMode 只改变追播策略；延迟交给 liveSyncDurationCount
+    lowLatencyMode: false,
+    loader: opts.loader,
+    startPosition: isLive ? -1 : opts.startPosition,
+    startFragPrefetch: true,
+    // 清单都带 BANDWIDTH：保守初值选码率，省掉起播前的实测带宽往返
+    abrEwmaDefaultEstimate: 1_500_000,
+    ...(isLive
+      ? {
+          liveSyncDurationCount: 2,
+          liveMaxLatencyDurationCount: 6,
+          // 追到边缘时最多 1.5 倍速，避免直接跳帧
+          maxLiveSyncPlaybackRate: 1.5,
+          maxBufferLength: 20,
+          maxMaxBufferLength: 60,
+          backBufferLength: 30,
+          // 直播清单拿得慢意味着线路有问题，早点失败好回退
+          manifestLoadingTimeOut: 8000,
+        }
+      : {
+          maxBufferLength: 30,
+          maxMaxBufferLength: 120,
+          backBufferLength: 90,
+        }),
+  }
+}
+
 /** 等待 hls.js 加载 m3u8 清单完成或失败，带超时 */
 function waitForHlsReady(hls: Hls, timeoutMs = 15000, signal?: AbortSignal): Promise<void> {
   signal?.throwIfAborted()
@@ -268,9 +315,7 @@ export const hlsEngine: PlayerEngine = {
       // v4.6.4 owns the manifest and every child resource. Never resolve private
       // upstream metadata or wrap the dedicated library route in a generic proxy.
       source.signal?.throwIfAborted()
-      const hls = new Hls({
-        enableWorker: true,
-        lowLatencyMode: false,
+      const hls = new Hls(buildHlsConfig(source.isLive === true, {
         // Load the fragment containing the restored position before seeking the
         // media element; ArkWeb can otherwise remain seeking at HAVE_METADATA.
         startPosition: source.startTime ?? -1,
@@ -279,14 +324,7 @@ export const hlsEngine: PlayerEngine = {
           liveDirect: source.isLive === true && source.liveDirect === true,
           directTimeoutMs: Math.max(1, Math.min(6000, (source.attachTimeoutMs ?? 15000) / 2)),
         }),
-        // 内存控制：hls.js 默认 maxMaxBufferLength=600s、backBufferLength=Infinity——
-        // 已播数据永不清理，长视频播放 1-2 小时后 MSE SourceBuffer 累积到 GB 级内存。
-        // 前向缓冲 30s 保证平滑，硬上限 120s 兜底极低码率，已播仅保留 90s
-        // （seek 回看 90s 内秒开，更早的位置会重新拉取分片）。
-        maxBufferLength: 30,
-        maxMaxBufferLength: 120,
-        backBufferLength: 90,
-      })
+      }))
 
       // 先注册事件监听器，再调用 attachMedia
       hls.on(Hls.Events.MEDIA_ATTACHED, () => {

@@ -1,15 +1,27 @@
 # Android 客户端维护文档
 
-维护入口：[当前基线](#当前维护基线2026-12-06) · [架构源码](#架构与源码入口) · [构建与清理](#构建发布与清理) · [历史记录](#历史版本记录)
+维护入口：[当前基线](#当前维护基线2026-12-07) · [架构源码](#架构与源码入口) · [构建与清理](#构建发布与清理) · [历史记录](#历史版本记录)
 
-## 当前维护基线（2026-12-06）
+## 当前维护基线（2026-12-07）
 
-- Android / HarmonyOS 当前维护版本为 2.7.0 / 270，对齐服务端上游 `v5.4.3`（main `33cf3274`）。NAS 部署独立于客户端构建。
+- Android / HarmonyOS 当前维护版本为 2.7.1 / 271，对齐服务端上游 `v5.4.5`（main `298e6fc`）。NAS 部署独立于客户端构建。
 - **客户端目前不支持 Live2D**：不提供角色显示、模型导入、动作表情、语音口型或摄像头动捕。已移除入口、模块、Cubism/MediaPipe/Pixi 依赖、静态资源及专用摄像头权限。后续同步服务端更新时，不得自动恢复此功能。
 - 保留 B站点播/直播、Twitch 直播与往期直播（Beta，手机端经服务器中转）、房主身份解析与候选 CDN 自动换节点、番剧聚合、音乐、弹幕字幕、Piik 语音与投屏，以及完整中文字体和 FFmpeg 等在用播放器资源。
 - Android 仅发行 ARM64，启用原生库 ZIP 压缩、R8 和资源压缩；HarmonyOS 解压随包网页资源，保留离线启动能力。
 - iOS 新宿主将在 macOS 上接入这份共享前端，实施顺序见 [iOS 重构计划](ios-rebuild-plan.md)。
 - 旧记录描述当时状态；2.5.0 的 Live2D 支持已在 2.5.1 移除。
+
+## 2.7.1 对齐服务端 v5.4.5（2026-12-07）
+
+- 本地服务端源码由 main `33cf3274`（`v5.4.3`）更新到 main `298e6fc`（`v5.4.5`），本地 CLI 源码由 `4d326827` 更新到 `d2a648a`（CLI 0.2.5，DoH 多端点合并解析、多地址并发拨号、录播分片 TLS 级多地址重试）。上游覆盖时 `/MIR` 清掉了本地服务端目录里不属于仓库的调试产物（桌面端旧 exe、日志、`.ui-validation`、`docs/probe` 截图、Live2D 面部 wasm 缓存），`.runtime.json`、`config/`、`log/`、`dist/` 和 `node_modules` 保留。
+- 与客户端相关的上游改动：观众进房直播首帧起播兜底（`live-start.ts`）、恢复进度等可 seek 再写（`services/resume-seek.ts`）、房主刷新后按原播放意图续播、hls.js 直播/点播缓冲分离。只在服务端的改动有：`PlaybackMetadata` 补持久化 `liveDirect`、Twitch GQL 频道/录播信息与取流令牌合并为一次批量请求并加短 TTL 缓存、Twitch 媒体 CDN 改走 DoH 多端点合并解析与 TLS 级多地址重试（`netproxy/cdn.go`、`proxy/twitch_cdn.go`）、中转清单登记 CDN 主机、内置 CLI 升到 0.2.5。手机经服务器中转播放 Twitch，这些修复更新服务端即可生效。
+- **直播起播兜底**：`sync-playback/live-start.ts` 与上游同源，`ensureLivePlaying` 在 `play()` 后盯 `canplay`，仍暂停就再补一次（1.2 秒兜底定时，同一 video 只挂一个待重试，用户主动暂停或元素脱离文档时不动手）。客户端的 `useViewerStateSync` 换源分支与 isPlaying 变化分支、`useServerHeartbeat` 的 apply 在 `state.isLive === true` 时改用它，点播仍走 `safePlay`。上游 `usePlaybackStateRequest` 的「抑制早退不释放」修复在客户端不需要：客户端的 ack 统一交给 `ViewerStateReceiver`，串行队列在 `finally` 中释放抑制。
+- **恢复进度定位**：`sync-playback/services/resume-seek.ts` 与上游同源，从 `services` 和模块入口导出 `seekToResumeTime`。观众换源 attach 后（非直播、`currentTime > 0`）改为等 `seekable` 覆盖目标或 `readyState >= 2` 再写并回读校验（默认 8 秒上限），等待后复查会话与 video 元素，过期即放弃。
+- **房主刷新恢复**：`useWatchTogether` 的恢复分支按 `initialPlayback.isPlaying` 决定续播或暂停（`recoveryWantsPlay`），不再无条件暂停全房间；非直播恢复改用 `seekToResumeTime`；`appliedPlaybackRef` 只在 attach、定位、起播或暂停都完成后置 true，避免重入的 `loadMovie` 把刚恢复的进度归零。仍沿用客户端原有的 `broadcastState` + `sendControl` 广播（与上游 `forceSync` 等价），提示文案按实际状态显示「已恢复到 xx」或「（已暂停）」。
+- **hls.js 缓冲**：`hls-engine.ts` 新增 `buildHlsConfig`。直播 `liveSyncDurationCount 2`、`liveMaxLatencyDurationCount 6`、`maxLiveSyncPlaybackRate 1.5`、前向 20s / 上限 60s / 已播 30s、清单 8 秒超时，且 `startPosition` 固定 -1 贴边缘起播；点播保持 30/120/90 与客户端的 `startPosition` 恢复起点（ArkWeb 早 seek 卡 seeking 的修复）。两者都开 `startFragPrefetch` 与 `abrEwmaDefaultEstimate 1.5Mbps`。上游给 CLI 代理地址加的「不再包服务器代理」分支客户端不需要：`resolveMediaRoute` 已对 `isCliProxyUrl` 原样放行，且手机端 Twitch 一律中转。
+- **liveDirect 兼容旧服务端**：`restoreStateSnapshot` 在同一源内沿用已有 `liveDirect`（快照省略时），显式 false 仍生效，换源不继承。v5.4.3/v5.4.4 服务端的 ack/心跳状态缺 `liveDirect`，此前会被 `isSameMediaSource` 判成换源而重载一次。
+- **测试**：新增 `scripts/v545-alignment.test.mjs`（4 项）与上游 `sync-playback/__tests__/{live-start,resume-seek}.test.ts`，均纳入 `test:alignment`。typecheck 通过，586 项客户端回归全部通过（piik 78、music toolbar 8、bilibili 81、alignment 199、maintenance 195、live 11、upstream 5、packaging 6、playsvideo 3）。本地服务端 `go build ./...` 通过，`internal/twitch`、`room`、`api` 测试通过；`netproxy` 的 `TestFrontingGQL` 需实网连 `gql.twitch.tv`，本机 20 秒超时未通过，属网络环境限制。
+- 构建：`npm run android:sync` 后由 `release/client-v2.7.1/build-local.ps1` 构建签名包 `ZViewer-Client-2.7.1-android.apk`（29,575,321 字节，ARM64，`versionCode 271`），摘要见同目录 `android-build-record.json` 与 `SHA256SUMS.txt`。注意：`build-local.ps1` 的输出不要接 `Select-Object` 等管道，Gradle daemon 会继承管道句柄使调用方一直挂起（本轮安卓构建完成后卡住约 18 分钟，停掉 daemon 后恢复）。本轮未做模拟器或真机验收：直播起播与房主刷新续播需在真实房间复核。
 
 ## 2.7.0 对齐服务端 v5.4.3 与 Twitch 直播（2026-12-06）
 

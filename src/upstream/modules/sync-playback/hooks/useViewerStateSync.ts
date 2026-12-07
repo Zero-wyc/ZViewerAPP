@@ -12,9 +12,11 @@ import type {
 } from '../types'
 import { SOCKET_EVENT } from '../constants'
 import { safePlay } from '../safePlay'
+import { ensureLivePlaying } from '../live-start'
 import { isPlaybackSessionCurrent } from '../playbackIdentity'
 import {
   executeSeek,
+  seekToResumeTime,
   restoreStateSnapshot,
   isSameMediaSource,
   shouldSoftSync,
@@ -200,14 +202,14 @@ export function useViewerStateSync({
           currentVideo.playbackRate = 1
         }
 
-        // 源变化时完整同步所有字段
-        if (state.isLive !== true && Number.isFinite(state.currentTime) && state.currentTime >= 0 &&
+        // 源变化时完整同步所有字段。
+        // attach 刚完成时 seekable 可能还没覆盖目标，直接写 currentTime 会被丢弃，
+        // 观众一进房就从头播（服务端 v5.4.5）：等就绪后写入并回读校验。
+        if (state.isLive !== true && Number.isFinite(state.currentTime) && state.currentTime > 0 &&
           Math.abs(currentVideo.currentTime - state.currentTime) > 0.05) {
-          try {
-            currentVideo.currentTime = state.currentTime
-          } catch {
-            // ignore
-          }
+          const seeked = await seekToResumeTime(currentVideo, state.currentTime)
+          if (!current() || videoRef.current !== currentVideo) return
+          if (!seeked) console.warn('[useViewerStateSync] 恢复进度定位失败:', state.currentTime)
         }
         if (
           state.isLive !== true &&
@@ -217,7 +219,9 @@ export function useViewerStateSync({
           currentVideo.playbackRate = state.playbackRate
         }
         if (state.isPlaying && currentVideo.paused) {
-          void safePlay(currentVideo)
+          // 直播 attach 完往往还没首帧，play() 会被拒；交给兜底等 canplay 再起播
+          if (state.isLive === true) ensureLivePlaying(currentVideo)
+          else void safePlay(currentVideo)
         } else if (!state.isPlaying && !currentVideo.paused) {
           currentVideo.pause()
         }
@@ -235,7 +239,8 @@ export function useViewerStateSync({
       // 2.1 isPlaying 变化 → play/pause
       if (lastAppliedIsPlayingRef.current !== state.isPlaying) {
         if (state.isPlaying && video.paused) {
-          void safePlay(video)
+          if (state.isLive === true) ensureLivePlaying(video)
+          else void safePlay(video)
         } else if (!state.isPlaying && !video.paused) {
           video.pause()
         }

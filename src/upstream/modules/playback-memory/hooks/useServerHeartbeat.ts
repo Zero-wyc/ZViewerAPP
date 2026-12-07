@@ -8,6 +8,7 @@ import type { WatchTogetherState, SyncHeartbeatPayload } from '@/modules/sync-pl
 import { executeSeek, getAdaptiveSeekThreshold, shouldSoftSync } from '@/modules/sync-playback/services'
 import type { SeekToResult } from '@/modules/sync-playback/services'
 import { safePlay } from '@/modules/sync-playback/safePlay'
+import { ensureLivePlaying } from '@/modules/sync-playback/live-start'
 import { createAckGuard } from '@/modules/sync-playback/ackGuard'
 import type { CheckStatusAckData } from '../types'
 
@@ -70,7 +71,11 @@ export function useServerHeartbeat(options: UseServerHeartbeatOptions): void {
       baseRate = state.playbackRate > 0 ? state.playbackRate : 1
       o.suppressEventsRef.current = true
       try {
-        if (state.isPlaying && video.paused) void safePlay(video)
+        // 直播首帧未就绪时 play() 会被拒，交给兜底等 canplay 再起播（服务端 v5.4.4）
+        if (state.isPlaying && video.paused) {
+          if (state.isLive === true) ensureLivePlaying(video)
+          else void safePlay(video)
+        }
         else if (!state.isPlaying && !video.paused) video.pause()
         if (state.isLive === true) { catchUp = false; video.playbackRate = 1; return }
         const delta = state.currentTime - video.currentTime

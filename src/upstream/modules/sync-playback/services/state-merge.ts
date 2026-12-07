@@ -40,6 +40,9 @@ export function restoreStateSnapshot(
     playsvideoEnabled: snapshot.playsvideoEnabled ?? (sameSource ? current.playsvideoEnabled : undefined),
     noProxyFallback: snapshot.noProxyFallback ?? (sameSource ? current.noProxyFallback : undefined),
     hostCliEnabled: snapshot.hostCliEnabled ?? (sameSource ? current.hostCliEnabled : undefined),
+    // Servers before v5.4.5 dropped liveDirect from persisted ack/heartbeat
+    // state; an omitted route must not look like a source change.
+    liveDirect: snapshot.liveDirect ?? (sameSource ? current.liveDirect : undefined),
   }
 }
 

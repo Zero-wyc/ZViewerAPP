@@ -106,8 +106,9 @@ export {
   isInBufferedRange,
   isMseStream,
   executeSeek,
+  seekToResumeTime,
 } from './services'
-export type { ExecuteSeekParams } from './services'
+export type { ExecuteSeekParams, ResumeSeekOptions } from './services'
 
 // 常量与类型（供 useWatchTogether / useBilibiliQuality 引用）
 export { SOCKET_EVENT } from './constants'

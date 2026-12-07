@@ -32,6 +32,7 @@ import {
   useVideoSource,
   SOCKET_EVENT,
   safePlay,
+  seekToResumeTime,
 } from '@/modules/sync-playback'
 import { wasUserPaused } from '@/modules/player/services/pause-intent'
 import { isBilibiliUrlExpiring } from '@/modules/playback-memory/services/url-expiry'
@@ -68,7 +69,7 @@ interface UseWatchTogetherOptions {
   /**
    * 房主刷新/重连恢复时由后端返回的最近一次播放状态。
    * 提供时，loadMovie 加载完成后若 currentMovieId 与之匹配，
-   * 则将 currentTime 设置为 initialPlayback.currentTime 并强制暂停（不自动播放）。
+   * 则将 currentTime 设置为 initialPlayback.currentTime 并按刷新前的播放意图续播或暂停（服务端 v5.4.5）。
    */
   initialPlayback?: {
     currentTime: number
@@ -157,7 +158,7 @@ export function useWatchTogether({
   const [suppressEventsRef] = useState(createSuppressRef)
   const lastLoadedMovieRef = useRef<{ id: number; url: string; key?: string } | null>(null)
   const lastSuccessfulMovieRef = useRef<{ id: number; key: string; state: WatchTogetherState } | null>(null)
-  // 房主刷新恢复：用于在 loadMovie 完成后应用 initialPlayback.currentTime 并暂停
+  // 房主刷新恢复：用于在 loadMovie 完成后应用 initialPlayback.currentTime 并按原播放意图续播
   // 通过 ref 暂存，避免修改 effect 依赖导致 loadMovie 重新触发
   // 采用 latest ref pattern：每次渲染同步，确保 loadMovie 内部读到最新值
   const initialPlaybackRef = useRef(initialPlayback)
@@ -995,7 +996,7 @@ export function useWatchTogether({
       // 也没有「上次看到第几秒」的概念——不参与刷新恢复。
       const liveMovie = extractLiveRoomId(movie.url) > 0
       // 房主刷新恢复：若 initialPlayback.currentMovieId 与当前加载的影片 ID 匹配，
-      // 则使用 initialPlayback.currentTime 替代 0，并强制暂停而非自动播放。
+      // 则使用 initialPlayback.currentTime 替代 0，并按刷新前的 isPlaying 续播（不再无条件暂停）。
       // B站 URL 每次解析都会变，因此通过 currentMovieId 匹配而非 sourceUrl。
       const recovery = initialPlaybackRef.current
       const isRecovery =
@@ -1005,9 +1006,10 @@ export function useWatchTogether({
         typeof recovery.currentMovieId === 'number' &&
         recovery.currentMovieId === movie.id
       const recoveryTime = isRecovery ? recovery!.currentTime : resumeTime
-      if (isRecovery) {
-        appliedPlaybackRef.current = true
-      }
+      // 刷新前的播放意图（服务端 v5.4.5）：不能无条件暂停——房主一刷新就把整个房间按停
+      const recoveryWantsPlay = isRecovery && recovery!.isPlaying !== false
+      // appliedPlaybackRef 只在恢复真正落地后置 true（见 applyAndRecover）：提前置位会让
+      // 重入的 loadMovie 掉回普通加载分支，把刚恢复的进度重新归零
 
       // 重置加载失败标记的辅助：允许用户手动重试；errMsg 非空时记录失败原因供 UI 展示
       const resetForRetry = (errMsg?: string) => {
@@ -1117,7 +1119,7 @@ export function useWatchTogether({
         // Movie 类型不含 headers 字段，recovery 时从 initialPlayback.headers 获取，
         // 确保 ani-subs 等依赖防盗链的源在刷新恢复后仍能正确 MSE attach。
         headers: r.headers,
-        isPlaying: !isRecovery && resumePlaying,
+        isPlaying: isRecovery ? recoveryWantsPlay : resumePlaying,
         currentTime: r.isLive ? 0 : recoveryTime,
         playbackRate: r.isLive ? 1 : isRecovery
           ? (recovery!.playbackRate ?? watchTogether.playbackRate)
@@ -1156,11 +1158,21 @@ export function useWatchTogether({
         // suppressEventsRef（由新流程管理），避免旧状态覆盖新影片
         if (!isCurrent()) return
         video.playbackRate = state.playbackRate
-        try { if (!state.isLive) video.currentTime = recoveryTime } catch { /* engine already seeks via startTime */ }
-        const shouldPlay = !isRecovery && resumePlaying && !wasUserPaused(video)
+        let seeked = true
+        if (!state.isLive && isRecovery && recoveryTime > 0) {
+          // 原生 MP4 attach 刚完成时 seekable 可能为空，直接写 currentTime 会被丢弃，
+          // 房主刷新后停在第 0 秒：等可 seek 后写入并回读校验
+          seeked = await seekToResumeTime(video, recoveryTime)
+          if (!isCurrent()) return
+        } else {
+          try { if (!state.isLive) video.currentTime = recoveryTime } catch { /* engine already seeks via startTime */ }
+        }
+        const shouldPlay = (isRecovery ? recoveryWantsPlay : resumePlaying) && !wasUserPaused(video)
         if (shouldPlay) await safePlay(video)
         else video.pause()
         if (!isCurrent()) return
+        if (isRecovery) appliedPlaybackRef.current = true
+        if (!seeked) console.warn('[useWatchTogether] 恢复进度定位失败，已从当前位置播放:', recoveryTime)
         const applied = { ...state, currentTime: video.currentTime, playbackRate: video.playbackRate,
           isPlaying: shouldPlay && !video.paused && !wasUserPaused(video) }
         // Only successfully attached media can be observed by full-state requests/forceSync.
@@ -1170,7 +1182,11 @@ export function useWatchTogether({
         sendControl(applied.isPlaying ? 'play' : 'pause')
         lastSuccessfulMovieRef.current = { id: movie.id, key, state: applied }
         if (runtimeToken !== undefined) useRoomStore.getState().finishMoviePlaybackSettings(movie.id, runtimeToken)
-        if (isRecovery) message.info(`已恢复到 ${formatDuration(recoveryTime)}（已暂停）`)
+        if (isRecovery) {
+          message.info(applied.isPlaying
+            ? `已恢复到 ${formatDuration(recoveryTime)}`
+            : `已恢复到 ${formatDuration(recoveryTime)}（已暂停）`)
+        }
       }
 
       /**
