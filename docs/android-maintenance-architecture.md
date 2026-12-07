@@ -11,12 +11,16 @@
 - iOS 新宿主将在 macOS 上接入这份共享前端，实施顺序见 [iOS 重构计划](ios-rebuild-plan.md)。
 - 旧记录描述当时状态；2.5.0 的 Live2D 支持已在 2.5.1 移除。
 
-## 2.7.2 内嵌字幕提取中同步观众（2026-12-07）
+## 2.7.2 内嵌字幕提取中同步观众与时长修复（2026-12-07）
 
 - **问题**：用户反馈 Emby「众筹服」的《干物妹！小埋》S1E1 第一个版本（2160P MKV 1.8GB）添加内嵌字幕后，手机房主正常显示，网页端游客看不到；《我的妹妹哪有这么可爱》正常。在用户服务器（v5.3.9）复现：小埋这条是 MKV 真内嵌 ASS，`/api/subtitles/embedded-extract` 时 Emby 返回 404，房主回退到前端 `streamMkvSubtitleTrack` 稀疏提取；《我的妹妹》1080P 版本的字幕是 Emby 外挂（`isExternal`），服务端一次拿全并立即广播。`streamEmbeddedTrack` 原来只在提取结束时 `broadcastTracks` 一次，而网盘直链每个 Range 都要经 Emby 302，实测约 2 次请求/秒，150 秒只扫完约 2%，整条轨要 1～2 小时，观众在此期间收不到任何字幕。上游网页端 `useSubtitles.ts` 是同样设计，网页房主也会遇到。
 - **修复**：`sync-payload.ts` 新增 `createProgressBroadcaster` 与 `progressBroadcastInterval`。首批 cues 进轨约 0.5 秒后广播一次进度快照，之后按 cue 数在 15～60 秒之间放宽间隔（50ms/条），窗口内有新 cues 就在窗口末尾补发；提取结束或中止时取消，定稿仍由 `finishSource` 全量广播。快照从 `stateRef` 取最新状态，去掉本轨未定型的 `source`（`sourceComplete: false` 时观众只走 compat 渲染，用不到源文本，包体约减半）。观众侧沿用现有 `subtitle-tracks` 合并逻辑，旧版网页端与客户端无需更新。
 - **测试**：新增上游 `src/upstream/modules/subtitles/__tests__/progress-broadcast.test.ts`（间隔夹取、首包与尾部补发、取消，3 项），纳入 `test:alignment`。
-- 构建：`npm run android:sync` 后由 `release/client-v2.7.2/build-local.ps1` 构建签名包 `ZViewer-Client-2.7.2-android.apk`（29,575,577 字节，ARM64，`versionCode 272`），摘要见同目录 `android-build-record.json`。
+- **稀疏提取漏读 BlockDuration**（模拟器验收时发现的既有问题）：网页游客在 2.7.2 下收到快照后，画面上多行字幕叠在同一位置。这条轨是中日双语 ASS，`SUB-JP` 与 `SUB-CN` 同一时刻各一帧，每帧都在 BlockGroup 里带 4 字节的 `BlockDuration`（如 `9B 82 0D 5C` = 3420ms），且排在组末尾。`walkClusterIntoAsync` 遍历组内子元素用 `while (q < groupEnd - 4)`，读到 `q == groupEnd - 4` 就退出，时长全部为 null，`flush` 只能兜底：日文行取同刻中文行的时间戳，时长为 0（永不显示）；中文行取下一帧时间戳，或者在批末 +3s，跨锚点排序后还可能挂几百秒，于是和后面的句子叠字。定稿 ASS 源文本也用这些错误时间，libass 一样受影响，房主同样中招。改为 `while (q + 2 <= groupEnd)`；`parseCuesAnchors` 里 CuePoint、CueTrackPositions 两处子元素循环是同类 `- 4` 越界判断（末尾 ≤4 字节的 `CueClusterPosition` 会被跳过，只影响簇位置小于 64KB 的最前几个 Cluster），一并修正。用真实片源复测，时长读到 3420/3630/960ms。全量流式路径（`matroska-demuxer.ts`，≤512MB）有自己的时长处理，不受影响。
+- **回归测试**：新增 `src/upstream/modules/subtitles/__tests__/mkv-sparse-duration.test.ts`。桩 `fetch` 提供 600MB 的虚拟 MKV（头部 + 两个带末尾 BlockDuration 的双语 BlockGroup + Void 填充 + 文件尾 Cues），走稀疏路径，断言两行都结束于 `0:00:04.42`；只还原 BlockGroup 那一行时会得到 `0:00:01.00 → 0:00:01.00`。纳入 `test:upstream`（需要 `register-ts-tests.mjs` 解析 `@/` 别名）。
+- **模拟器验收**（gpt-6.2-sol xhigh 经 claude-foreman 执行，记录在 `test-results/subtitle-progress-2.7.2/`）：Android 17 / API 37 x86_64 镜像（`libndk_translation` 转译 ARM64），房主走用户原路径添加小埋 S1E1 第一个版本的唯一一条内嵌轨，网页游客用 Chrome 158，用 CDP 抓 `subtitle-tracks` 帧。2.7.1 添加后 180 秒内游客没有收到非空轨道；2.7.2 添加后 20.8 秒收到首个快照，之后约每 15 秒一包，cue 数 1→60，游客面板选中该轨并在画面上出字。叠字即上一条的 BlockDuration 问题，是用修复前的包测的。观察期间游客页出现过「房主已离开」提示，但房主心跳和快照照常到达，原因未查。HarmonyOS 7.0 模拟器的 HAP 安装和启动正常，但被小艺输入法首次隐私授权挡住，未实测。完整提取后的定稿广播超出观察窗口，未覆盖。
+- **回归**：typecheck 通过，590 项客户端回归全部通过（piik 78、music toolbar 8、bilibili 81、alignment 202、maintenance 195、live 11、upstream 6、packaging 6、playsvideo 3）。`scripts/emby-playback.test.mjs` 用 vm 加载 `useSubtitles.ts`，原上下文没有 `setTimeout`/`clearTimeout`，进度广播的定时器会抛 `ReferenceError`，Emby/Jellyfin 回退两项失败；已在上下文里补上这两个全局，断言不变。
+- 构建：`npm run android:sync` 后由 `release/client-v2.7.2/build-local.ps1` 构建签名包 `ZViewer-Client-2.7.2-android.apk`（29,575,593 字节，ARM64，`versionCode 272`），摘要见同目录 `android-build-record.json`。
 
 ## 2.7.1 对齐服务端 v5.4.5（2026-12-07）
 

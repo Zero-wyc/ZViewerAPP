@@ -561,7 +561,8 @@ export function useSubtitles({ roomId, isHost }: UseSubtitlesOptions) {
           if (index == null) return
           const target = snapshot.subtitleTracks[index]
           if (!target || target.sourceComplete) return
-          const { source: _partialSource, ...withoutSource } = target
+          const withoutSource: SubtitleTrack = { ...target }
+          delete withoutSource.source
           const subtitleTracks = [...snapshot.subtitleTracks]
           subtitleTracks[index] = withoutSource
           broadcastTracks({ ...snapshot, subtitleTracks })

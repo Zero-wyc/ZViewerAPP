@@ -807,7 +807,8 @@ async function walkClusterIntoAsync(
       let blockPos = -1
       let blockSize = 0
       let durationMs: number | null = null
-      while (q < groupEnd - 4) {
+      // 子元素头至少 2 字节；不能用 `q < groupEnd - 4`：组末尾 4 字节的 BlockDuration 会被漏读
+      while (q + 2 <= groupEnd) {
         const bId = await sparseReadElemId(w, q)
         const bSz = await sparseReadVint(w, q + bId.length)
         const bData = q + bId.length + bSz.length
@@ -929,7 +930,7 @@ function parseCuesAnchors(
       let q = el.dataStart
       let cueTime: number | null = null
       const positions: number[] = []
-      while (q < el.end - 4) {
+      while (q + 2 <= el.end) {
         const child = parseElementHeader(tail, q)
         if (!child || child.end < 0 || child.end > el.end) break
         if (child.id === 0xb3) {
@@ -940,7 +941,7 @@ function parseCuesAnchors(
         } else if (child.id === 0xb7) {
           // CueTrackPositions：内含 CueClusterPosition(0xF1)
           let r = child.dataStart
-          while (r < child.end - 4) {
+          while (r + 2 <= child.end) {
             const g = parseElementHeader(tail, r)
             if (!g || g.end < 0 || g.end > child.end) break
             if (g.id === 0xf1 && g.size <= 8) {

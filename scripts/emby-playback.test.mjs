@@ -17,7 +17,7 @@ const real = {
   '@/lib/netAddress': 'lib/netAddress.ts', './mediaLibraryUrl': 'modules/emby/mediaLibraryUrl.ts',
 }
 async function load(file, overrides = {}) {
-  const context = createContext({ URL, URLSearchParams, Response, Error, AbortController, console })
+  const context = createContext({ URL, URLSearchParams, Response, Error, AbortController, console, setTimeout, clearTimeout })
   const cache = new Map()
   const mocks = { create, safeJson: response => response.json(), getApiUrl: () => 'https://zviewer.example',
     connectionUrl: value => value, unwrapCliProxyUrl: value => value, subscribeEmbeddedProxy: () => () => {},
