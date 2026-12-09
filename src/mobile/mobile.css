@@ -223,34 +223,6 @@ button:focus-visible, input:focus-visible { outline: 2px solid #65d59b; outline-
 .mobile-tab-panel[hidden] { display: none !important; }
 .mobile-tab-panel > .glass { border: 0; background: transparent; box-shadow: none; }
 .mobile-tab-panel > .glass > div:first-child { padding-inline: 0; }
-.mobile-chat-panel { display: flex; flex-direction: column; }
-.mobile-chat-panel > .mobile-chat-toolbar {
-  display: flex;
-  flex: 0 0 44px;
-  align-items: center;
-  justify-content: space-between;
-  min-height: 44px;
-  padding-inline: 12px;
-}
-.mobile-chat-toolbar .icon-button { width: 44px; height: 44px; margin-left: auto; }
-.app-shell-room .mobile-room-details:has(.mobile-chat-panel[data-expanded="true"]) {
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
-}
-.mobile-tab-panel.mobile-chat-panel[data-expanded="true"] {
-  position: fixed;
-  inset: 0;
-  z-index: 130;
-  height: 100dvh;
-  min-height: 0;
-  padding: var(--app-safe-top, 0px) var(--app-safe-right, 0px) var(--app-safe-bottom, 0px) var(--app-safe-left, 0px);
-  overflow: hidden;
-  background: var(--appearance-surface, var(--md-sys-color-surface));
-}
-.mobile-chat-panel[data-expanded="true"] > .glass-card { margin: 12px; }
-.mobile-chat-panel[data-expanded="true"] .mobile-chat-toolbar {
-  border-bottom: 1px solid var(--appearance-line, var(--md-sys-color-outline-variant));
-}
 .mobile-panel-actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .mobile-room-footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; border-top: 1px solid #343d41; margin-top: 16px; padding-top: 12px; color: #a8b3b6; font-size: 12px; }
 .mobile-text-button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px; padding: 8px 12px; color: #65d59b; font-size: 14px; }
@@ -366,7 +338,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid #65d59b; outline-
   .player-display-controls .player-tool { flex: 1; }
 }
 
-/* Top-layer settings cover the viewport, including native video fullscreen. */
+/* 移动壳统一使用 top-layer 弹层，手机、平板和全屏不再切换定位参照物。 */
 .player-settings-dialog {
   position: fixed;
   inset: 0;
@@ -375,37 +347,41 @@ button:focus-visible, input:focus-visible { outline: 2px solid #65d59b; outline-
   max-width: none;
   max-height: none;
   margin: 0;
-  padding: var(--app-safe-top, 0px) var(--app-safe-right, 0px) var(--app-safe-bottom, 0px) var(--app-safe-left, 0px);
+  padding: var(--app-safe-top, env(safe-area-inset-top, 0px)) 0 0;
   border: 0;
-  background: var(--md-sys-color-surface);
+  background: transparent;
   color: var(--md-sys-color-on-surface);
   overflow: hidden;
 }
-.player-settings-dialog[open] { display: flex; }
+.player-settings-dialog[open] { display: grid; place-items: end center; }
+.player-settings-dialog::backdrop { background: #0005; }
 .player-settings-dialog .player-settings-dialog-card svg { fill: none; flex-shrink: 0; }
 .player-settings-dialog-card {
   display: flex;
   flex-direction: column;
   width: 100%;
-  height: 100%;
+  height: min(var(--settings-sheet-height, 70dvh), 100%);
   min-height: 0;
   overflow: hidden;
   border: 0;
+  border-radius: var(--zv-r-sheet, 24px) var(--zv-r-sheet, 24px) 0 0;
+  background: var(--md-sys-color-surface);
+  box-shadow: 0 12px 40px #0006;
 }
+.player-settings-dialog-grip { display: grid; place-items: center; flex-shrink: 0; height: 20px; touch-action: none; }
+.player-settings-dialog-grip span { width: 32px; height: 4px; border-radius: 4px; background: var(--md-sys-color-outline); opacity: .55; }
 .player-settings-dialog-header {
   display: flex;
   align-items: center;
   gap: 8px;
   flex-shrink: 0;
   min-height: 52px;
-  padding: 4px 12px 4px 20px;
-  border-bottom: 1px solid var(--md-sys-color-outline-variant);
+  padding: 0 8px 8px 20px;
 }
 .player-settings-dialog-header h2 { flex: 1; min-width: 0; margin: 0; font-size: 16px; font-weight: 600; outline: none; }
 .player-settings-dialog-header button { display: grid; place-items: center; flex-shrink: 0; width: 44px; height: 44px; border-radius: 50%; }
 .player-settings-dialog-header button:active { background: var(--md-sys-color-surface-container-highest); }
-.player-settings-dialog-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 16px 20px 20px; }
-.player-settings-dialog-body > .player-settings-panel { max-width: 640px; margin-inline: auto; }
+.player-settings-dialog-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 4px 20px max(20px, var(--app-safe-bottom, env(safe-area-inset-bottom, 0px))); }
 .player-settings-dialog .player-settings-panel { position: static; width: 100%; margin: 0; }
 .player-settings-dialog .player-settings-main,
 .player-settings-dialog .player-settings-side {
@@ -451,6 +427,14 @@ button:focus-visible, input:focus-visible { outline: 2px solid #65d59b; outline-
 .mobile-danmaku-types button[aria-pressed="true"] { color: var(--md-sys-color-primary); }
 .mobile-danmaku-types button[aria-pressed="true"] .mobile-danmaku-type-icon { background: var(--md-sys-color-primary-container); }
 .mobile-settings-reset { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; margin-top: 16px; color: var(--md-sys-color-on-surface-variant); font-size: 13px; }
+@media (orientation: landscape) {
+  .player-settings-dialog { padding: var(--app-safe-top, env(safe-area-inset-top, 0px)) var(--app-safe-right, env(safe-area-inset-right, 0px)) var(--app-safe-bottom, env(safe-area-inset-bottom, 0px)) var(--app-safe-left, env(safe-area-inset-left, 0px)); }
+  .player-settings-dialog[open] { place-items: center end; }
+  .player-settings-dialog-card { width: min(400px, 48vw); height: 100%; border-radius: var(--zv-r-sheet, 24px) 0 0 var(--zv-r-sheet, 24px); }
+  .player-settings-dialog-grip { display: none; }
+  .player-settings-dialog-header { padding-top: 8px; min-height: 60px; }
+}
+
 @media (max-width: 760px), (max-height: 540px) {
   .mobile-room .player-controlbar { padding: 4px; }
   .mobile-room .player-controlbar > .glass-strong { padding: 4px; gap: 4px; }

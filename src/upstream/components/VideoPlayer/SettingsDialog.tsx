@@ -1,7 +1,5 @@
 import { useEffect, useRef, type ReactNode } from 'react'
 import { ArrowLeft, X } from 'lucide-react'
-import { lockBodyScroll } from '@/components/ui/bodyScrollLock'
-import { registerOverlayBack } from '@/components/ui/overlayBack'
 
 interface SettingsDialogProps {
   title: string
@@ -15,30 +13,40 @@ export function SettingsDialog({ title, onBack, onClose, children }: SettingsDia
   const dialogRef = useRef<HTMLDialogElement>(null)
   const bodyRef = useRef<HTMLDivElement>(null)
   const headingRef = useRef<HTMLHeadingElement>(null)
-  const backRef = useRef(onBack ?? onClose)
-  backRef.current = onBack ?? onClose
+  const dragStart = useRef<number | null>(null)
 
   useEffect(() => {
     const dialog = dialogRef.current!
+    const previousOverflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
     dialog.showModal()
-    const unlock = lockBodyScroll()
-    const unregisterBack = registerOverlayBack(() => backRef.current())
+    const stage = dialog.closest('.zart-stage')
     const updateViewport = () => {
       const viewport = window.visualViewport
-      dialog.style.height = `${viewport?.height ?? window.innerHeight}px`
-      dialog.style.top = `${viewport?.offsetTop ?? 0}px`
+      const height = viewport?.height ?? window.innerHeight
+      const top = viewport?.offsetTop ?? 0
+      const videoBottom = stage?.getBoundingClientRect().bottom ?? height * 0.3
+      const fullscreen = !!document.fullscreenElement || stage?.classList.contains('zart-web-fullscreen')
+      const sheetTop = fullscreen ? height * 0.3 : Math.min(Math.max(videoBottom - top, height * 0.2), height * 0.55)
+      dialog.style.setProperty('--settings-sheet-height', `${height - sheetTop}px`)
+      dialog.style.height = `${height}px`
+      dialog.style.top = `${top}px`
     }
     updateViewport()
+    const observer = new ResizeObserver(updateViewport)
+    if (stage) observer.observe(stage)
     window.addEventListener('resize', updateViewport)
     window.visualViewport?.addEventListener('resize', updateViewport)
     window.visualViewport?.addEventListener('scroll', updateViewport)
+    document.addEventListener('fullscreenchange', updateViewport)
     return () => {
+      observer.disconnect()
       window.removeEventListener('resize', updateViewport)
       window.visualViewport?.removeEventListener('resize', updateViewport)
       window.visualViewport?.removeEventListener('scroll', updateViewport)
-      unregisterBack()
+      document.removeEventListener('fullscreenchange', updateViewport)
       dialog.close()
-      unlock()
+      document.body.style.overflow = previousOverflow
     }
   }, [])
 
@@ -52,17 +60,31 @@ export function SettingsDialog({ title, onBack, onClose, children }: SettingsDia
       ref={dialogRef}
       className="player-settings-dialog"
       data-player-settings
-      data-portal-menu
       aria-label={title}
       onCancel={(event) => {
         event.preventDefault()
-        backRef.current()
+        const dismiss = onBack ?? onClose
+        dismiss()
       }}
-      onClick={(event) => event.stopPropagation()}
+      onClick={(event) => {
+        event.stopPropagation()
+        if (event.target === event.currentTarget) onClose()
+      }}
       // Player shortcuts must not seek or exit fullscreen while editing settings.
       onKeyDown={(event) => event.stopPropagation()}
     >
       <section className="player-settings-dialog-card">
+        <div className="player-settings-dialog-grip" aria-hidden="true"
+          onPointerDown={(event) => {
+            dragStart.current = event.clientY
+            event.currentTarget.setPointerCapture(event.pointerId)
+          }}
+          onPointerUp={(event) => {
+            if (dragStart.current != null && event.clientY - dragStart.current > 60) onClose()
+            dragStart.current = null
+          }}
+          onPointerCancel={() => { dragStart.current = null }}
+        ><span /></div>
         <header className="player-settings-dialog-header">
           {onBack && (
             <button type="button" onClick={onBack} aria-label="返回上一级设置">
