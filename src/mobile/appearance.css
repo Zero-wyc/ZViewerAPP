@@ -327,15 +327,9 @@ html[data-mobile-appearance-theme] .player-settings-dialog {
   color: var(--appearance-text);
   text-shadow: none;
 }
-html[data-mobile-appearance-theme] .player-settings-dialog-card {
-  background: var(--appearance-glass);
-  -webkit-backdrop-filter: blur(var(--appearance-blur));
-  backdrop-filter: blur(var(--appearance-blur));
-}
 html[data-mobile-appearance-theme] .player-settings-dialog .mobile-settings-group {
   background: transparent;
 }
-/* The dialog already provides glass; a second blur leaves a pale rectangle. */
 html[data-mobile-appearance-theme] .player-settings-dialog .player-settings-main,
 html[data-mobile-appearance-theme] .player-settings-dialog .player-settings-side {
   -webkit-backdrop-filter: none;

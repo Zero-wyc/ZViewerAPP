@@ -4,7 +4,7 @@ import { canRequestMovie } from '@/store/moviePermission'
 import { usePosterRefresh } from '@/hooks/usePosterRefresh'
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
 import { useLocation } from 'react-router-dom'
-import { ArrowLeft, Cast, Check, Film, Headphones, MessageCircle, MonitorPlay, Music2, Palette, Plus, RefreshCw, UsersRound, WifiOff, X } from 'lucide-react'
+import { ArrowLeft, Cast, Check, Film, Headphones, Maximize, MessageCircle, MonitorPlay, Music2, Palette, Plus, RefreshCw, UsersRound, WifiOff, X } from 'lucide-react'
 import { useSocket, reconnectSocket } from '@/hooks/useSocket'
 import { useRoomStore } from '@/store/roomStore'
 import { useAuthStore } from '@/store/authStore'
@@ -25,7 +25,8 @@ import StreamPushViewer from '@/modules/screen-sharing/components/StreamPushView
 import { useStreamStatus } from '@/modules/screen-sharing/hooks/useStreamStatus'
 import { useShareMethod } from '@/modules/screen-sharing/hooks/useShareMethod'
 import { useViewerList } from '@/modules/sync-playback/hooks/useViewerList'
-import { consumeOverlayBack } from '@/components/ui/overlayBack'
+import { consumeOverlayBack, registerOverlayBack } from '@/components/ui/overlayBack'
+import { lockBodyScroll } from '@/components/ui/bodyScrollLock'
 import { useMobileRoom } from './useMobileRoom'
 import { dispatchRoomMediaTeardown } from '@/lib/mediaTeardown'
 import { message } from '@/components/ui/message'
@@ -64,6 +65,9 @@ export default function MobileRoom({ roomId, onLeave }: { roomId: string; onLeav
   const { shareMethod } = useShareMethod(socket, roomId, room.isHost)
   const playerKey = usePlayerRemountKey()
   const [tab, setTab] = useState<Tab>('chat')
+  const [chatExpanded, setChatExpanded] = useState(false)
+  const expandChatButton = useRef<HTMLButtonElement>(null)
+  const closeChatButton = useRef<HTMLButtonElement>(null)
   const [password, setPassword] = useState('')
   const [addOpen, setAddOpen] = useState(false)
   const [leaveOpen, setLeaveOpen] = useState(false)
@@ -128,7 +132,30 @@ export default function MobileRoom({ roomId, onLeave }: { roomId: string; onLeav
   const canQueue = canRoomViewerPerform(matrix, 'musicQueue', permissions)
   useMusicAudioRouting(mode === 'listen-together' && room.phase === 'ready', voiceAudioActive)
   useEffect(() => () => { void restoreDisplay().catch(() => {}) }, [])
-  useEffect(() => { setTab('chat'); setFullscreen(false); setAddOpen(false) }, [mode])
+  useEffect(() => { setTab('chat'); setChatExpanded(false); setFullscreen(false); setAddOpen(false) }, [mode])
+  useEffect(() => {
+    if (room.phase !== 'ready') setChatExpanded(false)
+  }, [room.phase])
+  useEffect(() => {
+    if (!chatExpanded) return
+    const unlock = lockBodyScroll()
+    const close = () => setChatExpanded(false)
+    const unregisterBack = registerOverlayBack(close)
+    const handleEscape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return
+      event.preventDefault()
+      event.stopImmediatePropagation()
+      consumeOverlayBack()
+    }
+    document.addEventListener('keydown', handleEscape, true)
+    closeChatButton.current?.focus({ preventScroll: true })
+    return () => {
+      document.removeEventListener('keydown', handleEscape, true)
+      unregisterBack()
+      unlock()
+      expandChatButton.current?.focus({ preventScroll: true })
+    }
+  }, [chatExpanded])
   useEffect(() => {
     if (room.phase === 'ready') setVoiceAvailable(true)
     else {
@@ -264,7 +291,29 @@ export default function MobileRoom({ roomId, onLeave }: { roomId: string; onLeav
               <button aria-selected={tab === 'chat'} onClick={() => setTab('chat')}><MessageCircle size={18} />聊天</button>
               {mode === 'watch-together' && <button aria-selected={tab === 'movies'} onClick={() => setTab('movies')}><Film size={18} />片单</button>}
             </nav>
-            <div className="mobile-tab-panel" data-tab="chat" hidden={tab !== 'chat'}><CommentPanel socket={socket} roomId={roomId} commentsOnly={mode === 'screen-share'} /></div>
+            <div
+              className="mobile-tab-panel mobile-chat-panel"
+              data-tab="chat"
+              data-expanded={chatExpanded}
+              hidden={tab !== 'chat'}
+              role={chatExpanded ? 'dialog' : undefined}
+              aria-modal={chatExpanded || undefined}
+              aria-label={chatExpanded ? '房间聊天' : undefined}
+            >
+              <div className="mobile-chat-toolbar">
+                {chatExpanded ? (
+                  <>
+                    <strong>房间聊天</strong>
+                    <button ref={closeChatButton} type="button" className="icon-button"
+                      aria-label="关闭全屏聊天" title="关闭全屏聊天" onClick={() => setChatExpanded(false)}><X size={20} /></button>
+                  </>
+                ) : (
+                  <button ref={expandChatButton} type="button" className="icon-button"
+                    aria-label="全屏聊天" title="全屏聊天" onClick={() => setChatExpanded(true)}><Maximize size={18} /></button>
+                )}
+              </div>
+              <CommentPanel socket={socket} roomId={roomId} commentsOnly={mode === 'screen-share'} />
+            </div>
             {mode === 'watch-together' && <div className="mobile-tab-panel" data-tab="movies" hidden={tab !== 'movies'}>
               {(canAdd || room.isHost) && <div className="mobile-panel-actions"><AutoContinueToggle isHost={room.isHost} />{canAdd && <button className="mobile-text-button ml-auto" onClick={() => setAddOpen(true)}><Plus size={18} />添加影片</button>}</div>}
               <MovieListPanel isHost={room.isHost} canManage={canManage} />

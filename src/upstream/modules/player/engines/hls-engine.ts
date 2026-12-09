@@ -11,6 +11,7 @@
 import Hls from 'hls.js'
 import type { HlsConfig } from 'hls.js'
 import { getApiUrl, notifyRoomAccessDenied } from '@/lib/api'
+import { message } from '@/components/ui/message'
 import { readHlsProxySource, buildHlsProxyRequest, isServerApiUrl } from '../services/hls-proxy'
 import { connectionUrl, logicalConnectionUrl } from '../../../../platform/connectionTransport'
 import { readLibraryHlsRoute, normalizeLibraryHlsManifest } from '../services/library-hls-proxy'
@@ -207,8 +208,8 @@ function buildHlsConfig(
     loader: opts.loader,
     startPosition: isLive ? -1 : opts.startPosition,
     startFragPrefetch: true,
-    // 清单都带 BANDWIDTH：保守初值选码率，省掉起播前的实测带宽往返
-    abrEwmaDefaultEstimate: 1_500_000,
+    // Twitch VOD 的分片比直播长，先用较低码率缩短首片下载时间。
+    abrEwmaDefaultEstimate: isLive ? 1_500_000 : 900_000,
     ...(isLive
       ? {
           liveSyncDurationCount: 2,
@@ -327,13 +328,23 @@ export const hlsEngine: PlayerEngine = {
       }))
 
       // 先注册事件监听器，再调用 attachMedia
-      hls.on(Hls.Events.MEDIA_ATTACHED, () => {
+      hls.once(Hls.Events.MEDIA_ATTACHED, () => {
         console.log('[hls-engine] MEDIA_ATTACHED, calling loadSource')
         hls.loadSource(targetUrl)
       })
       hls.on(Hls.Events.MANIFEST_PARSED, () => {
         console.log('[hls-engine] MANIFEST_PARSED')
       })
+      let attached = false
+      let networkRetries = 0
+      let mediaRetries = 0
+      let retryTimer: ReturnType<typeof setTimeout> | undefined
+      let notified = false
+      const dispose = () => {
+        attached = false
+        clearTimeout(retryTimer)
+        hls.destroy()
+      }
       hls.on(Hls.Events.ERROR, (_event, data) => {
         console.error('[hls-engine] hls.js error', {
           type: data.type,
@@ -347,19 +358,42 @@ export const hlsEngine: PlayerEngine = {
               }
             : null,
         })
+        if (!data.fatal || !attached || source.signal?.aborted || notified) return
+        if (data.type === Hls.ErrorTypes.NETWORK_ERROR && networkRetries < 2) {
+          if (retryTimer === undefined) {
+            networkRetries += 1
+            retryTimer = setTimeout(() => {
+              retryTimer = undefined
+              if (attached && !source.signal?.aborted) hls.startLoad()
+            }, 800 * networkRetries)
+          }
+          return
+        }
+        if (data.type === Hls.ErrorTypes.MEDIA_ERROR && mediaRetries < 2) {
+          mediaRetries += 1
+          hls.recoverMediaError()
+          return
+        }
+        clearTimeout(retryTimer)
+        notified = true
+        message.error(data.type === Hls.ErrorTypes.NETWORK_ERROR
+          ? '视频流加载失败：媒体源连接不上或响应超时，请切换线路后重试'
+          : '视频播放失败，请重载视频或切换线路后重试')
       })
 
+      const ready = waitForHlsReady(hls, source.attachTimeoutMs ?? 15000, source.signal)
       hls.attachMedia(video)
 
       try {
         // 使用事件驱动等待替代 waitForMetadata，避免永久阻塞
-        await waitForHlsReady(hls, source.attachTimeoutMs ?? 15000, source.signal)
+        await ready
         // HAVE_METADATA alone is not enough on ArkWeb: a second early seek
         // during decoder startup can remain pending despite buffered data.
         await waitForMetadata(video, source.attachTimeoutMs ?? 15000, source.signal, 2)
+        attached = true
       } catch (err) {
         try {
-          hls.destroy()
+          dispose()
         } catch {
           /* ignore */
         }
@@ -369,7 +403,7 @@ export const hlsEngine: PlayerEngine = {
       return {
         cleanup: () => {
           try {
-            hls.destroy()
+            dispose()
           } catch {
             /* ignore */
           }
