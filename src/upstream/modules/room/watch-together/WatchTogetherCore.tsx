@@ -438,30 +438,11 @@ export function WatchTogetherCore({
     playPendingRef.current = playPending
   }, [playPending])
 
-  // ── 房主离线状态 ──────────────────────────────────────
-  // 房主离开后观众进入自主控制模式，可直接 play/pause/seek，无需向房主申请。
-  // 房主重连后恢复申请模式。
-  const hostOffline = useRoomStore(s => s.hostOffline)
-  const setHostOffline = useRoomStore(s => s.setHostOffline)
-
   const autoApproveRequests = useRoomStore((state) => state.autoApproveRequests)
   const autoApproveRef = useRef(autoApproveRequests)
   useEffect(() => {
     autoApproveRef.current = autoApproveRequests
   }, [autoApproveRequests])
-
-  // 监听房主离线/重连（仅观众）
-  useEffect(() => {
-    if (!socket || isHost) return
-    const handleHostDisconnected = () => setHostOffline(true)
-    const handleHostReconnect = () => setHostOffline(false)
-    socket.on('host-disconnected', handleHostDisconnected)
-    socket.on('sharer-ready', handleHostReconnect)
-    return () => {
-      socket.off('host-disconnected', handleHostDisconnected)
-      socket.off('sharer-ready', handleHostReconnect)
-    }
-  }, [socket, isHost])
 
   // ── 弹幕状态 ─────────────────────────────────────────
   const danmakuLayerRef = useRef<DanmakuLayerHandle | null>(null)
@@ -1465,7 +1446,7 @@ export function WatchTogetherCore({
         return
       }
       // 方向键：左右 5s 跳转，上下 5% 音量
-      const canControl = isHost || hostOffline
+      const canControl = isHost
       if (['ArrowLeft', 'ArrowRight'].includes(e.key) && useRoomStore.getState().watchTogether.isLive) { e.preventDefault(); return }
       if (e.key === 'ArrowLeft') {
         e.preventDefault()
@@ -1505,7 +1486,6 @@ export function WatchTogetherCore({
     }
   }, [
     isHost,
-    hostOffline,
     art,
     video,
     handleToggleFullscreen,
@@ -1554,7 +1534,7 @@ export function WatchTogetherCore({
   useWatchGestures({ art, video, stage: stageRef, mediaKey: `${roomId}:${currentMovieId}:${watchTogether.sourceUrl}`,
     toggleControls: toggleControlBar,
     isPlaying, togglePlayback: handleTogglePlayback,
-    canControl: isHost || hostOffline, requestPlay: handleRequestPlay,
+    canControl: isHost, requestPlay: handleRequestPlay,
     requestPause: handleRequestPause, requestSeek: handleRequestSeek })
 
   useSystemMediaSession({
@@ -1572,7 +1552,7 @@ export function WatchTogetherCore({
       }
     },
     onAction(action, position) {
-      const canControl = isHost || hostOffline
+      const canControl = isHost
       if (action === 'play') {
         if (canControl) { clearUserPaused(video); void video.play().catch(() => {}) }
         else handleRequestPlay()
@@ -1978,7 +1958,6 @@ export function WatchTogetherCore({
       {watchTogether.sourceUrl && (
         <PlayerControlBar
           isHost={isHost}
-          hostOffline={hostOffline}
           videoRef={videoRef}
           watchTogether={watchTogether}
           isPlaying={isPlaying}

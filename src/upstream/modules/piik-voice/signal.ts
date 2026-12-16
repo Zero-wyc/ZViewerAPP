@@ -33,6 +33,7 @@ export interface SignalCredentials {
   viewerGrant?: string
   iceConfig: PiikIceConfig
   signalPath?: string
+  siteToken?: string
 }
 
 interface SignalHandlers {
@@ -91,7 +92,7 @@ export class PiikSignal {
   constructor(roomID: string, handlers: SignalHandlers) {
     this.handlers = handlers
     const scope = sessionScope()
-    let path = '/signal'
+    let socketUrl = ''
     this.link = acquireLink(
       linkKey(roomID, scope),
       handlers as unknown as PiikSignalHandlers,
@@ -100,10 +101,11 @@ export class PiikSignal {
           authenticate: async () => {
             if (scope !== sessionScope()) throw new Error('房间身份已改变')
             const credentials = await requestVoiceCredentials(roomID)
-            path = credentials.signalPath ?? '/signal'
+            if (scope !== sessionScope()) throw new Error('房间身份已改变')
+            socketUrl = signalUrl(credentials.signalPath, credentials.siteToken)
             return voiceAuthFrame(credentials, this.id)
           },
-          url: () => signalUrl(path),
+          url: () => socketUrl,
           onStatus: sink.onStatus,
           // 连接层只认 `type`，语音的判别联合在这里收窄一次；
           // 两边各留一份联合类型，避免「语音加了一个消息族」牵连共享。

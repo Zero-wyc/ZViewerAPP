@@ -12,7 +12,7 @@
  * - 服务器每 2s 恒定广播 sync-heartbeat(source='server')，房主在线/离线同一条进度路径
  * - 观众进度校正（软同步追赶 / 硬 seek）统一由 useServerHeartbeat 处理
  * - 房主侧 state/control 仅承载源信息与 play/pause/seek/rate 即时操作
- * - 房主离线时观众进入自主控制模式（不应用服务器心跳），URL 过期由 video error 兜底
+ * - 房主离线时观众继续应用服务器心跳，URL 过期由 video error 兜底
  *
  * 广播、请求 ACK 与网页预览共用 useViewerStateSync 的串行状态接收器。
  * 只在 attach 成功后记录源与策略，避免同 URL 的策略变化被跳过。

@@ -18,6 +18,7 @@ import {
   PiikSignalClient,
   clientId,
   signalUrl,
+  signalErrorText,
   type SignalStatus,
 } from '../piik-signal/client.ts'
 import { acquireLink, linkKey, type PiikLink } from '../piik-signal/link.ts'
@@ -102,7 +103,7 @@ export class PiikShareSession {
   private iceConfig: PiikIceConfig = { iceServers: [] }
   private started = false
   private readonly scope = sessionScope()
-  private signalPath = '/signal'
+  private socketUrl = ''
   private mediaFailures = 0
   private reconcileAfterReconnect = false
 
@@ -185,13 +186,13 @@ export class PiikShareSession {
         onFatal: (code, message) =>
           // 凭证类失败本身就是一句给人看的话，别把内部码拼到前面。
           this.handlers.onError(
-            code === 'CREDENTIALS' ? message : `${code}: ${message}`
+            code === 'CREDENTIALS' ? message : signalErrorText(code, message)
           ),
       },
       (handlers) =>
         new PiikSignalClient({
           authenticate: () => this.buildAuthenticate(),
-          url: () => signalUrl(this.signalPath),
+          url: () => this.socketUrl,
           onStatus: handlers.onStatus,
           onMessage: handlers.onMessage,
           onFatal: handlers.onFatal,
@@ -297,7 +298,8 @@ export class PiikShareSession {
   private async buildAuthenticate(): Promise<PiikClientMessage | null> {
     if (this.scope !== sessionScope()) throw new Error('房间身份已改变')
     const credentials = await requestCredentials(this.roomID, 'share')
-    this.signalPath = credentials.signalPath
+    if (this.scope !== sessionScope()) throw new Error('房间身份已改变')
+    this.socketUrl = signalUrl(credentials.signalPath, credentials.siteToken)
     this.role = credentials.role
     this.iceConfig = credentials.iceConfig
     this.endpoint?.setIceConfig(credentials.iceConfig)
@@ -409,7 +411,7 @@ export class PiikShareSession {
       case 'error': {
         const error = message as { code?: string; message?: string }
         this.handlers.onError(
-          `${error.code ?? 'ERROR'}: ${error.message ?? ''}`
+          signalErrorText(error.code ?? 'ERROR', error.message ?? '')
         )
         return
       }

@@ -153,7 +153,9 @@ export interface HeartbeatPayload {
 export interface SyncHeartbeatPayload {
   roomId?: string
   hostOnline?: boolean
-  /** 来源：'host'（房主在线） | 'server'（房主离线，服务器接管） */
+  /** 超过重连宽限期，服务器接管进度。 */
+  hostless?: boolean
+  /** 旧版房主采样或服务器权威时间轴。 */
   source: 'host' | 'server'
   /** 房主在线时直接携带的字段 */
   currentTime?: number

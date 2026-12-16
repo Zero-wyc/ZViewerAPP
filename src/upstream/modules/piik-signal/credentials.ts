@@ -9,6 +9,7 @@ export interface PiikCredentials {
   viewerGrant?: string
   protocol: string
   signalPath: string
+  siteToken?: string
   iceConfig: PiikIceConfig
 }
 
@@ -16,7 +17,7 @@ export function sessionScope(): string {
   return JSON.stringify([getLogicalApiUrl(), getApiUrl(), getAuthSessionEpoch()])
 }
 
-export function signalConnectionUrl(path = '/signal'): string {
+export function signalConnectionUrl(path = '/signal', siteToken?: string): string {
   // The signal path belongs to the service, including when deployed under /edge.
   if (!path.startsWith('/') || path.startsWith('//') || /[?#\\]/.test(path) ||
       path.split('/').some(segment => segment === '..' || segment === '.')) {
@@ -26,6 +27,7 @@ export function signalConnectionUrl(path = '/signal'): string {
   const prefix = base.pathname.replace(/\/$/, '')
   base.pathname = prefix && path.startsWith(prefix + '/') ? path : prefix + path
   base.protocol = base.protocol === 'https:' ? 'wss:' : 'ws:'
+  if (typeof siteToken === 'string' && siteToken.trim()) base.searchParams.set('site', siteToken.trim())
   return connectionUrl(base.href)
 }
 

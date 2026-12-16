@@ -64,6 +64,54 @@ function room() {
   }
 }
 
+test('server clock follows through host loss; host ignores jitter, seeks and stale media', async () => {
+  const time = clock(), element = video(), store = room(), listeners = new Map(), notices = []
+  const host = { current: false }
+  let cleanup, status
+  store.hostOffline = false
+  store.setHostOffline = value => { store.hostOffline = value }
+  const socket = {
+    on: (event, fn) => listeners.set(event, fn), off: event => listeners.delete(event),
+    emit: (_, __, ack) => { status = ack },
+  }
+  const api = await load('../src/upstream/modules/playback-memory/hooks/useServerHeartbeat.ts', {
+    react: { useEffect: effect => { cleanup = effect() }, useRef: current => ({ current }) },
+    '@/hooks/useSocket': { useSocket: () => ({ socket }) },
+    '@/store/roomStore': { useRoomStore: { getState: () => store } },
+    '@/components/ui/message': { message: { info: text => notices.push(text) } },
+    '@/modules/sync-playback/constants': { SOCKET_EVENT: { SYNC_HEARTBEAT: 'beat', HOST_DISCONNECTED: 'offline' }, CHECK_STATUS_INTERVAL_MS: 10000 },
+    '@/modules/sync-playback/ackGuard': await import('../src/upstream/modules/sync-playback/ackGuard.ts'),
+    '@/modules/sync-playback/services': { executeSeek: async () => false, getAdaptiveSeekThreshold: () => 0.5, shouldSoftSync: () => false },
+    '@/modules/sync-playback/safePlay': { safePlay: assert.fail },
+    '@/modules/sync-playback/live-start': { ensureLivePlaying: assert.fail },
+  }, time)
+  element.readyState = 4
+  api.useServerHeartbeat({ roomId: store.roomId, isHostRef: host, videoRef: { current: element },
+    watchTogether: store.watchTogether, suppressEventsRef: { current: false } })
+  const beat = async (currentTime, sourceUrl = store.watchTogether.sourceUrl) => {
+    listeners.get('beat')({ source: 'server', hostOnline: host.current, hostless: !host.current,
+      state: { ...store.watchTogether, currentTime, sourceUrl } })
+    await Promise.resolve()
+  }
+  await beat(110)
+  assert.equal(element.currentTime, 110)
+  assert.equal(store.hostOffline, true)
+  assert.match(notices[0], /跟随服务器/)
+  time.advance(10000)
+  status({ success: true, data: { needsSync: true, state: { ...store.watchTogether, currentTime: 120 } } })
+  await Promise.resolve()
+  assert.equal(element.currentTime, 120)
+  host.current = true
+  await beat(122); await beat(140, 'previous')
+  element.seeking = true; await beat(130)
+  element.seeking = false; element.readyState = 2; await beat(130)
+  assert.equal(element.currentTime, 120)
+  element.readyState = 4; await beat(130)
+  assert.equal(element.currentTime, 130)
+  cleanup()
+  assert.equal(listeners.size, 0)
+})
+
 async function heartbeat({ suppressed = false, initiallyHost = true } = {}) {
   const time = clock(), element = video(), store = room(), effects = [], sent = []
   const stablePlaybackRef = { current: null }
@@ -524,16 +572,15 @@ test('system play/pause/stop commands update pause intent, while an engine pause
   }
 })
 
-test('online viewers route system commands through approval without changing local pause intent', async () => {
+test('viewers route system commands through approval even when the host is offline', async () => {
   const h = await coreCommand('system', { host: false })
   h.command('pause'); h.command('play')
   assert.deepEqual(h.requested, ['pause', 'play'])
   assert.equal(wasUserPaused(h.element), false)
-  const autonomous = await coreCommand('system', { host: false, offline: true })
-  autonomous.command('pause')
-  assert.equal(wasUserPaused(autonomous.element), true)
-  autonomous.command('play')
-  assert.equal(wasUserPaused(autonomous.element), false)
+  const offline = await coreCommand('system', { host: false, offline: true })
+  offline.command('pause'); offline.command('play')
+  assert.deepEqual(offline.requested, ['pause', 'play'])
+  assert.equal(wasUserPaused(offline.element), false)
 })
 
 for (const [pause, play] of [

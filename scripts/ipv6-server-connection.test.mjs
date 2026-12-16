@@ -25,6 +25,37 @@ const serverUrl = await loadModule('../src/mobile/serverUrl.ts', {
 })
 const ipv6 = '2001:db8:1234:5678:abcd:ef01:2345:6789'
 
+for (const platform of ['android', 'harmony']) {
+  test(`${platform}: strict TLS diagnosis cannot override a working exception or permit plain HTTP`, async () => {
+    const calls = [], requests = []
+    const configure = async policy => {
+      calls.push(policy)
+      return { url: 'http://127.0.0.1:9876/channel/edge' }
+    }
+    const probe = async () => ({ ok: false, code: 'certificate_untrusted' })
+    const connection = await loadModule('../src/platform/serverConnection.ts', {
+      '@capacitor/core': { registerPlugin: () => ({ configure, probe }) },
+      './runtime': { getRuntimePlatform: () => platform, getHarmonyBridge: () => ({ configureServerConnection: configure, probeServerConnection: probe }) },
+      './connectionTransport': transport, '../mobile/serverUrl': serverUrl,
+    }, { AbortSignal, fetch: async (url, options) => {
+      requests.push({ url, options })
+      if (requests.length === 1) return new Response(null, { status: 502 })
+      if (requests.length === 3) return Response.json({ success: true, settings: { registrationMode: 'open' } })
+      throw new TypeError('tunnel closed')
+    } })
+    const select = allow => connection.selectServer('example.org:8443/edge', 'auto', allow, new AbortController().signal)
+    try {
+      await assert.rejects(select(false), /HTTPS 证书验证失败/)
+      assert.equal(await select(true), 'https://example.org:8443/edge')
+      await assert.rejects(select(true), /已启用证书例外/)
+      assert.deepEqual(calls.map(p => p.allowUntrustedCertificate), [false, true, true])
+      assert.ok(calls.every(p => p.url.startsWith('https:')))
+      assert.equal(requests.length, 5)
+      assert.ok(requests.every(r => r.url === 'http://127.0.0.1:9876/channel/edge/api/auth/public-settings' && r.options.credentials === 'omit' && r.options.redirect === 'error'))
+    } finally { transport.clearConnectionTransport() }
+  })
+}
+
 test('IPv6 server input preserves brackets, port, prefix and explicit HTTPS', () => {
   const origin = `https://[${ipv6}]:3333`
   assert.equal(serverUrl.normalizeServerUrl(`  ${origin}/  `), origin)

@@ -219,8 +219,6 @@ function useVideoDuration(
 
 interface PlayerControlBarProps {
   isHost: boolean
-  /** 房主已离线：观众进入自主控制模式，可直接 play/pause/seek */
-  hostOffline?: boolean
   videoRef: React.RefObject<HTMLVideoElement>
   watchTogether: WatchTogetherState
   isPlaying: boolean
@@ -250,7 +248,6 @@ interface PlayerControlBarProps {
 
 export function PlayerControlBar({
   isHost,
-  hostOffline = false,
   videoRef,
   watchTogether,
   isPlaying,
@@ -292,8 +289,7 @@ export function PlayerControlBar({
       ? Math.min(1, Math.max(0, watchTogether.currentTime / duration))
       : null
 
-  // 可直接控制播放：房主或房主离线后的观众
-  const canControl = isHost || hostOffline
+  const canControl = isHost
 
   // 本地进度与服务器/房主进度的时间差（秒），用于动态调整同步线视觉强度
   const serverTimeDiff =

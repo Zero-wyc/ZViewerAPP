@@ -33,27 +33,33 @@ export async function applyServerPolicy(url: string, allow: boolean) {
   if (current !== generation) throw new DOMException('服务器选择已取消', 'AbortError')
   bindConnectionTransport(url, result.url)
 }
-async function probe(url: string, signal: AbortSignal): Promise<ServerProbe> {
+async function probe(url: string, signal: AbortSignal, allow: boolean): Promise<ServerProbe> {
   const endpoint = url + '/api/auth/public-settings'
   const transportEndpoint = connectionUrl(endpoint)
-  let response: Response
-  // Credential-free browser request also verifies the actual packaged web network path.
-  try {
-    response = await fetch(transportEndpoint, {
+  const viaTunnel = transportEndpoint !== endpoint
+  const request = () => fetch(transportEndpoint, {
       credentials: 'omit', redirect: 'error', cache: 'no-store', signal: AbortSignal.any([signal, AbortSignal.timeout(6000)]),
-    })
+  })
+  let response: Response | undefined
+  try {
+    response = await request()
   } catch (error) {
     signal.throwIfAborted()
-    const diagnostic = await probeNative(url, signal)
-    if (diagnostic) return diagnostic
-    throw new Error(error instanceof Error && error.name === 'TimeoutError' ? '连接超时' : '无法连接；请检查 TLS 证书、网络或跨域设置')
+    if (!viaTunnel && error instanceof Error && error.name === 'TimeoutError') throw new Error('连接超时')
   }
-  // The certificate-exception tunnel emits 502 when TLS meets a plain HTTP
-  // port. Diagnose the original endpoint before treating that as a server
-  // response; a real upstream 502 or a certificate error must not downgrade.
-  if (response.status === 502 && transportEndpoint !== endpoint) {
+  if (!response || (response.status === 502 && viaTunnel)) {
     const diagnostic = await probeNative(url, signal)
     if (diagnostic && ['tls_unavailable', 'port_unavailable'].includes(diagnostic.code)) return diagnostic
+    if (!viaTunnel && diagnostic) return diagnostic
+    // Native diagnostics always use strict TLS. Only the selected channel can
+    // prove an exception works; never accept a successful direct probe instead.
+    if (diagnostic?.code.startsWith('certificate') && !allow) return diagnostic
+    if (allow && viaTunnel && diagnostic?.code.startsWith('certificate')) {
+      response = await request().catch(() => undefined)
+      signal.throwIfAborted()
+      if (!response || response.status === 502) throw new Error('已启用证书例外，但 HTTPS 连接仍失败，请检查网络或服务器 TLS 配置')
+    }
+    if (!response) throw new Error(viaTunnel ? '服务器连接通道不可用，请检查网络后重试' : '无法连接；请检查 TLS 证书、网络或跨域设置')
   }
   const data = await response.json().catch(() => null) as { success?: boolean; settings?: { roomCreationMode?: string; registrationMode?: string } } | null
   return { ok: response.ok && data?.success === true && !!data.settings &&
@@ -71,9 +77,10 @@ export async function selectServer(raw: string, mode: ServerAddressMode, allow: 
   const candidates = serverCandidates(raw, mode)
   for (const url of candidates) {
     signal.throwIfAborted()
-    await applyServerPolicy(url, allow && url.startsWith('https:'))
+    const exception = allow && url.startsWith('https:')
+    await applyServerPolicy(url, exception)
     signal.throwIfAborted()
-    const result = await probe(url, signal)
+    const result = await probe(url, signal, exception)
     signal.throwIfAborted()
     if (result.ok) return url
     if (result.code.startsWith('certificate')) throw new Error('HTTPS 证书验证失败；可为此服务器启用不受信任证书连接')

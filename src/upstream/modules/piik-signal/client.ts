@@ -62,12 +62,10 @@ function isWaiting(error: unknown): boolean {
   )
 }
 
-export function signalUrl(path = '/signal'): string {
-  return signalConnectionUrl(path)
-}
+export const signalUrl = signalConnectionUrl
 
 /** 32 位十六进制的不透明 id，服务端用 `ValidOpaqueID` 校验。 */
-export function clientId(): string {
+export function randomClientId(): string {
   const bytes = new Uint8Array(16)
   crypto.getRandomValues(bytes)
   return Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join(
@@ -75,7 +73,35 @@ export function clientId(): string {
   )
 }
 
+// A refresh must rejoin as the same participant. Publication generations remain random.
+export function clientId(): string {
+  const key = 'zviewer:piik-client-id'
+  try {
+    const saved = window.sessionStorage.getItem(key)
+    if (saved && /^[a-f0-9]{32}$/.test(saved)) return saved
+  } catch { /* storage may be unavailable in the WebView */ }
+  const created = randomClientId()
+  try { window.sessionStorage.setItem(key, created) } catch { /* use the in-memory ID */ }
+  return created
+}
+
+const signalErrors = new Map([
+  ['HOST_ALREADY_CONNECTED', '房间已有另一端正在推流，请先关闭那边或稍后重试'],
+  ['ROOM_FULL', '房间人数已满，请稍后再试'],
+  ['ROOM_NOT_FOUND', '房间不存在或已关闭'],
+  ['INVALID_TOKEN', '连接凭证已失效，请重新连接'],
+  ['AUTH_REQUIRED', '缺少站点访问凭证，请重新进入房间'],
+  ['FORBIDDEN', '当前房间的设置不允许这种连接方式'],
+])
+
+export function signalErrorText(code: string, message: string): string {
+  return signalErrors.get(code) ?? `${code}: ${message}`
+}
+
 export class PiikSignalClient {
+  private readonly handlePageHide = (event: PageTransitionEvent) => {
+    if (!event.persisted) this.stop()
+  }
   private readonly options: PiikSignalClientOptions
   private socket: WebSocket | null = null
   private stopped = false
@@ -139,12 +165,14 @@ export class PiikSignalClient {
 
   async start(): Promise<void> {
     if (this.stopped || this.socket || this.connecting) return
+    if (typeof window !== 'undefined') window.addEventListener('pagehide', this.handlePageHide)
     this.setStatus(this.attempt === 0 ? 'connecting' : 'reconnecting')
     await this.connect()
   }
 
   stop(): void {
     this.stopped = true
+    if (typeof window !== 'undefined') window.removeEventListener('pagehide', this.handlePageHide)
     this.clearTimers()
     const socket = this.socket
     this.socket = null
@@ -300,7 +328,7 @@ export class PiikSignalClient {
   private terminate(code: string, message: string): void {
     const listeners = [...this.fatalListeners]
     this.stop()
-    for (const listener of listeners) listener(code, message)
+    for (const listener of listeners) listener(code, signalErrors.get(code) ?? message)
   }
 
   private clearAuthTimer(): void {

@@ -31,7 +31,7 @@ export function useServerHeartbeat(options: UseServerHeartbeatOptions): void {
   latest.current = options
   const { roomId, isHostRef, watchTogether } = options
   useEffect(() => {
-    if (!socket || isHostRef.current) return
+    if (!socket) return
     let disposed = false
     let serverAuthority = false
     let disconnectedUntil = 0
@@ -42,28 +42,28 @@ export function useServerHeartbeat(options: UseServerHeartbeatOptions): void {
     let media = identity()
     let stall = { time: -1, advancedAt: Date.now(), reloadedAt: 0 }
     const guard = createAckGuard(identity)
-    const online = (value?: boolean) => {
+    const online = (value?: boolean, hostless = false) => {
       if (typeof value !== 'boolean') return
       // v4.5.9 caches hostOnline for 5s. A fresh disconnect outranks that cached true.
       if (value && Date.now() < disconnectedUntil) return
       const store = useRoomStore.getState()
-      if (store.hostOffline === value && !value) message.info('房主已离开，您可以自主控制播放')
-      store.setHostOffline(!value)
-      if (!value) {
-        guard.cancel()
-        const video = latest.current.videoRef.current
-        if (catchUp && video) video.playbackRate = baseRate
-        catchUp = false
+      if (store.hostOffline === !value) return
+      if (!value && !isHostRef.current) {
+        message.info(hostless ? '房主已离开，正在跟随服务器进度播放' : '房主暂时离线，正在跟随服务器进度播放')
       }
+      store.setHostOffline(!value)
     }
     const apply = (state: WatchTogetherState) => {
       const o = latest.current
       const video = o.videoRef.current
       const store = useRoomStore.getState()
-      if (disposed || isHostRef.current || store.hostOffline || o.suppressEventsRef.current || !video || !video.currentSrc) return
+      if (disposed || o.suppressEventsRef.current || !video || !video.currentSrc) return
       // Source attachment belongs to the state channel; never resurrect a delayed old source.
       if (state.sourceUrl !== store.watchTogether.sourceUrl) return
       if (!Number.isFinite(state.currentTime) || state.currentTime < 0) return
+      // The host also samples the server clock, but must not echo small timing jitter or interrupt a local seek.
+      if (isHostRef.current && (video.seeking || video.readyState < 3 || lock.current ||
+        state.isLive || Math.abs(state.currentTime - video.currentTime) <= 2)) return
       if (media !== identity()) {
         media = identity(); guard.cancel(); catchUp = false
         stall = { time: -1, advancedAt: Date.now(), reloadedAt: 0 }
@@ -81,7 +81,7 @@ export function useServerHeartbeat(options: UseServerHeartbeatOptions): void {
         const delta = state.currentTime - video.currentTime
         if (Math.abs(delta) <= getAdaptiveSeekThreshold(baseRate)) {
           catchUp = false; video.playbackRate = baseRate
-        } else if (state.isPlaying && shouldSoftSync(video.currentTime, state.currentTime, baseRate)) {
+        } else if (!isHostRef.current && state.isPlaying && shouldSoftSync(video.currentTime, state.currentTime, baseRate)) {
           catchUp = true
           // Ahead viewers slow down; behind viewers speed up.
           video.playbackRate = Math.max(0.1, baseRate * (delta > 0 ? 1.05 : 0.95))
@@ -109,13 +109,13 @@ export function useServerHeartbeat(options: UseServerHeartbeatOptions): void {
       if (payload.roomId && payload.roomId !== roomId) return
       if (payload.source === 'server' && payload.state) {
         if (typeof payload.hostOnline === 'boolean') serverAuthority = true
-        // Apply online status before any suppression or autonomous-mode early return.
-        online(payload.hostOnline)
+        online(payload.hostOnline, payload.hostless)
         apply(payload.state)
       } else if (payload.source === 'host') {
+        if (isHostRef.current || serverAuthority) return
         disconnectedUntil = 0
         online(true)
-        if (serverAuthority || payload.suppressed) return
+        if (payload.suppressed) return
         apply({ ...useRoomStore.getState().watchTogether, currentTime: payload.currentTime ?? 0,
           isPlaying: !!payload.isPlaying, playbackRate: payload.playbackRate ?? 1 })
       }
@@ -130,7 +130,7 @@ export function useServerHeartbeat(options: UseServerHeartbeatOptions): void {
     const timer = setInterval(() => {
       const { videoRef, suppressEventsRef } = latest.current
       const video = videoRef.current
-      if (!video?.currentSrc || video.readyState < 1 || video.seeking || lock.current || suppressEventsRef.current || useRoomStore.getState().hostOffline) return
+      if (!video?.currentSrc || video.readyState < 1 || video.seeking || lock.current || suppressEventsRef.current) return
       const ack = guard.begin<{success: boolean; data?: CheckStatusAckData}>(res => {
         if (res?.success && res.data?.needsSync && res.data.state) apply(res.data.state)
       })

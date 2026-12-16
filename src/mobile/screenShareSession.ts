@@ -2,7 +2,7 @@ import type {
   ScreenShareAudioOptions, ScreenShareVideoOptions, ScreenShareEvent, ScreenShareNativePort,
   ScreenShareSettings, ScreenShareState, ScreenSharePeer,
 } from '../platform/contracts'
-import { PiikSignalClient, clientId, signalUrl } from '@/modules/piik-signal/client'
+import { PiikSignalClient, clientId, randomClientId, signalUrl } from '@/modules/piik-signal/client'
 import { acquireLink, linkKey } from '@/modules/piik-signal/link'
 import { requestCredentials, sessionScope } from '@/modules/piik-signal/credentials'
 import { DEFAULT_ROUTE_POLICY, SIGNALING_PROTOCOL, type PiikServerMessage, type PiikIceConfig, type PiikRouteUpdate } from '@/modules/piik-signal/protocol'
@@ -56,7 +56,7 @@ export function createScreenShareSession(options: {
   let sessionId: string | undefined
   let generation = '', revision = 0, captured = false, confirmed = false
   let desiredPaused = false
-  let iceConfig: PiikIceConfig = { iceServers: [] }, path = '/signal'
+  let iceConfig: PiikIceConfig = { iceServers: [] }, socketUrl = ''
   let pendingStart: Promise<void> | undefined, pendingStop: Promise<void> | undefined
   let disposed = false, changing = false, polling = false
   let videoQueue = Promise.resolve()
@@ -92,7 +92,7 @@ export function createScreenShareSession(options: {
   const beginBroadcast = () => {
     if (!sessionId || !captured || !client.connected || generation) return
     if (client.authenticated?.role !== 'host') { void stop(); publish({ error: '当前身份不是房主，无法发布屏幕' }); return }
-    generation = 'share_' + clientId()
+    generation = 'share_' + randomClientId()
     confirmed = false
     publish({ state: 'starting', error: undefined })
     client.send({ type: 'start-sharing', shareGeneration: generation, routePolicy: DEFAULT_ROUTE_POLICY })
@@ -186,12 +186,13 @@ export function createScreenShareSession(options: {
       if (scope !== sessionScope()) throw new Error('房间身份已改变')
       const credentials = await requestCredentials(options.roomId, 'share')
       if (credentials.role !== 'host') throw new Error('当前身份不是房主')
-      path = credentials.signalPath
+      if (scope !== sessionScope()) throw new Error('房间身份已改变')
+      socketUrl = signalUrl(credentials.signalPath, credentials.siteToken)
       iceConfig = credentials.iceConfig
       return { type: 'authenticate', protocol: SIGNALING_PROTOCOL, roomId: credentials.roomId,
         role: 'host', token: credentials.token, clientId: opaqueId, roomOnly: true, roomSession: true, routePolicy: DEFAULT_ROUTE_POLICY }
     },
-    url: () => signalUrl(path),
+    url: () => socketUrl,
   }))
   const client = link.client
   const stop = (): Promise<void> => {

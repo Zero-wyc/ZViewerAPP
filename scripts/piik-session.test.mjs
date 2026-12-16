@@ -64,9 +64,45 @@ test('signal URL retains remote prefix and IPv6 and maps the native channel once
   transport.bindConnectionTransport(h.state.server, 'http://127.0.0.1:8000/channel/edge')
   assert.equal(api.signalConnectionUrl('/signal'), 'ws://127.0.0.1:8000/channel/edge/signal')
   assert.equal(api.signalConnectionUrl('/edge/signal'), 'ws://127.0.0.1:8000/channel/edge/signal')
+  assert.equal(api.signalConnectionUrl('/signal', 'a+b&c'), 'ws://127.0.0.1:8000/channel/edge/signal?site=a%2Bb%26c')
+  assert.equal(api.signalConnectionUrl('/signal'), 'ws://127.0.0.1:8000/channel/edge/signal')
   assert.throws(() => api.signalConnectionUrl('//other.invalid/signal'))
   assert.throws(() => api.signalConnectionUrl('/../signal'))
 })
+test('participant identity survives refresh, capture generations do not, and pagehide releases the link', async () => {
+  const h = await harness()
+  let saved = 'invalid'
+  h.win.sessionStorage = { getItem: () => saved, setItem: (_, value) => { saved = value } }
+  const { clientId, randomClientId, PiikSignalClient } = await h.load('src/upstream/modules/piik-signal/client.ts')
+  const id = clientId()
+  assert.match(id, /^[0-9a-f]{32}$/)
+  assert.equal(clientId(), id)
+  assert.notEqual(randomClientId(), id)
+  const client = new PiikSignalClient({ authenticate: async () => ({}), onMessage() {} })
+  await client.start(); h.sockets[0].open()
+  h.win.dispatchEvent(Object.assign(new Event('pagehide'), { persisted: true }))
+  assert.equal(h.sockets[0].readyState, 1)
+  h.win.dispatchEvent(new Event('pagehide'))
+  assert.equal(h.sockets[0].readyState, 3)
+})
+
+test('voice reconnect replaces the site ticket and supports legacy servers without a ticket', async () => {
+  const tickets = ['first', 'second', undefined]
+  const h = await harness(async () => Response.json(credentials({ siteToken: tickets.shift() })))
+  const { PiikSignal } = await h.load('src/upstream/modules/piik-voice/signal.ts')
+  const signal = new PiikSignal('room', { onStatus() {}, onMessage() {}, onFatal: assert.fail })
+  await signal.start()
+  for (const ticket of ['first', 'second', null]) {
+    const socket = h.sockets.at(-1)
+    assert.equal(new URL(socket.url).searchParams.get('site'), ticket)
+    if (!ticket) break
+    socket.close(1006)
+    const [id, timer] = [...h.timers][0]
+    h.timers.delete(id); timer.fn(); await flush()
+  }
+  signal.stop()
+})
+
 test('credential contract rejects unknown protocols and stale identity responses', async () => {
   let resolve
   const h = await harness(async () => new Promise(done => { resolve = done }))
