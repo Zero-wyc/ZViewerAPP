@@ -218,7 +218,9 @@ export function useWatchTogether({
    * 用户手动重试（retryLoadMovie）时清空。
    */
   const failedLoadMovieIdsRef = useRef<Set<number>>(new Set())
+  const refreshDirectMovieRef = useRef<number | null>(null)
   const retryLoadMovie = useCallback(() => {
+    refreshDirectMovieRef.current = useRoomStore.getState().currentMovieId
     setLoadMovieError(null)
     lastLoadedMovieRef.current = null
     failedLoadMovieIdsRef.current.clear()
@@ -456,7 +458,7 @@ export function useWatchTogether({
           previewTitle: source.title,
         },
         // The full-state broadcast may already have loaded this preview.
-        diff: {},
+        force: false,
       })
     }
 
@@ -941,6 +943,8 @@ export function useWatchTogether({
     const video = videoRef.current
     if (!video) return
 
+    const refreshDirectUrl = refreshDirectMovieRef.current === movie.id
+    refreshDirectMovieRef.current = null
     const sourceType: WatchTogetherState['sourceType'] =
       movie.sourceType === 'mp4' ? 'url' : movie.sourceType
 
@@ -1083,6 +1087,7 @@ export function useWatchTogether({
             movie,
             sourceType,
             recovery: isRecovery ? recovery : null,
+            refreshDirectUrl,
           })
         }
       } catch (err) {

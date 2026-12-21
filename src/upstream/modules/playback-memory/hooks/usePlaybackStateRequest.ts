@@ -22,6 +22,7 @@ export interface UsePlaybackStateRequestOptions {
   roomId: string
   isHostRef: MutableRefObject<boolean>
   receiverRef: MutableRefObject<ViewerStateReceiver | null>
+  refreshRef: MutableRefObject<(() => void) | null>
 }
 
 export type UsePlaybackStateRequestReturn = void
@@ -30,6 +31,7 @@ export function usePlaybackStateRequest({
   roomId,
   isHostRef,
   receiverRef,
+  refreshRef,
 }: UsePlaybackStateRequestOptions): UsePlaybackStateRequestReturn {
   const { socket } = useSocket()
   const requestedRef = useRef(false)
@@ -45,7 +47,8 @@ export function usePlaybackStateRequest({
     let disposed = false
     let requestSerial = 0
     const requestState = () => {
-      if (disposed || isHostRef.current) return
+      if (disposed || isHostRef.current || !socket.connected) return
+      clearTimeout(retryTimerRef.current ?? undefined)
       const serial = ++requestSerial
       const selection = useRoomStore.getState()
       const receiver = receiverRef.current
@@ -76,19 +79,25 @@ export function usePlaybackStateRequest({
           // A broadcast or preview received after this request is newer than its ACK.
           if (!receiver || receiverRef.current !== receiver || receiver.revision !== revision) return
 
-          receiver.receive({ state: response.data.state })
+          receiver.receive({ state: response.data.state, force: false })
         }
       )
     }
 
-    requestState()
-    socket.on('connect', requestState)
+    const refresh = () => {
+      retryCountRef.current = 0
+      requestState()
+    }
+    refreshRef.current = refresh
+    refresh()
+    socket.on('connect', refresh)
 
     return () => {
       disposed = true
       requestedRef.current = false
       retryCountRef.current = 0
-      socket.off('connect', requestState)
+      if (refreshRef.current === refresh) refreshRef.current = null
+      socket.off('connect', refresh)
       requestSerial++
       if (retryTimerRef.current) {
         clearTimeout(retryTimerRef.current)
@@ -100,5 +109,6 @@ export function usePlaybackStateRequest({
     roomId,
     isHostRef,
     receiverRef,
+    refreshRef,
   ])
 }

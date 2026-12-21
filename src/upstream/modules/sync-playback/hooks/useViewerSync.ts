@@ -21,7 +21,7 @@
  *
  * 该 hook 无返回值：观众端不需要主动调用同步 API，所有逻辑通过副作用执行。
  */
-import type { RefObject, MutableRefObject } from 'react'
+import { useRef, type RefObject, type MutableRefObject } from 'react'
 import type { WatchTogetherState, ViewerStateReceiver } from '../types'
 import type { SeekToResult } from '../services'
 import { useViewerStateSync } from './useViewerStateSync'
@@ -63,6 +63,7 @@ export function useViewerSync({
   seekTo,
   reloadVideo,
 }: UseViewerSyncOptions): UseViewerSyncReturn {
+  const refreshRef = useRef<(() => void) | null>(null)
   // 1. 接收房主实时状态（源信息 + 即时操作事件通道）
   const receiverRef = useViewerStateSync({
     roomId,
@@ -73,10 +74,11 @@ export function useViewerSync({
     applySourceToVideo,
     seekTo,
     reloadVideo,
+    refreshRef,
   })
 
   // 2. 从服务器请求初始状态（加入房间时，ack 直返）
-  usePlaybackStateRequest({ roomId, isHostRef, receiverRef })
+  usePlaybackStateRequest({ roomId, isHostRef, receiverRef, refreshRef })
 
   // 3. 订阅服务器心跳（Step 2：观众进度的唯一权威路径，两阶段自适应校正）
   useServerHeartbeat({

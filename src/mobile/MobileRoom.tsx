@@ -197,6 +197,7 @@ export default function MobileRoom({ roomId, onLeave }: { roomId: string; onLeav
   }
 
   const leave = () => {
+    room.cancel()
     dispatchRoomMediaTeardown(true)
     socket?.disconnect()
     onLeave()

@@ -1,13 +1,12 @@
 import { useEffect } from 'react'
-import type { RefObject, MutableRefObject } from 'react'
+import type { MutableRefObject } from 'react'
 import { useSocket } from '@/hooks/useSocket'
 import { SOCKET_EVENT } from '../constants'
 
 export interface UseHostStateRequestOptions {
   roomId: string
   isHostRef: MutableRefObject<boolean>
-  videoRef: RefObject<HTMLVideoElement>
-  forceSync: () => void
+  sendCurrentState: () => void
 }
 
 export type UseHostStateRequestReturn = void
@@ -28,7 +27,7 @@ export type UseHostStateRequestReturn = void
 export function useHostStateRequest({
   roomId,
   isHostRef,
-  forceSync,
+  sendCurrentState,
 }: UseHostStateRequestOptions): UseHostStateRequestReturn {
   const { socket } = useSocket()
 
@@ -36,12 +35,12 @@ export function useHostStateRequest({
     if (!socket) return
 
     const handleRequestState = () => {
-      if (isHostRef.current) forceSync()
+      if (isHostRef.current) sendCurrentState()
     }
 
     socket.on(SOCKET_EVENT.REQUEST_STATE, handleRequestState)
     return () => {
       socket.off(SOCKET_EVENT.REQUEST_STATE, handleRequestState)
     }
-  }, [socket, roomId, forceSync, isHostRef])
+  }, [socket, roomId, sendCurrentState, isHostRef])
 }

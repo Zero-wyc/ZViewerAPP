@@ -32,6 +32,7 @@ import {
 } from '@/modules/player/services/buffer-mode'
 
 export interface UseViewerStateSyncOptions {
+  refreshRef: MutableRefObject<(() => void) | null>
   roomId: string
   isHostRef: MutableRefObject<boolean>
   videoRef: RefObject<HTMLVideoElement>
@@ -92,6 +93,7 @@ export function useViewerStateSync({
   applySourceToVideo,
   seekTo,
   reloadVideo,
+  refreshRef,
 }: UseViewerStateSyncOptions): UseViewerStateSyncReturn {
   const { socket } = useSocket()
   const receiverRef = useRef<ViewerStateReceiver | null>(null)
@@ -274,19 +276,15 @@ export function useViewerStateSync({
     let applyingState: WatchTogetherState | null = null
     const handleState = (payload: StatePayload) => {
       if (disposed || isHostRef.current) return
-      // 跳号检测：seq > lastSeq + 1 说明错失了中间广播（socket 重连窗口等），
-      // 当前消息按完整 state 应用，同时请求最新状态以恢复中断期间的进度。
+      let missedBroadcast = false
       if (typeof payload.seq === 'number' && payload.seq > 0) {
         const lastSeq = lastSeqRef.current
-        if (lastSeq > 0 && payload.seq > lastSeq + 1) {
-          // 错失广播：用全量 state 覆盖（忽略 diff），并请求房主/服务器最新状态
-          socket?.emit(SOCKET_EVENT.REQUEST_STATE, { roomId })
-        }
+        missedBroadcast = lastSeq > 0 && payload.seq > lastSeq + 1
         lastSeqRef.current = payload.seq
       }
 
-      // JSON 会省略 undefined；不能靠 diff 清空上一影片的 audioUrl/cid。
-      // 完整 state 为权威快照，diff 缺省仍保留原来的强制同步语义。
+      // v5.5.4 timestamps server-timeline broadcasts and only seeks on explicit force.
+      const force = payload.force ?? (!payload.diff && payload.state.updatedAt === undefined)
       const room = useRoomStore.getState()
       const movie = payload.state.isPreview ? undefined : room.movies.find(m => m.id === room.currentMovieId)
       const state = restoreStateSnapshot(room.watchTogether, {
@@ -298,7 +296,8 @@ export function useViewerStateSync({
       // Store updates are desired state, never evidence that the loader applied a policy.
       receiver.revision++
       setWatchTogether(state)
-      pendingStateRef.current = { state, force: !payload.diff, selection: useRoomStore.getState() }
+      pendingStateRef.current = { state, force, selection: useRoomStore.getState() }
+      if (missedBroadcast) refreshRef.current?.()
       // Cancel obsolete buffering, including a policy change at the same URL.
       if (downloadAbortRef.current && !isSameMediaSource(applyingState, state)) {
         downloadAbortRef.current.abort()

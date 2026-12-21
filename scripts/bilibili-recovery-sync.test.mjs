@@ -224,6 +224,7 @@ test('full sync and state requests sanitize local proxy capabilities and retain 
   }, time)
   const broadcast = api.useHostBroadcast({ roomId: store.roomId, isHostRef: host, videoRef: { current: element }, suppressEventsRef: suppression, stablePlaybackRef })
   broadcast.forceSync()
+  assert.equal(sent[0][1].force, true)
   assert.equal(sent[0][1].state.sourceUrl, 'https://cdn.example/renewed-video.m4s')
   assert.equal(sent[0][1].state.audioUrl, 'https://cdn.example/renewed-audio.m4s')
   assert.equal(sent[0][1].state.currentTime, 100)
@@ -235,11 +236,13 @@ test('full sync and state requests sanitize local proxy capabilities and retain 
     '@/hooks/useSocket': { useSocket: () => ({ socket }) },
     '../constants': { SOCKET_EVENT: { REQUEST_STATE: 'request-state' } },
   })
-  request.useHostStateRequest({ roomId: store.roomId, isHostRef: host, videoRef: { current: element }, forceSync: broadcast.forceSync })
+  request.useHostStateRequest({ roomId: store.roomId, isHostRef: host, sendCurrentState: broadcast.sendCurrentState })
   const cleanup = effects.map(fn => fn()).filter(Boolean)
   listeners.get('request-state')()
   assert.equal(sent[1][1].state.currentTime, 100)
   assert.equal(sent[1][1].seq, 2)
+  assert.equal(sent[1][1].force, undefined)
+  assert.ok(sent[1][1].diff)
   suppression.current = false; element.currentTime = 115; element.paused = false
   broadcast.forceSync()
   assert.equal(sent[2][1].state.currentTime, 115)
@@ -276,7 +279,7 @@ test('paused recovery freezes one valid clock for heartbeats, force sync and new
     '@/hooks/useSocket': { useSocket: () => ({ socket }) },
     '../constants': { SOCKET_EVENT: { REQUEST_STATE: 'request-state' } },
   })
-  request.useHostStateRequest({ roomId: h.store.roomId, isHostRef: h.host, videoRef: { current: h.element }, forceSync: broadcast.forceSync })
+  request.useHostStateRequest({ roomId: h.store.roomId, isHostRef: h.host, sendCurrentState: broadcast.sendCurrentState })
   const cleanup = effects.map(fn => fn()).filter(Boolean)
   h.suppression.current = true
   h.element.currentTime = 0; h.element.paused = true

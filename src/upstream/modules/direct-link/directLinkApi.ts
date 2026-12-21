@@ -106,8 +106,9 @@ export class DirectResolveError extends Error {
   constructor(message: string, status: number, code?: string) { super(message); this.name = 'DirectResolveError'; this.status = status; this.code = code }
 }
 
-export async function resolveMovieDirectUrl(movieId: number): Promise<string> {
-  const query = new URLSearchParams({ movieId: String(movieId) }).toString()
+export async function resolveMovieDirectUrl(movieId: number, options?: { force?: boolean }): Promise<string> {
+  const query = new URLSearchParams({ movieId: String(movieId) })
+  if (options?.force) query.set('refresh', '1')
   const res = await apiFetch(`/api/direct-resolve/movie?${query}`, { refreshAuth: 'unauthorized' })
   const data = (await res.json().catch(() => ({}))) as {
     success: boolean

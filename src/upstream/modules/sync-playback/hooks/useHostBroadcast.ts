@@ -24,6 +24,7 @@ export interface UseHostBroadcastOptions {
 export interface UseHostBroadcastReturn {
   broadcastState: (state: WatchTogetherState) => void
   sendControl: (action: ControlAction, value?: number) => void
+  sendCurrentState: () => void
   forceSync: () => void
 }
 
@@ -96,7 +97,7 @@ export function useHostBroadcast({
     [socket, roomId, isHostRef]
   )
 
-  const forceSync = useCallback(() => {
+  const sendSnapshot = useCallback((force: boolean) => {
     if (!socket || !isHostRef.current) return
     const video = videoRef.current
     const storeState = useRoomStore.getState().watchTogether
@@ -120,12 +121,17 @@ export function useHostBroadcast({
       clientTs: Date.now(),
       state: newState,
       seq: seqRef.current,
+      // Legacy servers ignore force and use the presence of diff instead.
+      ...(force ? { force: true } : { diff: {} }),
     })
   }, [socket, roomId, isHostRef, videoRef, suppressEventsRef, stableRef])
+  const forceSync = useCallback(() => sendSnapshot(true), [sendSnapshot])
+  const sendCurrentState = useCallback(() => sendSnapshot(false), [sendSnapshot])
 
   return {
     broadcastState,
     sendControl,
+    sendCurrentState,
     forceSync,
   }
 }

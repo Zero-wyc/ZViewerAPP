@@ -111,6 +111,7 @@ export interface ResolveMovieSourceOptions {
   sourceType: string
   /** 恢复信息；仅当 currentMovieId 与影片匹配时由调用方传入 */
   recovery?: RecoverySourceInfo | null
+  refreshDirectUrl?: boolean
   /** B站 在线解析进度回调 */
   onProgress?: (step: string, message: string) => void
 }
@@ -673,7 +674,7 @@ export async function resolveViewerMovieSource(
  * - 房主刷新恢复（recovery）且旧 URL 可用：优先复用旧 URL，
  *   标记 reusedRecoveryUrl，attach 失败时由调用方回退到在线解析；
  * - openlist/webdav 直链影片：播放时向后端实时解析新鲜直链
- *   （后端短 TTL 缓存），失败回退固化 movie.url；
+ *   （后端短 TTL 缓存），手动重试时可请求刷新；
  * - 其他源（webdav / ftp / url 等）：直接使用影片记录字段。
  *
  * @throws 在线解析失败且无旧 URL 可复用时抛错（调用方决定提示与重试策略）
@@ -683,6 +684,7 @@ export async function resolveMovieSource({
   sourceType,
   recovery,
   onProgress,
+  refreshDirectUrl,
 }: ResolveMovieSourceOptions): Promise<ResolvedMovieSource> {
   if (sourceType === 'bilibili') {
     if (extractLiveRoomId(movie.url) > 0) return resolveBilibiliOnline(movie, onProgress)
@@ -793,7 +795,7 @@ export async function resolveMovieSource({
     movie.directLink === true &&
     (sourceType === 'openlist' || sourceType === 'webdav')
   ) {
-    effectiveUrl = await resolveMovieDirectUrl(movie.id)
+    effectiveUrl = await resolveMovieDirectUrl(movie.id, { force: refreshDirectUrl })
   }
   const inferredFormat = movie.format || detectMediaFormat(effectiveUrl)
   return {

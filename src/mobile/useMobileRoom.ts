@@ -31,6 +31,7 @@ export function useMobileRoom(socket: Socket | null, roomId: string, options: { 
   const host = useRef(Boolean(options.asHost))
   const attempted = useRef(!options.hasPassword || Boolean(options.asHost))
   const request = useRef<(asHost: boolean) => void>(() => {})
+  const cancelJoin = useRef<() => void>(() => {})
   const generation = useRef(0)
   const initial = useRef(options)
 
@@ -44,8 +45,6 @@ export function useMobileRoom(socket: Socket | null, roomId: string, options: { 
     return () => {
       generation.current++
       dispatchRoomMediaTeardown(true)
-      // The server has no viewer-leave event; disconnect releases its session.
-      socket?.disconnect()
       useRoomStore.getState().exitRoom()
       useDanmakuStore.getState().setRoomId(null)
     }
@@ -54,11 +53,25 @@ export function useMobileRoom(socket: Socket | null, roomId: string, options: { 
   useEffect(() => {
     if (!socket) return
     let disposed = false
-    let retries = 0
     let stopped = false
     let admissionRecoveryUsed = false
     let admitted = false
+    let awaitingApproval = false
     let retryTimer: ReturnType<typeof setTimeout> | undefined
+    let approvalTimer: ReturnType<typeof setTimeout> | undefined
+    const clearJoin = (withdraw = false) => {
+      generation.current++
+      clearTimeout(retryTimer)
+      clearTimeout(approvalTimer)
+      if (withdraw && awaitingApproval && socket.connected) {
+        socket.emit('cancel-join', { roomId })
+      }
+      awaitingApproval = false
+    }
+    cancelJoin.current = () => {
+      stopped = true
+      clearJoin(true)
+    }
     const apply = (data: RoomData = {}) => {
       const store = useRoomStore.getState()
       if (data.mode) store.setMode(data.mode)
@@ -68,12 +81,12 @@ export function useMobileRoom(socket: Socket | null, roomId: string, options: { 
       if (data.requireApproval !== undefined) store.setRoomSettings({ requireApproval: data.requireApproval })
     }
     const ready = (data: RoomData = {}) => {
+      clearJoin()
       apply(data)
       setError('')
       setPhase('ready')
       admitted = true
       window.dispatchEvent(new CustomEvent('zviewer:room-ready', { detail: { roomId } }))
-      retries = 0
       const danmaku = useDanmakuStore.getState()
       void danmaku.loadTracks(roomId)
       void danmaku.loadMeta(roomId)
@@ -81,8 +94,11 @@ export function useMobileRoom(socket: Socket | null, roomId: string, options: { 
     const join = (asHost: boolean) => {
       if (stopped || disposed) return
       if (!socket.connected) { setPhase('connecting'); return }
+      clearJoin(true)
       admitted = false
-      const version = ++generation.current
+      const version = generation.current
+      let retries = 0
+      awaitingApproval = !asHost
       setError('')
       setPhase('joining')
       const currentUser = useAuthStore.getState().user
@@ -95,22 +111,33 @@ export function useMobileRoom(socket: Socket | null, roomId: string, options: { 
           roomDisplayNameScope(getLogicalApiUrl(), currentUser)
         ),
       }
-      socket.timeout(12000).emit(asHost ? 'register-host' : 'request-join',
+      const send = () => socket.timeout(12000).emit(asHost ? 'register-host' : 'request-join',
         payload,
         (timeout: Error | null, ack?: Ack) => {
           if (disposed || version !== generation.current) return
-          if (timeout || !ack) { setError('加入房间超时，请重试'); setPhase('error'); return }
+          if (timeout || !ack) {
+            clearJoin(true)
+            setError('加入房间超时，请重试')
+            setPhase('error')
+            return
+          }
           if (!ack.success) {
             if (ack.code === 'ALREADY_IN_ROOM' && retries++ < 3) {
-              retryTimer = setTimeout(() => join(asHost), 1500)
+              retryTimer = setTimeout(() => {
+                if (version === generation.current && socket.connected) send()
+              }, 1500)
               return
             }
+            clearJoin()
+            const needsPassword = ack.message?.includes('密码')
+            if (needsPassword) attempted.current = false
             setError(ack.message || '无法加入房间')
-            setPhase(ack.message?.includes('密码') ? 'password' : 'error')
+            setPhase(needsPassword ? 'password' : 'error')
             return
           }
           apply(ack.data)
           if (!asHost && ack.data?.isHost) {
+            clearJoin()
             host.current = true
             join(true)
             return
@@ -127,43 +154,47 @@ export function useMobileRoom(socket: Socket | null, roomId: string, options: { 
           } else if (ack.message === '已加入房间') {
             ready(ack.data)
           } else {
-            setPhase(current => current === 'ready' ? current : 'waiting')
+            setPhase('waiting')
+            // v5.5.5 expires pending approvals after two minutes.
+            approvalTimer = setTimeout(() => {
+              if (version !== generation.current) return
+              clearJoin(true)
+              setError('加入申请已超时，请重试')
+              setPhase('error')
+            }, 120000)
           }
         })
+      send()
     }
     request.current = join
     const connect = () => {
       if (stopped) return
       admissionRecoveryUsed = false
       if (attempted.current) join(host.current)
-      else setPhase('password')
     }
     const disconnect = () => {
       admitted = false
       useRoomStore.getState().setRoomOwnerUserId(null)
-      generation.current++
-      clearTimeout(retryTimer)
+      clearJoin()
       dispatchRoomMediaTeardown(false)
-      if (!stopped) setPhase('connecting')
+      if (!stopped && attempted.current) setPhase('connecting')
     }
     const approved = (data: RoomData) => {
-      if (stopped || !attempted.current || data.roomId !== roomId || host.current || !socket.connected) return
+      if (stopped || !awaitingApproval || data.roomId !== roomId || !socket.connected) return
       ready(data)
     }
-    const rejected = (data: RoomData) => {
-      if (data.roomId !== roomId) return
-      generation.current++
+    const rejected = (data: RoomData & { message?: string }) => {
+      if (stopped || !awaitingApproval || data.roomId !== roomId || !socket.connected) return
+      clearJoin()
       admitted = false
       attempted.current = false
-      setError('房主拒绝了加入申请')
+      setError(data.message || '房主拒绝了加入申请')
       setPhase('error')
     }
     const closed = (data: RoomData) => {
       if (data.roomId !== roomId) return
-      generation.current++
-      stopped = true
+      cancelJoin.current()
       admitted = false
-      clearTimeout(retryTimer)
       dispatchRoomMediaTeardown(true)
       setPhase('closed')
       setError('房间已关闭')
@@ -173,10 +204,8 @@ export function useMobileRoom(socket: Socket | null, roomId: string, options: { 
       apply(data)
     }
     const kicked = (data: { reason?: string }) => {
-      generation.current++
-      stopped = true
+      cancelJoin.current()
       admitted = false
-      clearTimeout(retryTimer)
       dispatchRoomMediaTeardown(true)
       setError(data.reason || '您已被移出房间')
       setPhase('closed')
@@ -230,8 +259,7 @@ export function useMobileRoom(socket: Socket | null, roomId: string, options: { 
     else socket.connect()
     return () => {
       disposed = true
-      generation.current++
-      clearTimeout(retryTimer)
+      cancelJoin.current()
       window.removeEventListener('zviewer:room-access-denied', accessDenied)
       socket.off('connect', connect)
       socket.off('disconnect', disconnect)
@@ -244,6 +272,8 @@ export function useMobileRoom(socket: Socket | null, roomId: string, options: { 
       socket.off('host-transferred', transferred)
       socket.off('danmaku-tracks-updated', tracksUpdated)
       socket.off('danmaku-meta-updated', metaUpdated)
+      // Disconnect releases the admitted session after pending approval is withdrawn.
+      socket.disconnect()
     }
   }, [socket, roomId])
 
@@ -252,5 +282,6 @@ export function useMobileRoom(socket: Socket | null, roomId: string, options: { 
     attempted.current = true
     request.current(host.current)
   }, [])
-  return { phase, error, isHost, playback, join }
+  const cancel = useCallback(() => cancelJoin.current(), [])
+  return { phase, error, isHost, playback, join, cancel }
 }

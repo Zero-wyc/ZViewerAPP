@@ -5,8 +5,8 @@ import { stripTypeScriptTypes } from 'node:module'
 import { SourceTextModule, SyntheticModule, createContext } from 'node:vm'
 import { create } from 'zustand'
 
-async function load(file, exports = {}) {
-  const context = createContext({ URL, URLSearchParams, Response, Error, console })
+async function load(file, exports = {}, globals = {}) {
+  const context = createContext({ URL, URLSearchParams, Response, Error, console, ...globals })
   const module = new SourceTextModule(stripTypeScriptTypes(await readFile(new URL(file, import.meta.url), 'utf8')), { context })
   await module.link(specifier => {
     const values = specifier === 'zustand' ? { create } : exports
@@ -60,6 +60,101 @@ test('direct resolution retains HTTP and business errors rather than returning a
     })
     await assert.rejects(api.resolveMovieDirectUrl(1), e => e.status === status && e.code === code)
   }
+})
+
+test('explicitly retrying a mounted direct URL bypasses the server cache', async () => {
+  const requests = []
+  const api = await load('../src/upstream/modules/direct-link/directLinkApi.ts', {
+    apiFetch: async (url, options) => {
+      requests.push(new URL(url, 'https://server.example'))
+      assert.equal(options.refreshAuth, 'unauthorized')
+      return Response.json({ success: true, directUrl: 'https://media.example/movie.mp4' })
+    },
+  })
+  await api.resolveMovieDirectUrl(42)
+  await api.resolveMovieDirectUrl(42, { force: true })
+  assert.deepEqual(requests.map(request => Object.fromEntries(request.searchParams)), [
+    { movieId: '42' }, { movieId: '42', refresh: '1' },
+  ])
+})
+
+async function roomJoinFixture() {
+  const listeners = new Map()
+  const effects = [], requests = [], timers = new Map()
+  const state = []
+  const window = new EventTarget()
+  const store = new Proxy({}, { get: () => () => {} })
+  let arrivals = 0
+  window.addEventListener('zviewer:room-ready', () => arrivals++)
+  const socket = {
+    connected: true,
+    on: (name, callback) => listeners.set(name, callback),
+    off: name => listeners.delete(name),
+    timeout: () => socket,
+    emit: (...args) => requests.push(args),
+    disconnect: () => { socket.connected = false },
+  }
+  const { useMobileRoom } = await load('../src/mobile/useMobileRoom.ts', {
+    useCallback: callback => callback,
+    useEffect: callback => effects.push(callback),
+    useRef: current => ({ current }),
+    useState: initial => {
+      const index = state.push(initial) - 1
+      return [initial, value => { state[index] = value }]
+    },
+    useRoomStore: { getState: () => store },
+    useDanmakuStore: { getState: () => store },
+    useAuthStore: { getState: () => ({ user: null }) },
+    ensureRoomDisplayName: () => 'viewer',
+    roomDisplayNameScope: () => '',
+    getLogicalApiUrl: () => 'https://server.example',
+    getApiUrl: () => 'https://server.example',
+    dispatchRoomMediaTeardown: () => {},
+  }, {
+    window, CustomEvent,
+    setTimeout: (callback, delay) => {
+      const id = Symbol()
+      timers.set(id, { callback, delay })
+      return id
+    },
+    clearTimeout: id => timers.delete(id),
+  })
+  const room = useMobileRoom(socket, 'room-1', {})
+  const cleanups = effects.map(effect => effect())
+  return {
+    room, requests, timers, socket,
+    event: (name, data) => listeners.get(name)?.(data),
+    get phase() { return state[0] },
+    get arrivals() { return arrivals },
+    dispose: () => cleanups.forEach(cleanup => cleanup()),
+  }
+}
+
+test('approval before request ACK only initializes the mobile room once', async t => {
+  const fixture = await roomJoinFixture()
+  t.after(fixture.dispose)
+  const [, , reply] = fixture.requests[0]
+  fixture.event('join-approved', { roomId: 'room-2' })
+  assert.equal(fixture.phase, 'joining')
+  fixture.event('join-approved', { roomId: 'room-1' })
+  reply(null, { success: true, message: '已加入房间' })
+  fixture.event('join-approved', { roomId: 'room-1' })
+  assert.equal(fixture.phase, 'ready')
+  assert.equal(fixture.arrivals, 1)
+  assert.equal(fixture.timers.size, 0)
+})
+
+test('leaving withdraws pending approval, invalidates late events and clears the timer', async t => {
+  const fixture = await roomJoinFixture()
+  t.after(fixture.dispose)
+  fixture.requests[0][2](null, { success: true, message: '等待分享端确认' })
+  assert.equal(fixture.phase, 'waiting')
+  assert.equal([...fixture.timers.values()][0].delay, 120000)
+  fixture.room.cancel()
+  fixture.event('join-approved', { roomId: 'room-1' })
+  assert.deepEqual(fixture.requests.map(([name]) => name), ['request-join', 'cancel-join'])
+  assert.equal(fixture.arrivals, 0)
+  assert.equal(fixture.timers.size, 0)
 })
 
 test('full playback snapshots preserve false policies and PGC metadata, clear a different source', async () => {

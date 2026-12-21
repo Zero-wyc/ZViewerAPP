@@ -10,44 +10,20 @@ export interface UseVideoEventBindingsOptions {
   videoRef: RefObject<HTMLVideoElement>
   suppressEventsRef: MutableRefObject<boolean>
   setWatchTogether: (state: WatchTogetherState) => void
-  broadcastState: (state: WatchTogetherState) => void
   sendControl: (action: ControlAction, value?: number) => void
 }
 
 export type UseVideoEventBindingsReturn = void
 
 /**
- * 房主 video 元素事件绑定 Hook：监听 play/pause/seeked/ratechange/timeupdate，
- * 在房主操作时广播状态与控制指令给观众。
- *
- * v3 重构（解决观众端频繁卡顿）：
- *
- * 1. **timeupdate 不再触发广播**：
- *    旧实现每 500ms 节流广播一次完整 state，观众端每秒收到 2 次完整状态，
- *    每次都设置 currentTime 导致视频频繁卡顿。
- *    新实现 timeupdate 仅更新本地 store 的 currentTime 字段（用于 UI 显示），
- *    不触发 broadcastState。观众端进度由离散事件 + 定时心跳驱动。
- *
- * 2. **离散事件立即广播**：
- *    play/pause/seeked/ratechange 事件立即通过 sendControl 发送控制指令，
- *    并通过 broadcastState 广播完整状态（forceBroadcast=true 跳过节流）。
- *    观众端通过 control 事件获得亚秒级响应。
- *
- * 3. **定时心跳广播**：
- *    useHostHeartbeat 每 5s 广播一次完整 state（含 currentTime），
- *    观众端据此校正小幅进度漂移（仅差异 > 3s 才 seek）。
- *
- * 4. **seek 事件防抖（SEEK_DEBOUNCE_MS=300ms）**：避免拖动进度条时频繁广播。
- *
- * 5. **updateState 通过 useRoomStore.getState() 读取最新源字段**，
- *    不依赖闭包变量，避免 re-render 导致事件监听器频繁解绑/重新绑定。
+ * 时间轴操作使用轻量控制指令，完整状态由播放源、画质等变更的调用方广播。
+ * timeupdate 更新本地进度，观众由服务器心跳校正。
  */
 export function useVideoEventBindings({
   isHostRef,
   videoRef,
   suppressEventsRef,
   setWatchTogether,
-  broadcastState,
   sendControl,
 }: UseVideoEventBindingsOptions): UseVideoEventBindingsReturn {
   const seekDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -59,24 +35,12 @@ export function useVideoEventBindings({
     const video = videoRef.current
     if (!video || !isHostRef.current) return
 
-    /**
-     * 构建当前状态并广播（离散事件专用，forceBroadcast=true 跳过节流）。
-     * updateStore=true 时同时更新 roomStore（用于 UI 同步）。
-     *
-     * 使用 buildStateFromVideo 构建完整 state，确保包含所有字段（bufferMode / headers /
-     * isPreview / previewTitle 等）。旧实现手写 state 时遗漏了这些字段，导致观众端收到
-     * bufferMode=undefined 的 state 后跳过缓冲下载，直接走 CDN URL 流式播放，
-     * 破坏缓冲模式一致性。
-     */
-    const updateAndBroadcast = (updateStore = true) => {
-      if (suppressEventsRef.current) return
+    const applyControl = (action: ControlAction, value?: number) => {
+      if (suppressEventsRef.current || !isHostRef.current || videoRef.current !== video) return
       const current = useRoomStore.getState().watchTogether
-      const state = buildStateFromVideo(video, current)
-      if (updateStore) {
-        setWatchTogether(state)
-      }
-      // 离散事件总是强制广播，跳过节流
-      broadcastState(state)
+      if (current.isLive === true && (action === 'seek' || action === 'rate')) return
+      sendControl(action, value)
+      setWatchTogether(buildStateFromVideo(video, current))
     }
 
     const handlePlay = () => {
@@ -85,8 +49,7 @@ export function useVideoEventBindings({
         clearTimeout(playPauseDebounceRef.current)
       }
       playPauseDebounceRef.current = setTimeout(() => {
-        sendControl('play')
-        updateAndBroadcast(true)
+        applyControl('play')
       }, PLAY_PAUSE_DEBOUNCE_MS)
     }
     const handlePause = () => {
@@ -95,8 +58,7 @@ export function useVideoEventBindings({
         clearTimeout(playPauseDebounceRef.current)
       }
       playPauseDebounceRef.current = setTimeout(() => {
-        sendControl('pause')
-        updateAndBroadcast(true)
+        applyControl('pause')
       }, PLAY_PAUSE_DEBOUNCE_MS)
     }
     const handleSeeked = () => {
@@ -108,15 +70,11 @@ export function useVideoEventBindings({
         clearTimeout(seekDebounceRef.current)
       }
       seekDebounceRef.current = setTimeout(() => {
-        sendControl('seek', video.currentTime)
-        updateAndBroadcast(true)
+        applyControl('seek', video.currentTime)
       }, SEEK_DEBOUNCE_MS)
     }
     const handleRateChange = () => {
-      if (suppressEventsRef.current) return
-      if (useRoomStore.getState().watchTogether.isLive === true) return
-      sendControl('rate', video.playbackRate)
-      updateAndBroadcast(true)
+      applyControl('rate', video.playbackRate)
     }
     /**
      * timeupdate 仅更新本地 store 的 currentTime（用于 UI 进度条显示），
@@ -161,7 +119,6 @@ export function useVideoEventBindings({
     }
   }, [
     videoRef,
-    broadcastState,
     sendControl,
     setWatchTogether,
     suppressEventsRef,

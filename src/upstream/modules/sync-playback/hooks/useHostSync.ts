@@ -44,7 +44,7 @@ export function useHostSync({
   setWatchTogether,
 }: UseHostSyncOptions): UseHostSyncReturn {
   const stablePlaybackRef = useRef<HostPlaybackSnapshot | null>(null)
-  const { broadcastState, sendControl, forceSync } = useHostBroadcast({
+  const { broadcastState, sendControl, forceSync, sendCurrentState } = useHostBroadcast({
     roomId,
     isHostRef,
     videoRef,
@@ -52,14 +52,13 @@ export function useHostSync({
     stablePlaybackRef,
   })
 
-  useHostStateRequest({ roomId, isHostRef, videoRef, forceSync })
+  useHostStateRequest({ roomId, isHostRef, sendCurrentState })
   useHostHeartbeat({ roomId, isHostRef, videoRef, suppressEventsRef, stablePlaybackRef })
   useVideoEventBindings({
     isHostRef,
     videoRef,
     suppressEventsRef,
     setWatchTogether,
-    broadcastState,
     sendControl,
   })
 
