@@ -13,6 +13,12 @@
 - iOS 新宿主将在 macOS 上接入这份共享前端，实施顺序见 [iOS 重构计划](ios-rebuild-plan.md)。
 - 旧记录描述当时状态；2.5.0 的 Live2D 支持已在 2.5.1 移除。
 
+## 房主倍速修复（2026-12-21，未发布）
+
+- Android 与 HarmonyOS 共用 `src/upstream/modules/playback-memory/hooks/useServerHeartbeat.ts`。2.7.6 的房主没有网页端逐次加速的问题，但进度偏差超过 2 秒时，迟到的心跳或 `check-status` 应答可能把刚调回的 1× 改回旧倍速，并通过 `ratechange` 写回房间。
+- 房主按本地播放器实际倍速上报，心跳只校正进度与播放状态。`useWatchTogether.ts` 在预览换源、B 站清晰度切换失败回退时恢复所选倍速。观众仍按房间基准做 5% 的临时调整，自动提速上限为 2×，到达上限仍落后时直接定位。
+- 回归入口为 `scripts/bilibili-recovery-sync.test.mjs`。已用本地 Go 服务和 Chrome 播放 MP4 验证共享播放器的单人房、迟到心跳与观众追赶。此修复尚未打入 APK 或 HAP，未做真机联机验收。
+
 ## 2.7.6 双端上游对齐（2026-12-21）
 
 - `useMobileRoom` 在离开或重新申请时撤回待审批请求，按当前加入任务过滤迟到的审批与应答，清理重试和超时定时器。

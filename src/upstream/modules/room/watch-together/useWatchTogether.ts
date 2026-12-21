@@ -695,6 +695,8 @@ export function useWatchTogether({
         message.error(err instanceof Error ? err.message : '重新解析失败')
         try {
           await applySourceToVideo(video, state, state.isLive ? undefined : preserveTime)
+          if (loadSeqRef.current !== seq) return
+          video.playbackRate = state.isLive ? 1 : playbackRate
           if (!state.isLive && preserveTime > 0) {
             video.currentTime = preserveTime
           }
@@ -1551,6 +1553,7 @@ export function useWatchTogether({
         .then(() => {
           if (!current()) return
           video.currentTime = 0
+          video.playbackRate = newState.playbackRate
           if (video.paused) {
             void safePlay(video)
           }

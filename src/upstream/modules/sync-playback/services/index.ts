@@ -23,6 +23,7 @@ export {
   getGapFromLiveEdge,
   FORWARD_BUFFER_TOLERANCE_SEC,
   HARD_SEEK_THRESHOLD_SEC,
+  CATCH_UP_MAX_RATE,
   getCatchUpRate,
   shouldSoftSync,
 } from './seek-strategy'

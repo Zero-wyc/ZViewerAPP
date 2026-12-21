@@ -5,7 +5,7 @@ import { useRoomStore } from '@/store/roomStore'
 import { message } from '@/components/ui/message'
 import { SOCKET_EVENT, CHECK_STATUS_INTERVAL_MS } from '@/modules/sync-playback/constants'
 import type { WatchTogetherState, SyncHeartbeatPayload } from '@/modules/sync-playback/types'
-import { executeSeek, getAdaptiveSeekThreshold, shouldSoftSync } from '@/modules/sync-playback/services'
+import { CATCH_UP_MAX_RATE, executeSeek, getAdaptiveSeekThreshold, shouldSoftSync } from '@/modules/sync-playback/services'
 import type { SeekToResult } from '@/modules/sync-playback/services'
 import { safePlay } from '@/modules/sync-playback/safePlay'
 import { ensureLivePlaying } from '@/modules/sync-playback/live-start'
@@ -62,13 +62,15 @@ export function useServerHeartbeat(options: UseServerHeartbeatOptions): void {
       if (state.sourceUrl !== store.watchTogether.sourceUrl) return
       if (!Number.isFinite(state.currentTime) || state.currentTime < 0) return
       // The host also samples the server clock, but must not echo small timing jitter or interrupt a local seek.
-      if (isHostRef.current && (video.seeking || video.readyState < 3 || lock.current ||
+      const isHost = isHostRef.current
+      if (isHost && (video.seeking || video.readyState < 3 || lock.current ||
         state.isLive || Math.abs(state.currentTime - video.currentTime) <= 2)) return
       if (media !== identity()) {
         media = identity(); guard.cancel(); catchUp = false
         stall = { time: -1, advancedAt: Date.now(), reloadedAt: 0 }
       }
-      baseRate = state.playbackRate > 0 ? state.playbackRate : 1
+      // A delayed heartbeat or check-status ack must not undo the host's latest rate selection.
+      baseRate = isHost ? video.playbackRate : (state.playbackRate > 0 ? state.playbackRate : 1)
       o.suppressEventsRef.current = true
       try {
         // 直播首帧未就绪时 play() 会被拒，交给兜底等 canplay 再起播（服务端 v5.4.4）
@@ -79,14 +81,16 @@ export function useServerHeartbeat(options: UseServerHeartbeatOptions): void {
         else if (!state.isPlaying && !video.paused) video.pause()
         if (state.isLive === true) { catchUp = false; video.playbackRate = 1; return }
         const delta = state.currentTime - video.currentTime
-        if (Math.abs(delta) <= getAdaptiveSeekThreshold(baseRate)) {
-          catchUp = false; video.playbackRate = baseRate
-        } else if (!isHostRef.current && state.isPlaying && shouldSoftSync(video.currentTime, state.currentTime, baseRate)) {
-          catchUp = true
-          // Ahead viewers slow down; behind viewers speed up.
-          video.playbackRate = Math.max(0.1, baseRate * (delta > 0 ? 1.05 : 0.95))
-        } else if (!lock.current && !video.seeking) {
-          catchUp = false; video.playbackRate = baseRate
+        catchUp = !isHost && state.isPlaying && (delta < 0 || baseRate < CATCH_UP_MAX_RATE) &&
+          shouldSoftSync(video.currentTime, state.currentTime, baseRate)
+        if (!isHost) {
+          let rate = baseRate
+          if (catchUp) {
+            rate = delta > 0 ? Math.min(CATCH_UP_MAX_RATE, baseRate * 1.05) : Math.max(0.1, baseRate * 0.95)
+          }
+          if (video.playbackRate !== rate) video.playbackRate = rate
+        }
+        if (!catchUp && Math.abs(delta) > getAdaptiveSeekThreshold(baseRate) && !lock.current && !video.seeking) {
           const session = identity()
           void executeSeek({ video, targetTime: state.currentTime, state,
             seekTo: (v, t) => !disposed && identity() === session ? latest.current.seekTo(v, t) : Promise.resolve({ success: false }),
@@ -135,7 +139,7 @@ export function useServerHeartbeat(options: UseServerHeartbeatOptions): void {
         if (res?.success && res.data?.needsSync && res.data.state) apply(res.data.state)
       })
       if (ack) socket.emit(SOCKET_EVENT.CHECK_STATUS, { roomId, currentTime: video.currentTime,
-        isPlaying: !video.paused, playbackRate: baseRate, clientTs: Date.now() }, ack)
+        isPlaying: !video.paused, playbackRate: isHostRef.current ? video.playbackRate : baseRate, clientTs: Date.now() }, ack)
     }, CHECK_STATUS_INTERVAL_MS)
     return () => {
       disposed = true; guard.dispose(); clearInterval(timer)
@@ -143,7 +147,7 @@ export function useServerHeartbeat(options: UseServerHeartbeatOptions): void {
       socket.off(SOCKET_EVENT.HOST_DISCONNECTED, offline)
       socket.off('sharer-ready', ready); socket.off('connect', reconnect)
       const video = latest.current.videoRef.current
-      if (catchUp && video) video.playbackRate = baseRate
+      if (catchUp && video && !isHostRef.current) video.playbackRate = baseRate
     }
   }, [socket, roomId, isHostRef, watchTogether.sourceUrl])
 }

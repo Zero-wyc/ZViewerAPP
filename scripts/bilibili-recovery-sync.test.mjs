@@ -64,16 +64,19 @@ function room() {
   }
 }
 
-test('server clock follows through host loss; host ignores jitter, seeks and stale media', async () => {
+test('server clock follows through host loss; only viewers adjust rate, with bounded catch-up', async () => {
   const time = clock(), element = video(), store = room(), listeners = new Map(), notices = []
   const host = { current: false }
-  let cleanup, status
+  let cleanup, status, report
   store.hostOffline = false
   store.setHostOffline = value => { store.hostOffline = value }
   const socket = {
     on: (event, fn) => listeners.set(event, fn), off: event => listeners.delete(event),
-    emit: (_, __, ack) => { status = ack },
+    emit: (_, payload, ack) => { status = ack; report = payload },
   }
+  const strategy = await load('../src/upstream/modules/sync-playback/services/seek-strategy.ts', {
+    '../constants': { SEEK_FOLLOW_THRESHOLD: 3 },
+  })
   const api = await load('../src/upstream/modules/playback-memory/hooks/useServerHeartbeat.ts', {
     react: { useEffect: effect => { cleanup = effect() }, useRef: current => ({ current }) },
     '@/hooks/useSocket': { useSocket: () => ({ socket }) },
@@ -81,7 +84,7 @@ test('server clock follows through host loss; host ignores jitter, seeks and sta
     '@/components/ui/message': { message: { info: text => notices.push(text) } },
     '@/modules/sync-playback/constants': { SOCKET_EVENT: { SYNC_HEARTBEAT: 'beat', HOST_DISCONNECTED: 'offline' }, CHECK_STATUS_INTERVAL_MS: 10000 },
     '@/modules/sync-playback/ackGuard': await import('../src/upstream/modules/sync-playback/ackGuard.ts'),
-    '@/modules/sync-playback/services': { executeSeek: async () => false, getAdaptiveSeekThreshold: () => 0.5, shouldSoftSync: () => false },
+    '@/modules/sync-playback/services': { ...strategy, executeSeek: async () => false },
     '@/modules/sync-playback/safePlay': { safePlay: assert.fail },
     '@/modules/sync-playback/live-start': { ensureLivePlaying: assert.fail },
   }, time)
@@ -108,6 +111,33 @@ test('server clock follows through host loss; host ignores jitter, seeks and sta
   assert.equal(element.currentTime, 120)
   element.readyState = 4; await beat(130)
   assert.equal(element.currentTime, 130)
+  // A delayed server sample arrives after the host switched back from 1.5x.
+  store.watchTogether.playbackRate = 1.5
+  await beat(126)
+  assert.equal(element.currentTime, 126)
+  assert.equal(element.playbackRate, 1)
+  element.playbackRate = 1.25
+  time.advance(10000)
+  assert.equal(report.playbackRate, 1.25)
+  status({ success: true, data: { needsSync: true, state: { ...store.watchTogether, currentTime: 131 } } })
+  await Promise.resolve()
+  assert.equal(element.currentTime, 131)
+  assert.equal(element.playbackRate, 1.25)
+  host.current = false
+  await beat(131)
+  assert.equal(element.playbackRate, 1.5)
+  store.watchTogether.playbackRate = 1
+  await beat(135); await beat(135)
+  assert.equal(element.playbackRate, 1.05)
+  await beat(131)
+  assert.equal(element.playbackRate, 1)
+  store.watchTogether.playbackRate = 1.99
+  await beat(135)
+  assert.equal(element.playbackRate, 2)
+  store.watchTogether.playbackRate = 2
+  await beat(135)
+  assert.equal(element.playbackRate, 2)
+  assert.equal(element.currentTime, 135)
   cleanup()
   assert.equal(listeners.size, 0)
 })
