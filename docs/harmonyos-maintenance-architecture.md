@@ -5,7 +5,7 @@
 ## 当前维护基线（2026-12-21）
 
 - 2026-12-16 排查 `frp-put.com:24478` 证书异常：站点 HTTPS 证书链不受系统信任，但 API 在允许不受信任证书时可正常返回；修复原生兜底探测将严格校验证书结果误报成最终失败的问题。鸿蒙端证书例外由原生 TLS 隧道处理。
-- Android / HarmonyOS 当前维护版本为 2.7.6 / 276，对齐服务端上游 `v5.5.5`（main `215beb7c`）。本机 CLI 源码更新至 main `bc33fc73`。NAS 部署独立于客户端构建。
+- Android / HarmonyOS 当前维护版本为 2.7.7 / 277，沿用服务端 `v5.5.5`（main `215beb7c`）的同步协议。本机 CLI 源码更新至 main `bc33fc73`。NAS 部署独立于客户端构建。
 - 上游对齐默认保留客户端界面。网页端针对移动浏览器的布局、弹层和交互适配仅在明确要求时移植。
 - **客户端目前不支持 Live2D**：不提供角色显示、模型导入、动作表情、语音口型或摄像头动捕。已移除入口、模块、Cubism/MediaPipe/Pixi 依赖、静态资源及专用摄像头权限。后续同步服务端更新时，不得自动恢复此功能。
 - 保留 B站点播/直播、Twitch 直播与往期直播（Beta，手机端经服务器中转）、房主身份解析与候选 CDN 自动换节点、番剧聚合、音乐、弹幕字幕、Piik 语音与投屏，以及完整中文字体和 FFmpeg 等在用播放器资源。
@@ -13,11 +13,12 @@
 - iOS 新宿主将在 macOS 上接入这份共享前端，实施顺序见 [iOS 重构计划](ios-rebuild-plan.md)。
 - 旧记录描述当时状态；2.5.0 的 Live2D 支持已在 2.5.1 移除。
 
-## 房主倍速修复（2026-12-21，未发布）
+## 2.7.7 房主倍速修复（2026-12-21）
 
 - Android 与 HarmonyOS 共用 `src/upstream/modules/playback-memory/hooks/useServerHeartbeat.ts`。2.7.6 的房主没有网页端逐次加速的问题，但进度偏差超过 2 秒时，迟到的心跳或 `check-status` 应答可能把刚调回的 1× 改回旧倍速，并通过 `ratechange` 写回房间。
 - 房主按本地播放器实际倍速上报，心跳只校正进度与播放状态。`useWatchTogether.ts` 在预览换源、B 站清晰度切换失败回退时恢复所选倍速。观众仍按房间基准做 5% 的临时调整，自动提速上限为 2×，到达上限仍落后时直接定位。
-- 回归入口为 `scripts/bilibili-recovery-sync.test.mjs`。已用本地 Go 服务和 Chrome 播放 MP4 验证共享播放器的单人房、迟到心跳与观众追赶。此修复尚未打入 APK 或 HAP，未做真机联机验收。
+- 回归入口为 `scripts/bilibili-recovery-sync.test.mjs`。已用本地 Go 服务和 Chrome 播放 MP4 验证共享播放器的单人房、迟到心跳与观众追赶。TypeScript 和 598 项客户端测试通过，未做真机联机验收。
+- [2.7.7 Release](https://github.com/Zero-wyc/ZViewerAPP/releases/tag/client-v2.7.7) 的 HAP 为 19,976,506 字节，`hap-sign-tool verify-app` 验证通过。包内 44 项网页资源与共享构建输出逐字节一致，已单独核对注入原生桥接的 `index.html` 入口。构建校验清单见 `release/client-v2.7.7/SHA256SUMS.txt`。
 
 ## 2.7.6 双端上游对齐（2026-12-21）
 

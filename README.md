@@ -4,32 +4,28 @@
 
 ZViewer 是一款手机和平板客户端，用来和朋友一起看视频、一起听音乐、接收投屏和进行房间语音。使用前需要准备可访问的 [ZViewer 服务端](https://github.com/Zero-wyc/ZViewer)，再在 App 中填写地址并登录。
 
-[下载当前版本与发行说明](https://github.com/Zero-wyc/ZViewerAPP/releases/latest) · [反馈问题](https://github.com/Zero-wyc/ZViewerAPP/issues) · [历史更新](CHANGELOG.md)
+[GitHub 最新版](https://github.com/Zero-wyc/ZViewerAPP/releases/latest) · [GitCode 国内下载](https://gitcode.com/Zero-wyc/ZViewerAPP-Release) · [反馈问题](https://github.com/Zero-wyc/ZViewerAPP/issues) · [历史更新](CHANGELOG.md)
 
 ## 下载与安装
 
-下表列出 Android / HarmonyOS 2.5.1（251）的安装方式。各版本安装包见 [Releases](https://github.com/Zero-wyc/ZViewerAPP/releases)。
-
-2.5.1 精简双端安装包，保留新版 B站解析、直播、番剧聚合、音乐、Piik 语音和投屏。**客户端目前不支持 Live2D**，已移除角色、模型、口型与摄像头动捕相关代码和资源。服务端的独立功能不受影响。
-
-Android 仅支持 **ARM64（arm64-v8a）**；鸿蒙使用随包资源按需解压。界面、字体和播放器仍内置，无需首次联网下载运行时。安卓原生库安装时展开，下载大小不代表安装占用。详见 [Android 维护文档](docs/android-maintenance-architecture.md)与 [HarmonyOS 维护文档](docs/harmonyos-maintenance-architecture.md)。
-
-发行提供 Android APK、HarmonyOS HAP 及构建时记录的 SHA256SUMS。源码使用 GitHub 自动归档，详见 [更新记录](CHANGELOG.md)及双端维护文档。
+当前版本为 [2.7.7（277）](https://github.com/Zero-wyc/ZViewerAPP/releases/tag/client-v2.7.7)。国内用户可从 [GitCode 镜像](https://gitcode.com/Zero-wyc/ZViewerAPP-Release) 下载最新安装包。校验文件见 [SHA256SUMS.txt](https://github.com/Zero-wyc/ZViewerAPP/releases/download/client-v2.7.7/SHA256SUMS.txt)，旧版安装包见 [全部发行版本](https://github.com/Zero-wyc/ZViewerAPP/releases)。
 
 | 平台 | 版本与下载 | 安装方式与系统要求 |
 | --- | --- | --- |
-| Android | **2.5.1（251）** · [APK](https://github.com/Zero-wyc/ZViewerAPP/releases/download/client-v2.5.1/ZViewer-Client-2.5.1-android.apk) | 允许安装该来源的应用后安装。要求 Android 7.0 / API 24 或更高版本、ARM64 设备；不提供 x86 或 32 位 ARM 安装包。 |
-| HarmonyOS | **2.5.1（251）** · [HAP](https://github.com/Zero-wyc/ZViewerAPP/releases/download/client-v2.5.1/ZViewer-Client-2.5.1-harmonyos.hap) | 要求 HarmonyOS 6.1 / API 23 或更高版本。通过 DevEco Studio、HDC 等设备支持的开发者安装方式安装，签名及设备授权需匹配；当前不是应用商店安装包。 |
+| Android | [下载 2.7.7 APK](https://github.com/Zero-wyc/ZViewerAPP/releases/download/client-v2.7.7/ZViewer-Client-2.7.7-android.apk) | Android 7.0 / API 24 或更高版本，仅支持 **ARM64（arm64-v8a）**。允许安装该来源的应用后打开 APK。 |
+| HarmonyOS | [下载 2.7.7 HAP](https://github.com/Zero-wyc/ZViewerAPP/releases/download/client-v2.7.7/ZViewer-Client-2.7.7-harmonyos.hap) | HarmonyOS 6.1 / API 23 或更高版本。通过 DevEco Studio 或 HDC 安装，签名及设备授权需匹配。 |
 
 Android / HarmonyOS 沿用既有发布签名；签名一致时可按平台规则覆盖旧正式版。卸载前请保存服务器地址和设置，卸载会清除本机数据。
 
-## 2.5.1 更新了什么
+双端内置界面、字体和播放器，首次启动无需另行下载运行时。Android 安装时会展开原生库，HarmonyOS 按需解压随包资源。**客户端目前不支持 Live2D**，服务端的独立功能不受影响。
 
-- 移除 Live2D 支持、随包运行时及专用摄像头权限。
-- 安卓启用原生库压缩、R8 和资源压缩；鸿蒙按需解压随包资源并使用有限内存缓存。
-- B站点播可选择房主身份或本机账号解析；`cliOnly` 内容仍要求各成员自己的账号资格。
-- 双端内置 CLI 解析器对齐新版源码，支持直播本机转发并修复直播追帧。
-- 番剧默认聚合搜索全部站点，合并同名结果并提供来源选择。
+## 2.7.7 更新了什么
+
+- **房主调速更稳定。** 在「一起看」中，即使房间只有房主，迟到的同步消息也不会把刚选的 1× 改回旧倍速。
+- **观众追赶最高 2×。** 观众落后时会短暂提速，追上后恢复房间倍速。房间已在 2× 播放时，客户端直接校正进度。
+- **换源保留倍速。** 切换到预览视频或 B 站清晰度切换失败回退时，播放器会恢复房主选择的倍速。
+
+如果旧房间已经记住了异常倍速，请房主升级后手动选一次 **1×**。本次更新适用于 Android 和 HarmonyOS 客户端。浏览器播放使用服务端提供的网页，需单独更新服务端网页资源。
 
 ## 第一次连接
 
@@ -53,6 +49,8 @@ Android / HarmonyOS 沿用既有发布签名；签名一致时可按平台规则
 | 外观与横竖屏 | 支持深浅主题、背景和布局设置。视频全屏按实际画面方向适配。 |
 
 媒体内容和来源由使用者及服务端提供。本项目不附带服务端账号、影片或音乐资源；Kazumi 来源需在设置中手动启用。
+
+B 站点播可选择房主身份或本机账号解析，`cliOnly` 内容仍要求各成员自己的账号具备播放资格。双端内置 CLI 解析器，支持直播本机转发。番剧默认聚合搜索全部站点，合并同名结果后可选择来源。
 
 ### 一起听常用操作
 
