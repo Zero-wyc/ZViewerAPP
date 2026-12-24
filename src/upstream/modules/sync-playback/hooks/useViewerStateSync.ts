@@ -14,6 +14,7 @@ import { SOCKET_EVENT } from '../constants'
 import { safePlay } from '../safePlay'
 import { ensureLivePlaying } from '../live-start'
 import { isPlaybackSessionCurrent } from '../playbackIdentity'
+import { normalizePlaybackRate } from '../services/playback-rate'
 import {
   executeSeek,
   seekToResumeTime,
@@ -213,12 +214,10 @@ export function useViewerStateSync({
           if (!current() || videoRef.current !== currentVideo) return
           if (!seeked) console.warn('[useViewerStateSync] 恢复进度定位失败:', state.currentTime)
         }
-        if (
-          state.isLive !== true &&
-          state.playbackRate > 0 &&
-          currentVideo.playbackRate !== state.playbackRate
-        ) {
-          currentVideo.playbackRate = state.playbackRate
+        // A rate control may have arrived while the source was loading.
+        const selectedRate = useRoomStore.getState().watchTogether.playbackRate
+        if (!state.isLive && selectedRate > 0 && currentVideo.playbackRate !== selectedRate) {
+          currentVideo.playbackRate = selectedRate
         }
         if (state.isPlaying && currentVideo.paused) {
           // 直播 attach 完往往还没首帧，play() 会被拒；交给兜底等 canplay 再起播
@@ -231,8 +230,8 @@ export function useViewerStateSync({
         // 更新缓存
         lastAppliedStateRef.current = state
         lastAppliedIsPlayingRef.current = state.isPlaying
-        if (!state.isLive && state.playbackRate > 0) {
-          lastAppliedPlaybackRateRef.current = state.playbackRate
+        if (!state.isLive && selectedRate > 0) {
+          lastAppliedPlaybackRateRef.current = selectedRate
         }
         return
       }
@@ -250,12 +249,7 @@ export function useViewerStateSync({
       }
 
       // 2.2 playbackRate 变化 → 设置 playbackRate
-      if (
-        lastAppliedPlaybackRateRef.current === null ||
-        Math.abs(
-          (lastAppliedPlaybackRateRef.current as number) - state.playbackRate
-        ) > 0.01
-      ) {
+      if (lastAppliedPlaybackRateRef.current !== state.playbackRate || forceSync) {
         if (!state.isLive && state.playbackRate > 0) {
           if (video.playbackRate !== state.playbackRate) {
             video.playbackRate = state.playbackRate
@@ -287,8 +281,10 @@ export function useViewerStateSync({
       const force = payload.force ?? (!payload.diff && payload.state.updatedAt === undefined)
       const room = useRoomStore.getState()
       const movie = payload.state.isPreview ? undefined : room.movies.find(m => m.id === room.currentMovieId)
+      const rate = normalizePlaybackRate(payload.state.playbackRate)
       const state = restoreStateSnapshot(room.watchTogether, {
         ...payload.state,
+        playbackRate: !payload.state.isLive && Number.isFinite(rate) && rate > 0 ? rate : 1,
         playsvideoEnabled: payload.state.playsvideoEnabled ?? movie?.playsvideoEnabled,
         noProxyFallback: payload.state.noProxyFallback ?? (movie?.directLink === true ? true : undefined),
       })
@@ -330,7 +326,7 @@ export function useViewerStateSync({
 
     const handleControl = (payload: ControlPayload) => {
       const video = videoRef.current
-      if (!video || disposed) return
+      if (!video || disposed || isHostRef.current) return
       const identity = currentMediaIdentity()
       if (useRoomStore.getState().watchTogether.isLive && ['seek', 'rate'].includes(payload.action)) return
 
@@ -348,7 +344,7 @@ export function useViewerStateSync({
           onSeekFailed: reloadVideo,
         }).then((didSeek) => {
           // 未触发 MSE seek 时执行普通 seek
-          if (!didSeek && !disposed && identity === currentMediaIdentity()) {
+          if (!didSeek && !disposed && !isHostRef.current && videoRef.current === video && identity === currentMediaIdentity()) {
             suppressEventsRef.current = true
             video.currentTime = targetTime
             suppressEventsRef.current = false
@@ -359,23 +355,26 @@ export function useViewerStateSync({
 
       // 普通控制：使用 suppressEventsRef 包围，防止本地事件回环
       suppressEventsRef.current = true
-      switch (payload.action) {
-        case 'play':
+      try {
+        if (payload.action === 'play') {
           void safePlay(video)
           lastAppliedIsPlayingRef.current = true
-          break
-        case 'pause':
+        } else if (payload.action === 'pause') {
           video.pause()
           lastAppliedIsPlayingRef.current = false
-          break
-        case 'rate':
-          if (typeof payload.value === 'number' && payload.value > 0) {
-            video.playbackRate = payload.value
-            lastAppliedPlaybackRateRef.current = payload.value
-          }
-          break
+        } else if (payload.action === 'rate' && typeof payload.value === 'number') {
+          const rate = normalizePlaybackRate(payload.value)
+          if (!Number.isFinite(rate) || rate <= 0) return
+          const state = useRoomStore.getState().watchTogether
+          const pending = pendingStateRef.current
+          if (pending) pending.state = { ...pending.state, playbackRate: rate }
+          if (state.playbackRate !== rate) setWatchTogether({ ...state, playbackRate: rate })
+          if (video.playbackRate !== rate) video.playbackRate = rate
+          lastAppliedPlaybackRateRef.current = rate
+        }
+      } finally {
+        suppressEventsRef.current = false
       }
-      suppressEventsRef.current = false
     }
 
     socket.on(SOCKET_EVENT.STATE, handleState)
@@ -435,10 +434,6 @@ export function useViewerHeartbeat({
   // 缓存上次应用的 isPlaying，用于判断是否需要 play/pause
   const lastAppliedIsPlayingRef = useRef<boolean | null>(null)
 
-  // P2-Opt#9：软同步追赶状态
-  const catchUpActiveRef = useRef(false)
-  const catchUpBaseRateRef = useRef(1)
-
   useEffect(() => {
     if (!socket || isHostRef.current) return
 
@@ -449,7 +444,7 @@ export function useViewerHeartbeat({
       suppressed?: boolean
     }) => {
       const video = videoRef.current
-      if (!video) return
+      if (!video || isHostRef.current) return
       if (suppressEventsRef.current) return
 
       // suppressed 标记的心跳仅存活检测，不用于状态同步
@@ -459,7 +454,7 @@ export function useViewerHeartbeat({
       // 从心跳提取 playbackRate（兼容旧版本缺失，缺省按 1x）
       const rate =
         typeof payload.playbackRate === 'number' && payload.playbackRate > 0
-          ? payload.playbackRate
+          ? normalizePlaybackRate(payload.playbackRate)
           : 1
 
       // isPlaying 变化时同步 play/pause
@@ -480,28 +475,10 @@ export function useViewerHeartbeat({
       const diff = Math.abs(video.currentTime - payload.currentTime)
       const threshold = getAdaptiveSeekThreshold(rate)
 
-      if (diff <= threshold) {
-        // 差异已收敛 → 取消软同步，恢复基准倍速
-        if (catchUpActiveRef.current) {
-          catchUpActiveRef.current = false
-          video.playbackRate = catchUpBaseRateRef.current
-        }
-      } else if (shouldSoftSync(video.currentTime, payload.currentTime, rate)) {
-        // 软同步：小幅差异通过微调倍速追赶
-        if (!catchUpActiveRef.current) {
-          catchUpActiveRef.current = true
-          catchUpBaseRateRef.current = video.playbackRate
-        }
-        const catchUpRate = getCatchUpRate(rate)
-        if (video.playbackRate !== catchUpRate) {
-          video.playbackRate = catchUpRate
-        }
-      } else {
-        // 硬 seek：大幅差异（> HARD_SEEK_THRESHOLD_SEC）直接跳转
-        if (catchUpActiveRef.current) {
-          catchUpActiveRef.current = false
-          video.playbackRate = catchUpBaseRateRef.current
-        }
+      const catchUp = payload.isPlaying && shouldSoftSync(video.currentTime, payload.currentTime, rate)
+      const targetRate = catchUp ? getCatchUpRate(rate) : rate
+      if (video.playbackRate !== targetRate) video.playbackRate = targetRate
+      if (diff > threshold && !catchUp) {
         const state = useRoomStore.getState().watchTogether
         const targetTime = payload.currentTime
         void executeSeek({
@@ -519,7 +496,7 @@ export function useViewerHeartbeat({
           suppressEventsRef,
           isReloadingRef,
         }).then((didSeek) => {
-          if (!didSeek) {
+          if (!didSeek && !isHostRef.current && videoRef.current === video) {
             suppressEventsRef.current = true
             try {
               video.currentTime = targetTime

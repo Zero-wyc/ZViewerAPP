@@ -42,6 +42,7 @@ import type { WatchTogetherState } from '../types'
 import type { ResolvedSource } from '@/modules/bilibili/types'
 import { safePlay } from '../safePlay'
 import { executeSeek } from '../services'
+import { normalizePlaybackRate } from '../services/playback-rate'
 import type { SeekToResult } from '../services'
 import { getEmbeddedProxyStatus, isEmbeddedBilibiliHost, startEmbeddedProxy, subscribeEmbeddedProxy } from '../../../../platform/bilibiliProxy'
 import { getBilibiliLiveProxyUrl } from '../../../../platform/bilibiliResolvePreference'
@@ -53,7 +54,20 @@ interface ViewerLocalOverride {
   movieId: number
   resolved: ResolvedSource
 }
-interface NativeRecoverySnapshot { time: number; playing: boolean; rate: number }
+interface NativeRecoverySnapshot { time: number; playing: boolean }
+
+// 只有房间基准倍速适合跨源保留。video 的瞬时值可能是观众追赶速度或加载时重置的 1。
+export function getRoomPlaybackRate(isLive = false): number {
+  if (isLive) return 1
+  const rate = normalizePlaybackRate(useRoomStore.getState().watchTogether.playbackRate)
+  return Number.isFinite(rate) && rate > 0 ? rate : 1
+}
+
+export function restoreRoomPlaybackRate(video: HTMLVideoElement, isLive = false): number {
+  const rate = getRoomPlaybackRate(isLive)
+  if (video.playbackRate !== rate) video.playbackRate = rate
+  return rate
+}
 
 /**
  * 确保观众端按本地解析偏好获得独立的 B站 源。
@@ -358,7 +372,6 @@ async function toPlayerSource(
 /** 播放状态快照：reloadVideo 前保存，attach 完成后恢复 */
 interface PlaybackSnapshot {
   currentTime: number
-  playbackRate: number
   volume: number
   muted: boolean
   paused: boolean
@@ -367,7 +380,6 @@ interface PlaybackSnapshot {
 function takeSnapshot(video: HTMLVideoElement): PlaybackSnapshot {
   return {
     currentTime: video.currentTime,
-    playbackRate: video.playbackRate,
     volume: video.volume,
     muted: video.muted,
     paused: video.paused,
@@ -377,16 +389,15 @@ function takeSnapshot(video: HTMLVideoElement): PlaybackSnapshot {
 /** attach 完成后恢复播放状态（倍速 / 音量 / 静音 / 进度 / 播放暂停） */
 async function restoreSnapshot(
   video: HTMLVideoElement,
-  snapshot: PlaybackSnapshot
+  snapshot: PlaybackSnapshot,
+  isCurrent: () => boolean
 ): Promise<void> {
   // 等待 metadata 加载完成后再恢复 currentTime，否则 seek 会被浏览器丢弃
   if (!video.isConnected) return
   await waitForMetadata(video)
-  if (!video.isConnected) return
+  if (!video.isConnected || !isCurrent()) return
 
-  if (video.playbackRate !== snapshot.playbackRate) {
-    video.playbackRate = snapshot.playbackRate
-  }
+  restoreRoomPlaybackRate(video)
   if (video.volume !== snapshot.volume) {
     video.volume = snapshot.volume
   }
@@ -461,7 +472,7 @@ export function useVideoSource({
     const key = server + '|' + store.roomSessionRevision + '|' + store.currentMovieId + '|' + state.sourceUrl
     if (authRecoveryAttempt.current === key) return false
     authRecoveryAttempt.current = key
-    const snapshot = { time: video.currentTime, rate: video.playbackRate, playing: !video.paused }
+    const snapshot = { time: video.currentTime, playing: !video.paused }
     const current = () => getApiUrl() === server && useRoomStore.getState().roomSessionRevision === store.roomSessionRevision &&
       useRoomStore.getState().currentMovieId === store.currentMovieId && useRoomStore.getState().watchTogether.sourceUrl === state.sourceUrl && videoRef.current === video
     const task = (async () => {
@@ -471,7 +482,8 @@ export function useVideoSource({
       const source = await toPlayerSource({ ...state, isPlaying: snapshot.playing }, snapshot.time)
       await forceReload(video, source)
       if (!current()) return true
-      video.currentTime = snapshot.time; video.playbackRate = snapshot.rate
+      video.currentTime = snapshot.time
+      restoreRoomPlaybackRate(video, state.isLive)
       if (snapshot.playing) await safePlay(video)
       else video.pause()
       return true
@@ -516,7 +528,7 @@ export function useVideoSource({
         getQualitySelectionRevision(movie.id) === selectionRevision
     }
     const deadline = Date.now() + 60000
-    const snapshot = original ?? { time: video.currentTime, playing: store.watchTogether.isPlaying && !wasUserPaused(video), rate: video.playbackRate }
+    const snapshot = original ?? { time: video.currentTime, playing: store.watchTogether.isPlaying && !wasUserPaused(video) }
     const task = (async () => {
       const cancelStale = () => { if (!stillCurrent()) controller.abort(new DOMException('Playback replaced', 'AbortError')) }
       const unsubscribeStore = useRoomStore.subscribe(cancelStale)
@@ -552,7 +564,7 @@ export function useVideoSource({
             if (resolved.currentQn) lastQn = resolved.currentQn
             if (!stillCurrent()) return
             signal.throwIfAborted()
-            const next = { ...store.watchTogether, sourceUrl: resolved.sourceUrl, audioUrl: resolved.audioUrl, format: resolved.format, videoCodec: resolved.videoCodec, audioCodec: resolved.audioCodec, currentQn: resolved.currentQn, acceptQuality: resolved.acceptQuality, currentTime: snapshot.time, playbackRate: snapshot.rate, isPlaying: snapshot.playing, cid: resolved.cid }
+            const next = { ...store.watchTogether, sourceUrl: resolved.sourceUrl, audioUrl: resolved.audioUrl, format: resolved.format, videoCodec: resolved.videoCodec, audioCodec: resolved.audioCodec, currentQn: resolved.currentQn, acceptQuality: resolved.acceptQuality, currentTime: snapshot.time, playbackRate: getRoomPlaybackRate(), isPlaying: snapshot.playing, cid: resolved.cid }
             const source = await toPlayerSource(next, snapshot.time)
             source.signal = signal
             source.attachTimeoutMs = Math.max(1, Math.min(25000, deadline - Date.now()))
@@ -561,7 +573,7 @@ export function useVideoSource({
             if (!stillCurrent()) return
             signal.throwIfAborted()
             video.currentTime = snapshot.time
-            video.playbackRate = snapshot.rate
+            restoreRoomPlaybackRate(video)
             const shouldPlay = () => stillCurrent() && snapshot.playing && !wasUserPaused(video)
             if (shouldPlay()) {
               await awaitAbortable(safePlay(video), signal)
@@ -570,7 +582,7 @@ export function useVideoSource({
             if (!stillCurrent()) return
             signal.throwIfAborted()
             if (!shouldPlay()) video.pause()
-            const finalState = { ...next, currentTime: video.currentTime, playbackRate: video.playbackRate, isPlaying: shouldPlay() && !video.paused }
+            const finalState = { ...next, currentTime: video.currentTime, playbackRate: restoreRoomPlaybackRate(video), isPlaying: shouldPlay() && !video.paused }
             if (isHostRef.current) useRoomStore.getState().setWatchTogether(finalState)
             else useRoomStore.getState().setViewerCliResolvedSource({ movieId: movie.id, resolved: { ...resolved, videoUrl: resolved.sourceUrl, format: resolved.format ?? 'dash' } })
             lastNativeSource.current = { movieId: movie.id, cid: movie.cid, sessionVersion, state: finalState, policy: { ...getNativeQualityPolicy(movie.id) } }
@@ -705,7 +717,7 @@ export function useVideoSource({
         return
       }
 
-      const original = { time: startTime ?? video.currentTime ?? effectiveState.currentTime, playing: effectiveState.isPlaying && !wasUserPaused(video), rate: effectiveState.playbackRate }
+      const original = { time: startTime ?? video.currentTime ?? effectiveState.currentTime, playing: effectiveState.isPlaying && !wasUserPaused(video) }
       nativeAttachmentDepth.current++
       try {
         await attachSource(video, await toPlayerSource(effectiveState, startTime, blobs))
@@ -721,11 +733,13 @@ export function useVideoSource({
           restoreNativeQuality(store.currentMovieId, previous.policy)
           cleanup()
           await attachSource(video, await toPlayerSource(previous.state, original.time))
+          if (!video.isConnected || !isPlaybackSessionCurrent(context, useRoomStore.getState(), state)) return
           video.currentTime = original.time
-          video.playbackRate = original.rate
+          restoreRoomPlaybackRate(video)
           if (original.playing && !wasUserPaused(video)) await safePlay(video)
+          if (!video.isConnected || !isPlaybackSessionCurrent(context, useRoomStore.getState(), state)) return
           if (previous.state.currentQn) recordNativeQuality(previous.movieId, previous.state.currentQn, previous.state.acceptQuality ?? [])
-          if (isHostRef.current) store.setWatchTogether({ ...previous.state, currentTime: original.time, playbackRate: original.rate, isPlaying: original.playing })
+          if (isHostRef.current) store.setWatchTogether({ ...previous.state, currentTime: original.time, playbackRate: getRoomPlaybackRate(), isPlaying: original.playing })
           else store.setViewerCliResolvedSource({ movieId: previous.movieId, resolved: { videoUrl: previous.state.sourceUrl, audioUrl: previous.state.audioUrl, format: previous.state.format ?? 'dash', currentQn: previous.state.currentQn, acceptQuality: previous.state.acceptQuality, videoCodec: previous.state.videoCodec, audioCodec: previous.state.audioCodec } })
           throw err
         }
@@ -789,12 +803,16 @@ export function useVideoSource({
     const startTime = state.currentTime > 0 ? state.currentTime : undefined
     void applySourceToVideo(video, state, startTime)
       .then(() => {
+        const current = useRoomStore.getState()
+        if (videoRef.current !== video || !isPlaybackSessionCurrent(storeState, current, state) ||
+            current.watchTogether.sourceUrl !== state.sourceUrl) {
+          suppressEventsRef.current = false
+          return
+        }
         if (!state.isLive && state.currentTime > 0) {
           video.currentTime = state.currentTime
         }
-        if (video.playbackRate !== state.playbackRate) {
-          video.playbackRate = state.playbackRate
-        }
+        restoreRoomPlaybackRate(video, state.isLive)
         // 组件挂载恢复源时同样需要处理自动播放策略；
         // 用户在 attach 期间（MKV 管线可达数秒）按了暂停时不强制起播
         if (state.isPlaying && video.paused && !wasUserPaused(video)) {
@@ -836,7 +854,7 @@ export function useVideoSource({
       if (!state.isLive && isEmbeddedBilibiliHost() && state.sourceType === 'bilibili' && !state.isPreview && movieId != null && getBilibiliParseOptions(movieId).cliEnabled && getPlaybackCliProxyUrl()) {
         nativeRecoveryController.current?.abort(new DOMException('Manual reload', 'AbortError'))
         nativeRecoveryAttempts.current.clear()
-        await recoverNative(new Error('正在刷新 B站播放地址'), { time: snapshot.currentTime, playing: !snapshot.paused && !wasUserPaused(video), rate: snapshot.playbackRate })
+        await recoverNative(new Error('正在刷新 B站播放地址'), { time: snapshot.currentTime, playing: !snapshot.paused && !wasUserPaused(video) })
         return
       }
 
@@ -844,12 +862,18 @@ export function useVideoSource({
       // 若此处直接用广播源重挂，seek 失败兜底/手动重载会把本地覆盖源
       // （MP4→经典引擎）替换为房主广播源（DASH→dash 引擎），引发引擎反复翻转
       const context = useRoomStore.getState()
+      const isCurrent = () => {
+        const current = useRoomStore.getState()
+        return videoRef.current === video && isPlaybackSessionCurrent(context, current, state) &&
+          current.watchTogether.sourceUrl === state.sourceUrl
+      }
       let effectiveState = await resolveViewerEffectiveState(state, true)
+      if (!isCurrent()) return
       if (state.isLive && movieId != null) {
         const movie = context.movies.find(m => m.id === movieId)
         if (!movie) return
         const resolved = await resolveBilibiliOnline(movie, undefined, { forceRefresh: true })
-        if (!isPlaybackSessionCurrent(context, useRoomStore.getState(), state)) return
+        if (!isCurrent()) return
         effectiveState = { ...state, ...resolved }
       }
 
@@ -860,11 +884,12 @@ export function useVideoSource({
           video,
           await toPlayerSource(effectiveState, snapshot.currentTime)
         )
+        if (!isCurrent()) return
         if (effectiveState.isLive) {
           video.playbackRate = 1
           if (!snapshot.paused && !wasUserPaused(video)) await safePlay(video)
           else video.pause()
-        } else await restoreSnapshot(video, snapshot)
+        } else await restoreSnapshot(video, snapshot, isCurrent)
       } catch (err) {
         console.error('[useVideoSource] 重载视频源失败:', err)
         message.error(err instanceof Error ? err.message : '视频重载失败')
@@ -873,7 +898,7 @@ export function useVideoSource({
         useRoomStore.getState().setReloadingState(false, null)
       }
     },
-    [forceReload, resolveViewerEffectiveState, suppressEventsRef, recoverNative]
+    [forceReload, resolveViewerEffectiveState, suppressEventsRef, recoverNative, videoRef]
   )
 
   // seek 到未缓冲区域时的处理：

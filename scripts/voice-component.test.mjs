@@ -47,6 +47,49 @@ async function harness(handler) {
   render(); await flush()
   return { state, requests, render, flush, get value() { return output }, parse: module.namespace.parseVoiceStatus, dispose() { slots.forEach(slot => slot?.cleanup?.()) } }
 }
+async function captureHarness(failure) {
+  const calls = []
+  const track = { kind: 'audio', readyState: 'live', clone() { return { ...this } }, stop() {} }
+  class MediaStream {
+    constructor(tracks) { this.getTracks = this.getAudioTracks = () => tracks }
+  }
+  const permissions = { async requestMicrophoneStream({ audio }) {
+    calls.push(audio.echoCancellation)
+    if (failure && audio.echoCancellation === 'all') throw new DOMException('mic', failure)
+    return new MediaStream([track])
+  } }
+  const context = createContext({ MediaStream, DOMException })
+  const imports = {
+    './permissions': { permissions },
+    './roomMicrophoneCoordination': { coordinateRoomMicrophone: async () => {}, coordinateMicrophonePolicy: async () => {} },
+  }
+  const source = await readFile(new URL('../src/platform/microphoneCapture.ts', import.meta.url), 'utf8')
+  const module = new SourceTextModule(stripTypeScriptTypes(source), { context })
+  await module.link(name => new SyntheticModule(Object.keys(imports[name]), function () {
+    for (const [key, value] of Object.entries(imports[name])) this.setExport(key, value)
+  }, { context }))
+  await module.evaluate()
+  return { calls, capture: module.namespace.microphoneCapture }
+}
+
+test('voice and sharing reuse a single capture and remember echo constraint fallback', async () => {
+  const { calls, capture } = await captureHarness('OverconstrainedError')
+  const voice = await capture.acquire({ consumer: 'voice' })
+  const share = await capture.acquire({ consumer: 'screen-share' })
+  assert.deepEqual(calls, ['all', true])
+  voice.release()
+  share.release()
+  const next = await capture.acquire({ consumer: 'voice' })
+  assert.deepEqual(calls, ['all', true, true])
+  next.release()
+})
+
+test('denying microphone access never triggers a second capture request', async () => {
+  const { calls, capture } = await captureHarness('NotAllowedError')
+  await assert.rejects(capture.acquire({ consumer: 'voice' }), { name: 'NotAllowedError' })
+  assert.deepEqual(calls, ['all'])
+})
+
 test('Piik top-level status enables join without installation', async () => {
   const h = await harness(async () => Response.json({ success: true, available: true, backend: 'piik' }))
   assert.equal(h.value.status.available, true)

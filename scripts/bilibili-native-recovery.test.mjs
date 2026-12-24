@@ -126,6 +126,7 @@ async function harness(t, options = {}) {
   const abortable = await load('upstream/modules/player/utils/abortable.ts')
   const pause = await load('upstream/modules/player/services/pause-intent.ts')
   const identity = await load('upstream/modules/sync-playback/playbackIdentity.ts')
+  const playbackRate = await load('upstream/modules/sync-playback/services/playback-rate.ts')
   const quality = await load('upstream/modules/bilibili/nativeQualityPolicy.ts', {
     react,
     '../../../platform/bilibiliProxy': bridge,
@@ -165,7 +166,7 @@ async function harness(t, options = {}) {
     subscribe: listener => { subscribers.add(listener); return () => subscribers.delete(listener) },
   }
   const stubs = {
-    ...react, ...bridge, ...safePlay, ...validity, ...abortable, ...pause, ...identity, ...quality,
+    ...react, ...bridge, ...safePlay, ...validity, ...abortable, ...pause, ...identity, ...quality, ...playbackRate,
     useRoomStore: store,
     getApiUrl: () => server,
     getBilibiliParseOptions: () => ({ cliEnabled: true }),
@@ -176,9 +177,13 @@ async function harness(t, options = {}) {
     buildCliProxyUrl: (base, url) => `${base}/proxy?url=${encodeURIComponent(url)}`,
     isCliProxyUrl: value => /^http:\/\/127\.0\.0\.1:/.test(value),
     message: { info: value => notices.push(value), error: value => notices.push(value) },
-    waitForMetadata: async () => {},
+    waitForMetadata: async () => options.metadata?.(),
     usePlayerSource: () => ({
-      attachSource: async (_video, source) => { attachCount++; source.signal?.throwIfAborted() },
+      attachSource: async (target, source) => {
+        attachCount++
+        source.signal?.throwIfAborted()
+        await options.attach?.(attachCount, target)
+      },
       cleanup: () => { cleanupCount++ },
       seekTo: async () => ({ success: true }),
       forceReload: async (target, source) => {
@@ -336,6 +341,83 @@ test('manual quality refreshes the address without changing the selected quality
   assert.equal(h.quality.getNativeQualityPolicy(1).mode, 'manual')
   assert.equal(h.quality.getNativeQualityPolicy(1).qn, 80)
   assert.ok(h.resolutions.every(call => call.options.forceRefresh && call.options.signal instanceof AbortSignal))
+})
+
+for (const stage of ['reload', 'play']) {
+  test(`host rate selected during pending ${stage} survives native recovery and full state publication`, async t => {
+    const gate = deferred()
+    const h = await harness(t, { [stage]: () => gate.promise })
+    h.video.playbackRate = 1.1
+    const task = h.recover()
+    await flush()
+    assert.equal(h.reloads.length, 1)
+    assert.equal(h.playCount, stage === 'play' ? 1 : 0)
+    h.patch({ watchTogether: { ...h.state.watchTogether, playbackRate: 1.6000000000000005 } })
+    gate.resolve()
+    assert.equal((await h.finish(task)).error, undefined)
+    assert.equal(h.video.playbackRate, 1.6)
+    assert.deepEqual(h.sourceWrites.map(state => state.playbackRate), [1.6])
+    assert.equal(h.completed, 1)
+  })
+}
+
+test('viewer manual reload drops temporary catch-up and restores room speed without publishing it', async t => {
+  const h = await harness(t, { host: false })
+  h.video.playbackRate = 1.35
+  h.patch({ watchTogether: { ...h.state.watchTogether, playbackRate: 1.25 } })
+  const task = observe(h.api.reloadVideo(h.video))
+  assert.equal((await h.finish(task)).error, undefined)
+  assert.equal(h.video.playbackRate, 1.25)
+  assert.equal(h.sourceWrites.length, 0)
+  assert.equal(h.completed, 0)
+})
+
+for (const replaced of [false, true]) {
+  test(`media metadata arriving after ${replaced ? 'a source replacement' : 'a rate selection'} respects the current clock`, async t => {
+    const gate = deferred()
+    const h = await harness(t, { metadata: () => gate.promise })
+    h.patch({ watchTogether: { ...h.state.watchTogether, sourceType: 'url', sourceUrl: 'https://media.example/a.mp4' } })
+    h.video.playbackRate = 1.5
+    const reload = h.api.reloadVideo(h.video)
+    await flush()
+    assert.equal(h.reloads.length, 1)
+    h.patch({ watchTogether: {
+      ...h.state.watchTogether, playbackRate: 0.75,
+      ...(replaced ? { sourceUrl: 'https://media.example/b.mp4' } : {}),
+    } })
+    if (replaced) {
+      h.video.playbackRate = 0.75
+      h.video.currentTime = 8
+    }
+    gate.resolve()
+    await reload
+    assert.equal(h.video.playbackRate, 0.75)
+    assert.equal(h.video.currentTime, replaced ? 8 : 900)
+    assert.equal(h.playCount, replaced ? 0 : 1)
+    assert.equal(h.suppressEventsRef.current, false)
+  })
+}
+
+test('rollback after failed manual quality switch respects the latest host rate', async t => {
+  const gate = deferred()
+  const h = await harness(t, {
+    manual: 80,
+    attach: async number => {
+      if (number === 2) throw Error('fixture quality unavailable')
+      if (number === 3) await gate.promise
+    },
+  })
+  const initial = h.state.watchTogether
+  await h.api.applySourceToVideo(h.video, initial)
+  const task = observe(h.api.applySourceToVideo(h.video, { ...initial, currentQn: 64 }))
+  await flush()
+  assert.equal(h.attachCount, 3)
+  h.patch({ watchTogether: { ...initial, playbackRate: 0.75 } })
+  gate.resolve()
+  assert.match((await h.finish(task)).error.message, /quality unavailable/)
+  assert.equal(h.video.playbackRate, 0.75)
+  assert.equal(h.sourceWrites.at(-1).playbackRate, 0.75)
+  assert.equal(h.sourceWrites.at(-1).currentQn, 80)
 })
 
 for (const stage of ['resolver', 'reload queue', 'play promise', 'decoded progress']) {

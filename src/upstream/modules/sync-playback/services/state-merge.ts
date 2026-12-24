@@ -49,7 +49,7 @@ export function restoreStateSnapshot(
 /**
  * 从 video 元素与 store 状态构建完整的 WatchTogetherState。
  *
- * 优先从 video 元素读取实时播放字段（isPlaying/currentTime/playbackRate），
+ * 优先从 video 元素读取实时播放字段（isPlaying/currentTime），
  * 源字段（sourceUrl/audioUrl/format 等）与 duration 从 store 读取以保持稳定。
  *
  * 注意：duration 必须使用 store 中的权威值（后端 resolve 接口返回的真实时长）。
@@ -83,9 +83,8 @@ export function buildStateFromVideo(
     cid: storeState.cid,
     isPlaying: hasLoadedSource ? !video!.paused : storeState.isPlaying,
     currentTime: hasLoadedSource ? video!.currentTime : storeState.currentTime,
-    playbackRate: hasLoadedSource
-      ? video!.playbackRate
-      : storeState.playbackRate,
+    // 加载媒体、临时追赶都可能改变 video 倍速，心跳与完整状态只使用选定的倍速。
+    playbackRate: storeState.isLive ? 1 : storeState.playbackRate,
     // duration 保持 store 权威值，禁止用 video.duration 覆盖。
     // video.duration 在 MSE 片段缓冲期间不可靠（可能显示为片段时长）。
     duration: storeState.duration,

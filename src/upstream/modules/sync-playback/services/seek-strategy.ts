@@ -10,6 +10,7 @@
  */
 import type { WatchTogetherState } from '../types'
 import { SEEK_FOLLOW_THRESHOLD } from '../constants'
+import { normalizePlaybackRate } from './playback-rate'
 
 /** 硬 seek 阈值（秒）。差异超过此值才执行硬跳转，小幅差异走软同步追赶。 */
 export const HARD_SEEK_THRESHOLD_SEC = 6
@@ -31,7 +32,7 @@ export const CATCH_UP_MAX_RATE = 2.0
  */
 export function getCatchUpRate(baseRate: number): number {
   const rate = (baseRate || 1) + CATCH_UP_RATE_DELTA
-  return Math.min(rate, CATCH_UP_MAX_RATE)
+  return normalizePlaybackRate(Math.min(rate, CATCH_UP_MAX_RATE))
 }
 
 /**
@@ -44,8 +45,8 @@ export function shouldSoftSync(
   playbackRate: number
 ): boolean {
   const threshold = getAdaptiveSeekThreshold(playbackRate)
-  const diff = Math.abs(localTime - hostTime)
-  return diff > threshold && diff <= HARD_SEEK_THRESHOLD_SEC
+  const lag = hostTime - localTime
+  return playbackRate < CATCH_UP_MAX_RATE && lag > threshold && lag <= HARD_SEEK_THRESHOLD_SEC
 }
 
 /**

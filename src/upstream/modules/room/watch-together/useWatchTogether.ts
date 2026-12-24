@@ -34,6 +34,8 @@ import {
   safePlay,
   seekToResumeTime,
 } from '@/modules/sync-playback'
+import { getRoomPlaybackRate, restoreRoomPlaybackRate } from '@/modules/sync-playback/hooks/useVideoSource'
+import { normalizePlaybackRate } from '@/modules/sync-playback/services/playback-rate'
 import { wasUserPaused } from '@/modules/player/services/pause-intent'
 import { isBilibiliUrlExpiring } from '@/modules/playback-memory/services/url-expiry'
 import { attachNativeStallRecovery } from '@/modules/sync-playback/services/native-stall-recovery'
@@ -166,6 +168,7 @@ export function useWatchTogether({
     initialPlaybackRef.current = initialPlayback
   }, [initialPlayback])
   const appliedPlaybackRef = useRef(false)
+  const seededRecoveryRateRef = useRef(false)
 
   // B站 视频解析进度：用于在播放器上显示后台解析过程
   const [isResolving, setIsResolving] = useState(false)
@@ -501,7 +504,6 @@ export function useWatchTogether({
     sendControl,
     suppressEventsRef,
     videoRef,
-    watchTogether.playbackRate,
     setWatchTogether,
     viewerStateReceiverRef,
   ])
@@ -599,7 +601,9 @@ export function useWatchTogether({
 
       const preserveTime = video.currentTime
       const shouldPlay = !wasUserPaused(video) && (!video.paused || (!!video.error && state.isPlaying))
-      const playbackRate = video.playbackRate
+      const current = () => loadSeqRef.current === seq && isHostRef.current && videoRef.current === video &&
+        video.isConnected && useRoomStore.getState().currentMovieId === movie.id &&
+        useRoomStore.getState().roomSessionRevision === storeState.roomSessionRevision
 
       try {
         // 未显式传入 options 时，从 localStorage 读取该影片的播放模式偏好
@@ -616,13 +620,13 @@ export function useWatchTogether({
           resolvedOptions
         )
         // 解析期间若已开始新的加载（切影片等），放弃本次结果
-        if (loadSeqRef.current !== seq) return
+        if (!current()) return
 
         const newState: WatchTogetherState = {
           ...state,
           currentTime: resolved.isLive ? 0 : preserveTime,
           isPlaying: shouldPlay,
-          playbackRate: resolved.isLive ? 1 : playbackRate,
+          playbackRate: getRoomPlaybackRate(resolved.isLive),
           epId: resolved.epId, seasonId: resolved.seasonId, seasonTitle: resolved.seasonTitle, preview: resolved.preview,
           duration: resolved.duration, cid: resolved.cid,
           sourceUrl: resolved.sourceUrl,
@@ -656,17 +660,17 @@ export function useWatchTogether({
           }
         }
         // 下载期间若已开始新的加载，放弃本次 attach（避免旧源覆盖新影片）
-        if (loadSeqRef.current !== seq) return
+        if (!current()) return
 
         // 传入 preserveTime 作为 startTime：DASH 引擎会从该时间对应的字节位置
         // 开始 Range 下载，而非从文件头 0 字节顺序下载。否则大跨度跳转后重载会
         // 从头加载到目标位置才播放（用户看到的"加载跳转之前的部分"现象）。
         await applySourceToVideo(video, newState, newState.isLive ? undefined : preserveTime, blobs)
-        if (loadSeqRef.current !== seq || !video.isConnected) return
+        if (!current()) return
         newState.isPlaying = shouldPlay && !wasUserPaused(video)
+        newState.playbackRate = restoreRoomPlaybackRate(video, newState.isLive)
         setWatchTogether(newState)
         if (!newState.isLive) video.currentTime = preserveTime
-        video.playbackRate = newState.isLive ? 1 : playbackRate
         if (shouldPlay && !wasUserPaused(video)) {
           void safePlay(video)
         }
@@ -687,16 +691,16 @@ export function useWatchTogether({
           // 持久化失败不阻塞播放，watchTogether state 已更新
         }
 
-        if (loadSeqRef.current === seq) broadcastState(newState)
+        if (current()) broadcastState({ ...newState, playbackRate: getRoomPlaybackRate(newState.isLive) })
       } catch (err) {
         // 已过期的失败（被新加载取代）无需提示或回退，避免覆盖新状态
-        if (loadSeqRef.current !== seq) return
+        if (!current()) return
         console.error('[useWatchTogether] 重新解析 B站 视频失败:', err)
         message.error(err instanceof Error ? err.message : '重新解析失败')
         try {
           await applySourceToVideo(video, state, state.isLive ? undefined : preserveTime)
-          if (loadSeqRef.current !== seq) return
-          video.playbackRate = state.isLive ? 1 : playbackRate
+          if (!current()) return
+          restoreRoomPlaybackRate(video, state.isLive)
           if (!state.isLive && preserveTime > 0) {
             video.currentTime = preserveTime
           }
@@ -782,6 +786,10 @@ export function useWatchTogether({
         movieId != null && getBilibiliParseOptions(movieId).cliEnabled
       const existingOverride = storeState.viewerCliResolvedSource
       const hasOverride = existingOverride?.movieId === movieId
+      const current = () => !isHostRef.current && videoRef.current === video && video.isConnected &&
+        useRoomStore.getState().roomSessionRevision === storeState.roomSessionRevision &&
+        useRoomStore.getState().currentMovieId === movieId &&
+        useRoomStore.getState().watchTogether.sourceUrl === state.sourceUrl
 
       suppressEventsRef.current = true
       try {
@@ -795,6 +803,7 @@ export function useWatchTogether({
             // 多 P 视频：切 P 后 url 不变，按当前分 P 解析
             page: movie.currentPage,
           })
+          if (!current()) return
           const resolvedSource: ResolvedSource = {
             videoUrl: resolved.sourceUrl,
             audioUrl: resolved.audioUrl,
@@ -817,13 +826,16 @@ export function useWatchTogether({
         }
 
         await applySourceToVideo(video, state, video.currentTime)
+        if (current()) restoreRoomPlaybackRate(video, state.isLive)
       } catch (err) {
+        if (!current()) return
         console.error('[useWatchTogether] 观众重新 attach 源失败:', err)
         message.error(err instanceof Error ? err.message : '本地代理加载失败')
         // 出错时回退到房主广播源
         try {
           storeState.setViewerCliResolvedSource(null)
           await applySourceToVideo(video, state, video.currentTime)
+          if (current()) restoreRoomPlaybackRate(video, state.isLive)
         } catch {
           // ignore
         }
@@ -958,7 +970,6 @@ export function useWatchTogether({
     const previous = lastSuccessfulMovieRef.current
     const runtimeReload = sourceType !== 'bilibili' && previous?.id === movie.id
     const resumeTime = runtimeReload ? video.currentTime : 0
-    const resumeRate = runtimeReload ? video.playbackRate : watchTogether.playbackRate
     const resumePlaying = runtimeReload ? !video.paused && !wasUserPaused(video) : true
     const isCurrent = () => {
       const state = useRoomStore.getState()
@@ -1012,6 +1023,14 @@ export function useWatchTogether({
         typeof recovery.currentMovieId === 'number' &&
         recovery.currentMovieId === movie.id
       const recoveryTime = isRecovery ? recovery!.currentTime : resumeTime
+      // 首次恢复只初始化一次基准倍速，重试和异步挂载结束时均以最新手选值为准。
+      if (isRecovery && !seededRecoveryRateRef.current) {
+        seededRecoveryRateRef.current = true
+        const rate = normalizePlaybackRate(recovery!.playbackRate)
+        if (Number.isFinite(rate) && rate > 0 && !useRoomStore.getState().watchTogether.sourceUrl) {
+          setWatchTogether({ playbackRate: rate })
+        }
+      }
       // 刷新前的播放意图（服务端 v5.4.5）：不能无条件暂停——房主一刷新就把整个房间按停
       const recoveryWantsPlay = isRecovery && recovery!.isPlaying !== false
       // appliedPlaybackRef 只在恢复真正落地后置 true（见 applyAndRecover）：提前置位会让
@@ -1023,7 +1042,7 @@ export function useWatchTogether({
         if (runtimeReload) {
           video.pause()
           cleanupMedia()
-          const paused = { ...previous!.state, currentTime: resumeTime, playbackRate: resumeRate, isPlaying: false }
+          const paused = { ...previous!.state, currentTime: resumeTime, playbackRate: getRoomPlaybackRate(previous!.state.isLive), isPlaying: false }
           setWatchTogether(paused)
           broadcastState(paused)
           sendControl('pause')
@@ -1128,9 +1147,7 @@ export function useWatchTogether({
         headers: r.headers,
         isPlaying: isRecovery ? recoveryWantsPlay : resumePlaying,
         currentTime: r.isLive ? 0 : recoveryTime,
-        playbackRate: r.isLive ? 1 : isRecovery
-          ? (recovery!.playbackRate ?? watchTogether.playbackRate)
-          : resumeRate,
+        playbackRate: getRoomPlaybackRate(r.isLive),
         duration: r.duration,
         currentQn: r.currentQn,
         acceptQuality: r.acceptQuality,
@@ -1164,7 +1181,7 @@ export function useWatchTogether({
         // attach 已完成但本次加载已过期（新加载进行中）：不再恢复进度/广播/动
         // suppressEventsRef（由新流程管理），避免旧状态覆盖新影片
         if (!isCurrent()) return
-        video.playbackRate = state.playbackRate
+        restoreRoomPlaybackRate(video, state.isLive)
         let seeked = true
         if (!state.isLive && isRecovery && recoveryTime > 0) {
           // 原生 MP4 attach 刚完成时 seekable 可能为空，直接写 currentTime 会被丢弃，
@@ -1180,7 +1197,7 @@ export function useWatchTogether({
         if (!isCurrent()) return
         if (isRecovery) appliedPlaybackRef.current = true
         if (!seeked) console.warn('[useWatchTogether] 恢复进度定位失败，已从当前位置播放:', recoveryTime)
-        const applied = { ...state, currentTime: video.currentTime, playbackRate: video.playbackRate,
+        const applied = { ...state, currentTime: video.currentTime, playbackRate: restoreRoomPlaybackRate(video, state.isLive),
           isPlaying: shouldPlay && !video.paused && !wasUserPaused(video) }
         // Only successfully attached media can be observed by full-state requests/forceSync.
         setWatchTogether(applied)
@@ -1291,7 +1308,6 @@ export function useWatchTogether({
     isHost,
     runtimeSession,
     videoRef,
-    watchTogether.playbackRate,
     setWatchTogether,
     applySourceToVideo,
     broadcastState,
@@ -1512,7 +1528,7 @@ export function useWatchTogether({
   const previewPlay = useCallback(
     (params: PreviewPlayRequest) => {
       const video = videoRef.current
-      if (!video) return
+      if (!video || !isHostRef.current) return
 
       // 预览即新的加载代际：使进行中的 loadMovie / reloadBilibili 过期，
       // 避免它们迟到完成后覆盖预览源
@@ -1520,7 +1536,7 @@ export function useWatchTogether({
       downloadAbortRef.current?.abort()
       const session = useRoomStore.getState().roomSessionRevision
       const server = getApiUrl()
-      const current = () => loadSeqRef.current === seq && useRoomStore.getState().roomSessionRevision === session &&
+      const current = () => loadSeqRef.current === seq && isHostRef.current && useRoomStore.getState().roomSessionRevision === session &&
         useRoomStore.getState().roomId === roomId && getApiUrl() === server && useRoomStore.getState().watchTogether.isPreview === true
       // 新代际重置旧抑制（计数清零防悬挂）
       resetSuppression(suppressEventsRef)
@@ -1534,7 +1550,7 @@ export function useWatchTogether({
         audioCodec: params.audioCodec,
         isPlaying: true,
         currentTime: 0,
-        playbackRate: watchTogether.playbackRate,
+        playbackRate: getRoomPlaybackRate(),
         duration: params.duration ?? 0,
         headers: params.headers,
         // 预览源同样遵循影片级浏览器播放引擎开关（添加面板统一传入）
@@ -1553,13 +1569,12 @@ export function useWatchTogether({
         .then(() => {
           if (!current()) return
           video.currentTime = 0
-          video.playbackRate = newState.playbackRate
+          const playbackRate = restoreRoomPlaybackRate(video)
           if (video.paused) {
             void safePlay(video)
           }
-          suppressEventsRef.current = false
           // 广播给观众
-          broadcastState(newState)
+          broadcastState({ ...newState, playbackRate })
           // 通过专用事件通知观众加载预览源
           socket?.emit('play-preview-source', {
             roomId,
@@ -1581,13 +1596,14 @@ export function useWatchTogether({
         .catch((err: unknown) => {
           if (!current()) return
           console.error('[useWatchTogether] previewPlay 加载失败:', err)
-          suppressEventsRef.current = false
           message.error(err instanceof Error ? err.message : '预览源加载失败')
+        })
+        .finally(() => {
+          if (loadSeqRef.current === seq) suppressEventsRef.current = false
         })
     },
     [
       videoRef,
-      watchTogether.playbackRate,
       setWatchTogether,
       setCurrentMovieId,
       applySourceToVideo,

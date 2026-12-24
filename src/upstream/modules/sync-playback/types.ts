@@ -110,6 +110,7 @@ export type ControlAction = 'play' | 'pause' | 'seek' | 'rate'
 export interface ControlPayload {
   action: ControlAction
   value?: number
+  serverTs?: number
 }
 
 /** `watch-together-state` 事件 payload */

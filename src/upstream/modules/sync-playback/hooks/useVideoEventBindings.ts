@@ -33,10 +33,11 @@ export function useVideoEventBindings({
 
   useEffect(() => {
     const video = videoRef.current
-    if (!video || !isHostRef.current) return
+    if (!video) return
+    const canSend = () => isHostRef.current && !suppressEventsRef.current && videoRef.current === video
 
     const applyControl = (action: ControlAction, value?: number) => {
-      if (suppressEventsRef.current || !isHostRef.current || videoRef.current !== video) return
+      if (!canSend()) return
       const current = useRoomStore.getState().watchTogether
       if (current.isLive === true && (action === 'seek' || action === 'rate')) return
       sendControl(action, value)
@@ -44,7 +45,7 @@ export function useVideoEventBindings({
     }
 
     const handlePlay = () => {
-      if (suppressEventsRef.current) return
+      if (!canSend()) return
       if (playPauseDebounceRef.current) {
         clearTimeout(playPauseDebounceRef.current)
       }
@@ -53,7 +54,7 @@ export function useVideoEventBindings({
       }, PLAY_PAUSE_DEBOUNCE_MS)
     }
     const handlePause = () => {
-      if (suppressEventsRef.current) return
+      if (!canSend()) return
       if (playPauseDebounceRef.current) {
         clearTimeout(playPauseDebounceRef.current)
       }
@@ -62,7 +63,7 @@ export function useVideoEventBindings({
       }, PLAY_PAUSE_DEBOUNCE_MS)
     }
     const handleSeeked = () => {
-      if (suppressEventsRef.current) return
+      if (!canSend()) return
       // 直播源没有可对齐的进度：seek 只影响本机缓冲，广播给观众毫无意义
       //（观众收到 seek 会在自己的直播时间轴上跳，副作用只有卡顿）。
       if (useRoomStore.getState().watchTogether.isLive === true) return
@@ -73,9 +74,7 @@ export function useVideoEventBindings({
         applyControl('seek', video.currentTime)
       }, SEEK_DEBOUNCE_MS)
     }
-    const handleRateChange = () => {
-      applyControl('rate', video.playbackRate)
-    }
+    // ratechange 异步触发，无法区分换源、追赶和用户操作。选速只由控制栏发出。
     /**
      * timeupdate 仅更新本地 store 的 currentTime（用于 UI 进度条显示），
      * 不触发广播。观众端进度同步由：
@@ -84,7 +83,7 @@ export function useVideoEventBindings({
      * 驱动，避免高频广播导致观众端卡顿。
      */
     const handleTimeUpdate = () => {
-      if (suppressEventsRef.current) return
+      if (!canSend()) return
       // 仅更新 store 的 currentTime 字段，不触发广播
       // 使用 partial update 避免 setWatchTogether 触发引用变化导致订阅组件 re-render
       const current = useRoomStore.getState().watchTogether
@@ -101,14 +100,12 @@ export function useVideoEventBindings({
     video.addEventListener('play', handlePlay)
     video.addEventListener('pause', handlePause)
     video.addEventListener('seeked', handleSeeked)
-    video.addEventListener('ratechange', handleRateChange)
     video.addEventListener('timeupdate', handleTimeUpdate)
 
     return () => {
       video.removeEventListener('play', handlePlay)
       video.removeEventListener('pause', handlePause)
       video.removeEventListener('seeked', handleSeeked)
-      video.removeEventListener('ratechange', handleRateChange)
       video.removeEventListener('timeupdate', handleTimeUpdate)
       if (seekDebounceRef.current) {
         clearTimeout(seekDebounceRef.current)

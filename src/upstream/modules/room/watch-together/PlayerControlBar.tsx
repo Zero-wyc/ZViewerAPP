@@ -27,6 +27,7 @@ import { PlayerMoreMenu } from './PlayerMoreMenu'
 import { cn, formatDuration } from '@/lib/utils'
 import { DanmakuInput } from '@/components/VideoPlayer/parts/DanmakuInput'
 import type { WatchTogetherState } from '@/modules/sync-playback/types'
+import { formatPlaybackRate, normalizePlaybackRate } from '@/modules/sync-playback/services/playback-rate'
 import './PlayerControlBar.css'
 
 const RATES = [0.5, 0.75, 1, 1.25, 1.5, 2]
@@ -234,6 +235,7 @@ interface PlayerControlBarProps {
   onToggleDanmaku: () => void
   onSendDanmaku: (text: string) => void
   onSync: () => void
+  onRateSelect: (rate: number) => void
   onReload: () => void
   settingsOpen: boolean
   onToggleSettings: () => void
@@ -263,6 +265,7 @@ export function PlayerControlBar({
   onToggleDanmaku,
   onSendDanmaku,
   onSync,
+  onRateSelect,
   onReload,
   settingsOpen,
   onToggleSettings,
@@ -497,14 +500,13 @@ export function PlayerControlBar({
   /* eslint-disable react-hooks/preserve-manual-memoization */
   const handleRateSelect = useCallback(
     (rate: number) => {
-      if (!canControl) return
-      const video = videoRef.current
-      if (video) {
-        video.playbackRate = rate
-      }
+      if (!canControl || isLive || !videoRef.current) return
+      const selected = normalizePlaybackRate(rate)
+      videoRef.current.playbackRate = selected
+      onRateSelect(selected)
       setRateOpen(false)
     },
-    [canControl, videoRef]
+    [canControl, isLive, videoRef, onRateSelect]
   )
   /* eslint-enable react-hooks/preserve-manual-memoization */
 
@@ -722,8 +724,8 @@ export function PlayerControlBar({
               expanded={rateOpen}
               onClick={() => canControl && setRateOpen((v) => !v)}
             >
-              <span className="min-w-[2ch] text-xs font-semibold">
-                {playbackRate}x
+              <span className="min-w-[4ch] whitespace-nowrap text-xs font-semibold tabular-nums">
+                {formatPlaybackRate(playbackRate)}x
               </span>
             </ControlButton>
             {rateOpen && canControl && (landscape ? (

@@ -37,7 +37,7 @@ async function player() {
     }) } },
     '@/modules/player': {
       selectEngine: () => engine, shouldUsePlaysVideo: () => false,
-      resetVideoElement: element => { resets.push(element); element.currentSrc = '' },
+      resetVideoElement: element => { resets.push(element); element.currentSrc = ''; element.playbackRate = 1 },
       resolveProxyUrl: value => value, isLocalUrl: () => false, isRelativeUrl: () => false,
     },
     '@/lib/api': { refreshAccessToken: () => assert.fail('third-party cancellation cannot refresh app credentials') },
@@ -89,8 +89,10 @@ test('an aborted queued recovery rejects immediately and never attaches after th
   await assert.rejects(cancelled, error => error === reason)
   assert.equal(state.done, true)
   assert.equal(h.calls.length, 1)
+  h.video.playbackRate = 1.25
   h.calls[0].finish(); await first; await h.flush()
   assert.equal(h.calls.length, 1, 'aborted queue entries cannot perform a late attach')
+  assert.equal(h.video.playbackRate, 1.25, 'a cancelled queue entry must not reset a newer manual rate')
   assert.equal(h.api.appliedSourceUrlRef.current, media('first').url)
   const replacement = h.api.attachSource(h.video, media('replacement'))
   await h.flush(); assert.equal(h.calls.length, 2)

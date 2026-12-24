@@ -137,6 +137,7 @@ export function WatchTogetherCore({
   const {
     watchTogether,
     setWatchTogether,
+    sendControl,
     forceSync,
     suppressEventsRef,
     isResolving,
@@ -1958,6 +1959,11 @@ export function WatchTogetherCore({
       {watchTogether.sourceUrl && (
         <PlayerControlBar
           isHost={isHost}
+          onRateSelect={(rate) => {
+            if (!isHost || watchTogether.isLive) return
+            setWatchTogether({ playbackRate: rate })
+            sendControl('rate', rate)
+          }}
           videoRef={videoRef}
           watchTogether={watchTogether}
           isPlaying={isPlaying}

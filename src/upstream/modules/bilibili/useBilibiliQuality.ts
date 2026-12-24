@@ -9,6 +9,7 @@ import { assertVideoCodecSupported, UnsupportedVideoCodecError } from '../player
 // 分P 切换支持：applyQualityChange 在有 preResolved 时跳过 format 检查
 import type { WatchTogetherState, Movie } from '@/store/roomStore'
 import { safePlay } from '@/modules/sync-playback/safePlay'
+import { getRoomPlaybackRate, restoreRoomPlaybackRate } from '@/modules/sync-playback/hooks/useVideoSource'
 import { wasUserPaused } from '@/modules/player/services/pause-intent'
 import { getBilibiliParseOptions } from './parseOptions'
 import {
@@ -104,7 +105,8 @@ export function useBilibiliQuality(ctx: BilibiliQualityContext) {
       const video = ctx.videoRef.current
       if (!video) return
 
-      const state = useRoomStore.getState().watchTogether
+      const { watchTogether: state, roomSessionRevision } = useRoomStore.getState()
+      const host = ctx.isHostRef.current
       const { broadcast = false, resolved: preResolved } = options
 
       // format 检查仅在内部解析路径（无 preResolved）时生效，
@@ -125,7 +127,13 @@ export function useBilibiliQuality(ctx: BilibiliQualityContext) {
       const previousPolicy = { ...getNativeQualityPolicy(movie.id) }
       const sessionVersion = getEmbeddedProxyStatus().sessionVersion
       let revision = getQualitySelectionRevision(movie.id)
-      const isCurrent = () => video.isConnected && useRoomStore.getState().currentMovieId === movie.id && useRoomStore.getState().movies.find(item => item.id === movie.id)?.cid === movie.cid && getEmbeddedProxyStatus().sessionVersion === sessionVersion && getQualitySelectionRevision(movie.id) === revision
+      const isCurrent = () => {
+        const room = useRoomStore.getState()
+        return video.isConnected && ctx.videoRef.current === video && host === ctx.isHostRef.current &&
+          room.roomSessionRevision === roomSessionRevision && room.currentMovieId === movie.id &&
+          room.movies.find(item => item.id === movie.id)?.cid === movie.cid &&
+          getEmbeddedProxyStatus().sessionVersion === sessionVersion && getQualitySelectionRevision(movie.id) === revision
+      }
       const preserveTime = video.currentTime
       const shouldPlay = !video.paused
       // 直播源：切清晰度等于换一条流，没有可保留的播放位置
@@ -262,9 +270,11 @@ export function useBilibiliQuality(ctx: BilibiliQualityContext) {
         }
 
         if (!isCurrent()) return
+        newState.playbackRate = getRoomPlaybackRate(isLive)
         ctx.setWatchTogether(newState)
         await ctx.applySourceToVideo(video, newState, undefined, blobs)
         if (!isCurrent()) return
+        const playbackRate = restoreRoomPlaybackRate(video, isLive)
         if (!isLive && preserveTime > 0) {
           video.currentTime = preserveTime
         }
@@ -280,7 +290,7 @@ export function useBilibiliQuality(ctx: BilibiliQualityContext) {
         // 观众端 useViewerStateSync 接收 state 后由 quality.syncFromState 自动更新 UI。
         // 缓冲模式扩展（v3）：广播的 state 含 bufferMode 字段，观众端会据此触发缓冲下载。
         if (broadcast && ctx.isHostRef.current) {
-          ctx.broadcastState(newState)
+          ctx.broadcastState({ ...newState, playbackRate })
         }
       } catch (err) {
         if (!isCurrent()) return
@@ -294,6 +304,8 @@ export function useBilibiliQuality(ctx: BilibiliQualityContext) {
         // 回退到原 source
         try {
           await ctx.applySourceToVideo(video, state)
+          if (!isCurrent()) return
+          restoreRoomPlaybackRate(video, isLive)
           if (!isLive && preserveTime > 0) {
             video.currentTime = preserveTime
           }

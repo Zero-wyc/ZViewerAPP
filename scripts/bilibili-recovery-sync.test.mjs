@@ -6,6 +6,7 @@ import { stripTypeScriptTypes } from 'node:module'
 import { SourceTextModule, SyntheticModule, createContext } from 'node:vm'
 import { parse } from '@babel/parser'
 import * as stateServices from '../src/upstream/modules/sync-playback/services/state-merge.ts'
+import * as playbackRate from '../src/upstream/modules/sync-playback/services/playback-rate.ts'
 import { logicalConnectionUrl } from '../src/platform/connectionTransport.ts'
 import { markUserPaused, clearUserPaused, wasUserPaused } from '../src/upstream/modules/player/services/pause-intent.ts'
 
@@ -31,13 +32,16 @@ function clock() {
     Date: class extends Date { static now() { return now } },
     setInterval(fn, delay) { const id = ++nextId; intervals.set(id, { fn, delay, at: now + delay }); return id },
     clearInterval(id) { intervals.delete(id) },
+    setTimeout(fn, delay) { const id = ++nextId; intervals.set(id, { fn, at: now + delay }); return id },
+    clearTimeout(id) { intervals.delete(id) },
     advance(ms) {
       const until = now + ms
       for (;;) {
         const next = [...intervals].sort(([, a], [, b]) => a.at - b.at)[0]
         if (!next || next[1].at > until) break
         now = next[1].at
-        next[1].at += next[1].delay
+        if (next[1].delay == null) intervals.delete(next[0])
+        else next[1].at += next[1].delay
         next[1].fn()
       }
       now = until
@@ -64,71 +68,95 @@ function room() {
   }
 }
 
-test('server clock follows through host loss; only viewers adjust rate, with bounded catch-up', async () => {
+async function serverClock(initiallyHost = false) {
   const time = clock(), element = video(), store = room(), listeners = new Map(), notices = []
-  const host = { current: false }
-  let cleanup, status, report
+  const host = { current: initiallyHost }, reports = [], reloads = [], rates = []
+  let cleanup
   store.hostOffline = false
   store.setHostOffline = value => { store.hostOffline = value }
   const socket = {
     on: (event, fn) => listeners.set(event, fn), off: event => listeners.delete(event),
-    emit: (_, payload, ack) => { status = ack; report = payload },
+    connected: true,
+    emit: (_, payload, ack) => reports.push({ payload, ack }),
   }
   const strategy = await load('../src/upstream/modules/sync-playback/services/seek-strategy.ts', {
     '../constants': { SEEK_FOLLOW_THRESHOLD: 3 },
+    './playback-rate': playbackRate,
   })
   const api = await load('../src/upstream/modules/playback-memory/hooks/useServerHeartbeat.ts', {
     react: { useEffect: effect => { cleanup = effect() }, useRef: current => ({ current }) },
     '@/hooks/useSocket': { useSocket: () => ({ socket }) },
     '@/store/roomStore': { useRoomStore: { getState: () => store } },
     '@/components/ui/message': { message: { info: text => notices.push(text) } },
-    '@/modules/sync-playback/constants': { SOCKET_EVENT: { SYNC_HEARTBEAT: 'beat', HOST_DISCONNECTED: 'offline' }, CHECK_STATUS_INTERVAL_MS: 10000 },
-    '@/modules/sync-playback/ackGuard': await import('../src/upstream/modules/sync-playback/ackGuard.ts'),
+    '@/modules/sync-playback/constants': { SOCKET_EVENT: { SYNC_HEARTBEAT: 'beat', HOST_DISCONNECTED: 'offline', CONTROL: 'control', STATE: 'state' }, CHECK_STATUS_INTERVAL_MS: 10000, HEARTBEAT_INTERVAL_MS: 2000 },
+    '@/modules/sync-playback/ackGuard': await load('../src/upstream/modules/sync-playback/ackGuard.ts', {}, time),
+    '@/modules/sync-playback/services/playback-rate': playbackRate,
     '@/modules/sync-playback/services': { ...strategy, executeSeek: async () => false },
     '@/modules/sync-playback/safePlay': { safePlay: assert.fail },
     '@/modules/sync-playback/live-start': { ensureLivePlaying: assert.fail },
   }, time)
   element.readyState = 4
+  element.pause = () => { element.paused = true }
   api.useServerHeartbeat({ roomId: store.roomId, isHostRef: host, videoRef: { current: element },
+    setWatchTogether: state => { rates.push(state.playbackRate); store.watchTogether = state },
+    reloadVideo: async () => { reloads.push(time.Date.now()) },
     watchTogether: store.watchTogether, suppressEventsRef: { current: false } })
-  const beat = async (currentTime, sourceUrl = store.watchTogether.sourceUrl) => {
+  const beat = async (currentTime, overrides = {}) => {
     listeners.get('beat')({ source: 'server', hostOnline: host.current, hostless: !host.current,
-      state: { ...store.watchTogether, currentTime, sourceUrl } })
+      state: { ...store.watchTogether, currentTime, ...overrides } })
     await Promise.resolve()
   }
+  return { time, element, store, listeners, notices, host, socket, reports, beat, cleanup, reloads, rates }
+}
+
+test('a solo host never checks or adopts the server clock, including delayed play, pause and old source samples', async () => {
+  const { time, beat, element, reports, listeners, cleanup } = await serverClock(true)
+  for (const rate of [0.75, 1.25, 1.5, 2, 1]) {
+    element.playbackRate = rate
+    for (const offset of [4, 4, 6, -4, 9, 0]) {
+      await beat(100 + offset, { playbackRate: 2, isPlaying: false })
+      time.advance(2000)
+      assert.deepEqual([element.playbackRate, element.currentTime, element.paused], [rate, 100, false])
+    }
+  }
+  element.paused = true
+  await beat(150)
+  await beat(90, { sourceUrl: 'old' })
+  listeners.get('beat')({ source: 'host', currentTime: 200, playbackRate: 2, isPlaying: true })
+  assert.deepEqual([element.playbackRate, element.currentTime, element.paused], [1, 100, true])
+  assert.equal(reports.length, 0)
+  cleanup()
+})
+
+test('server clock follows through host loss; only lagging viewers temporarily accelerate, capped at 2x', async () => {
+  const { time, beat, element, reports, listeners, store, notices, cleanup, rates } = await serverClock()
   await beat(110)
   assert.equal(element.currentTime, 110)
   assert.equal(store.hostOffline, true)
   assert.match(notices[0], /跟随服务器/)
   time.advance(10000)
-  status({ success: true, data: { needsSync: true, state: { ...store.watchTogether, currentTime: 120 } } })
+  reports[0].ack({ success: true, data: { needsSync: true, state: { ...store.watchTogether, currentTime: 120 } } })
   await Promise.resolve()
   assert.equal(element.currentTime, 120)
-  host.current = true
-  await beat(122); await beat(140, 'previous')
-  element.seeking = true; await beat(130)
-  element.seeking = false; element.readyState = 2; await beat(130)
+  await beat(122); await beat(140, { sourceUrl: 'previous' })
+  element.seeking = true; await beat(130); element.seeking = false
   assert.equal(element.currentTime, 120)
-  element.readyState = 4; await beat(130)
+  await beat(130)
   assert.equal(element.currentTime, 130)
-  // A delayed server sample arrives after the host switched back from 1.5x.
-  store.watchTogether.playbackRate = 1.5
   await beat(126)
   assert.equal(element.currentTime, 126)
   assert.equal(element.playbackRate, 1)
-  element.playbackRate = 1.25
-  time.advance(10000)
-  assert.equal(report.playbackRate, 1.25)
-  status({ success: true, data: { needsSync: true, state: { ...store.watchTogether, currentTime: 131 } } })
-  await Promise.resolve()
-  assert.equal(element.currentTime, 131)
-  assert.equal(element.playbackRate, 1.25)
-  host.current = false
-  await beat(131)
+  element.currentTime = 131
+  await beat(131, { playbackRate: 1.5 })
   assert.equal(element.playbackRate, 1.5)
-  store.watchTogether.playbackRate = 1
-  await beat(135); await beat(135)
+  await beat(131, { playbackRate: 1 })
+  for (let i = 0; i < 5; i++) {
+    await beat(135)
+    time.advance(2000)
+  }
   assert.equal(element.playbackRate, 1.05)
+  assert.deepEqual(rates, [1.5, 1])
+  assert.equal(reports.at(-1).payload.playbackRate, 1)
   await beat(131)
   assert.equal(element.playbackRate, 1)
   store.watchTogether.playbackRate = 1.99
@@ -140,6 +168,161 @@ test('server clock follows through host loss; only viewers adjust rate, with bou
   assert.equal(element.currentTime, 135)
   cleanup()
   assert.equal(listeners.size, 0)
+})
+
+test('host stall recovery checks only local progress and waits 30 seconds between reloads', async () => {
+  const { time, beat, element, reloads, store, cleanup } = await serverClock(true)
+  element.paused = true
+  time.advance(32000)
+  assert.deepEqual(reloads, [])
+  element.paused = false
+  time.advance(14000)
+  assert.deepEqual(reloads, [])
+  await beat(160, { isPlaying: false, playbackRate: 2 })
+  time.advance(2000)
+  assert.deepEqual(reloads, [48000])
+  time.advance(28000)
+  assert.deepEqual(reloads, [48000])
+  time.advance(2000)
+  assert.deepEqual(reloads, [48000, 78000])
+  store.watchTogether = { ...store.watchTogether, sourceUrl: 'replacement' }
+  time.advance(60000)
+  assert.deepEqual(reloads, [48000, 78000])
+  assert.deepEqual([element.currentTime, element.playbackRate, element.paused], [100, 1, false])
+  cleanup()
+})
+
+test('a late 2x sample cannot override a fresh 1x control before or after its corresponding heartbeat', async () => {
+  const { beat, listeners, time, element, store, cleanup } = await serverClock()
+  const select = rate => {
+    element.playbackRate = rate
+    store.watchTogether.playbackRate = rate
+    listeners.get('control')({ action: 'rate', value: rate })
+  }
+  await beat(100, { playbackRate: 2, updatedAt: 1000 })
+  select(1)
+  await beat(110, { playbackRate: 2, updatedAt: 1000 })
+  assert.deepEqual([element.currentTime, element.playbackRate, store.watchTogether.playbackRate], [100, 1, 1])
+  await beat(100, { playbackRate: 1, updatedAt: 2000 })
+  time.advance(7000)
+  await beat(110, { playbackRate: 2, updatedAt: 1000 })
+  assert.deepEqual([element.currentTime, element.playbackRate], [100, 1])
+  await beat(100, { playbackRate: 1.5, updatedAt: 3000 })
+  assert.equal(element.playbackRate, 1.5)
+  select(1)
+  listeners.get('connect')()
+  await beat(100, { playbackRate: 1.25, updatedAt: 4000 })
+  assert.equal(element.playbackRate, 1.25)
+  select(1)
+  store.currentMovieId++
+  await beat(100, { playbackRate: 0.75, updatedAt: 500 })
+  assert.equal(element.playbackRate, 0.75)
+  cleanup()
+})
+
+test('server-stamped controls reject older anchors even after the legacy grace period', async () => {
+  const { beat, listeners, time, element, cleanup } = await serverClock()
+  listeners.get('control')({ action: 'seek', value: 100, serverTs: 15000 })
+  time.advance(8000)
+  await beat(110, { updatedAt: 14999, playbackRate: 2 })
+  assert.deepEqual([element.currentTime, element.playbackRate], [100, 1])
+  await beat(110, { updatedAt: 15000, playbackRate: 1.5 })
+  assert.deepEqual([element.currentTime, element.playbackRate], [110, 1.5])
+  cleanup()
+})
+
+test('a late heartbeat cannot undo a rewind, pause or resume on the same source', async () => {
+  const { beat, listeners, time, element, cleanup } = await serverClock()
+  await beat(100, { updatedAt: 1000 })
+  element.currentTime = 90
+  listeners.get('control')({ action: 'seek', value: 90 })
+  await beat(100, { updatedAt: 1000 })
+  assert.equal(element.currentTime, 90)
+  element.paused = true
+  listeners.get('control')({ action: 'pause' })
+  await beat(90, { isPlaying: true, updatedAt: 2000 })
+  assert.equal(element.paused, true)
+  element.paused = false
+  listeners.get('control')({ action: 'play' })
+  await beat(90, { isPlaying: false, updatedAt: 3000 })
+  assert.equal(element.paused, false)
+  await beat(90, { updatedAt: 4000 })
+  time.advance(7000)
+  await beat(100, { updatedAt: 1000 })
+  assert.equal(element.currentTime, 90)
+  cleanup()
+})
+
+test('newer server samples, controls, state and session changes invalidate stale check-status ACKs', async () => {
+  const { time, beat, element, reports, listeners, store, host, cleanup } = await serverClock()
+  for (const invalidate of [
+    () => beat(100, { updatedAt: 2000 }),
+    () => listeners.get('control')({ action: 'rate', value: 1 }),
+    () => listeners.get('state')({ state: store.watchTogether }),
+    () => listeners.get('disconnect')(),
+    () => time.advance(5001),
+    () => store.roomSessionRevision++,
+    () => { host.current = true },
+  ]) {
+    time.advance(10000)
+    const report = reports.at(-1)
+    await invalidate()
+    report.ack({ success: true, data: { needsSync: true,
+      state: { ...store.watchTogether, currentTime: 140, playbackRate: 2 } } })
+    await Promise.resolve()
+    assert.deepEqual([element.currentTime, element.playbackRate], [100, 1])
+  }
+  host.current = false
+  await beat(100, { updatedAt: 2000 })
+  await beat(140, { updatedAt: 1900, playbackRate: 2 })
+  await beat(180, { currentMovieId: 2, playbackRate: 1.5 })
+  assert.deepEqual([element.currentTime, element.playbackRate], [100, 1])
+  cleanup()
+})
+
+test('viewer catch-up expires after missing heartbeats and ends on disconnect without undoing a fresh selection', async () => {
+  const { beat, time, element, socket, listeners, cleanup, reports } = await serverClock()
+  await beat(104)
+  time.advance(5999)
+  assert.equal(element.playbackRate, 1.05)
+  time.advance(1)
+  assert.equal(element.playbackRate, 1)
+  await beat(104)
+  listeners.get('offline')()
+  assert.equal(element.playbackRate, 1)
+  await beat(104)
+  socket.connected = false
+  listeners.get('disconnect')()
+  assert.equal(element.playbackRate, 1)
+  time.advance(10000)
+  assert.equal(reports.length, 0)
+  socket.connected = true
+  listeners.get('connect')()
+  await beat(104)
+  element.playbackRate = 1.5
+  time.advance(6000)
+  assert.equal(element.playbackRate, 1.5)
+  await beat(104)
+  listeners.get('control')({ action: 'rate', value: 1.05 })
+  time.advance(6000)
+  assert.equal(element.playbackRate, 1.05)
+  cleanup()
+})
+
+test('legacy host relay stops driving playback once the server has taken authority, even after reconnect', async () => {
+  const { beat, element, listeners, cleanup } = await serverClock()
+  const relay = { source: 'host', isPlaying: true, playbackRate: 1.5, currentTime: 110 }
+  listeners.get('beat')({ ...relay, suppressed: true })
+  assert.equal(element.playbackRate, 1)
+  listeners.get('beat')(relay)
+  await Promise.resolve()
+  assert.deepEqual([element.currentTime, element.playbackRate], [110, 1.5])
+  await beat(100, { playbackRate: 1 })
+  listeners.get('connect')()
+  listeners.get('beat')(relay)
+  await Promise.resolve()
+  assert.deepEqual([element.currentTime, element.playbackRate], [100, 1])
+  cleanup()
 })
 
 async function heartbeat({ suppressed = false, initiallyHost = true } = {}) {
@@ -160,9 +343,22 @@ async function heartbeat({ suppressed = false, initiallyHost = true } = {}) {
     pauseIntent() { markUserPaused(element) }, dispose() { cleanup.forEach(fn => fn()) } }
 }
 
+test('a transient media rate never enters the host heartbeat snapshot', async () => {
+  const h = await heartbeat()
+  h.store.watchTogether.playbackRate = 1.25
+  for (const rate of [1.05, 1.6, 2, 1]) {
+    h.element.playbackRate = rate
+    h.element.dispatchEvent(new Event('ratechange'))
+    h.time.advance(2000)
+    assert.equal(h.sent.at(-1)[1].playbackRate, 1.25)
+  }
+  h.dispose()
+})
+
 test('suppressed recovery keeps liveness and the stable timeline, never transient zero/paused media state', async () => {
   const h = await heartbeat()
   h.element.currentTime = 120; h.element.playbackRate = 2
+  h.store.watchTogether.playbackRate = 2
   h.element.dispatchEvent(new Event('timeupdate'))
   h.time.advance(2000)
   h.suppression.current = true
@@ -473,6 +669,47 @@ async function coreCommand(name, {
 
 const controlsSource = await readFile(new URL('../src/upstream/modules/room/watch-together/PlayerControlBar.tsx', import.meta.url), 'utf8')
 const controlsAst = parse(controlsSource, { sourceType: 'module', plugins: ['typescript', 'jsx'] })
+
+test('only explicit control-bar rate choices publish one normalized host control each', async () => {
+  const store = room(), element = video(), sent = []
+  const videoRef = { current: element }
+  const sendControl = (...args) => sent.push(args)
+  const setWatchTogether = updates => Object.assign(store.watchTogether, updates)
+  let cleanup
+  const bindings = await load('../src/upstream/modules/sync-playback/hooks/useVideoEventBindings.ts', {
+    react: { useEffect: effect => { cleanup = effect() }, useRef: current => ({ current }) },
+    '@/store/roomStore': { useRoomStore: { getState: () => store } },
+    '../constants': { SEEK_DEBOUNCE_MS: 300, PLAY_PAUSE_DEBOUNCE_MS: 100 },
+    '../services': stateServices,
+  }, clock())
+  bindings.useVideoEventBindings({ videoRef, isHostRef: { current: true }, suppressEventsRef: { current: false },
+    setWatchTogether, sendControl })
+  const handler = findNode(coreAst, node => node.type === 'JSXAttribute' && node.name.name === 'onRateSelect').value.expression
+  const button = findNode(controlsAst, node => node.type === 'VariableDeclarator' && node.id.name === 'handleRateSelect').init.arguments[0]
+  const context = createContext({
+    videoRef, sendControl, setWatchTogether, watchTogether: store.watchTogether, isHost: true,
+    canControl: true, isLive: false, setRateOpen() {}, normalizePlaybackRate: playbackRate.normalizePlaybackRate,
+  })
+  const module = new SourceTextModule(stripTypeScriptTypes(`
+    const onRateSelect = ${coreSource.slice(handler.start, handler.end)}
+    export const select = ${controlsSource.slice(button.start, button.end)}
+  `), { context })
+  await module.link(() => assert.fail('unexpected import'))
+  await module.evaluate()
+  module.namespace.select(1.6000000000000005)
+  element.dispatchEvent(new Event('ratechange'))
+  assert.equal(element.playbackRate, 1.6)
+  element.playbackRate = 1.1
+  element.dispatchEvent(new Event('ratechange'))
+  assert.equal(store.watchTogether.playbackRate, 1.6)
+  module.namespace.select(1)
+  element.dispatchEvent(new Event('ratechange'))
+  assert.equal(store.watchTogether.playbackRate, 1)
+  context.canControl = false
+  module.namespace.select(2)
+  assert.deepEqual(sent, [['rate', 1.6], ['rate', 1]])
+  cleanup()
+})
 
 async function playPauseButton({ element, togglePlayback, playing, canControl = true }) {
   const declaration = findNode(controlsAst, node => node.type === 'VariableDeclarator' && node.id.name === 'handlePlayPauseClick')

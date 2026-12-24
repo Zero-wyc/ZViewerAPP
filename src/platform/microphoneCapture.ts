@@ -29,11 +29,30 @@ interface Consumer {
   onEnded?: () => void
 }
 
+let tryEchoAll = true
+
+async function requestRoomMicrophone() {
+  const open = (echoCancellation: true | 'all') => permissions.requestMicrophoneStream({ audio: {
+    echoCancellation: echoCancellation as boolean, noiseSuppression: true, autoGainControl: true, channelCount: 1,
+  } })
+  if (tryEchoAll) {
+    try {
+      const stream = await open('all')
+      const applied = stream.getAudioTracks()[0]?.getSettings?.()?.echoCancellation
+      if (typeof applied === 'boolean') tryEchoAll = false
+      return stream
+    } catch (error) {
+      // Retry unsupported constraints only. Never re-request denied microphone access.
+      if (!['OverconstrainedError', 'ConstraintNotSatisfiedError', 'TypeError', 'NotSupportedError'].includes((error as Error)?.name)) throw error
+      tryEchoAll = false
+    }
+  }
+  return open(true)
+}
+
 /** One recorder, independent consumer tracks, and one room-wide moderation policy. */
 export function createMicrophoneCapture(
-  request = () => permissions.requestMicrophoneStream({ audio: {
-    echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1,
-  } }),
+  request = requestRoomMicrophone,
   coordinate = coordinateRoomMicrophone,
   synchronizePolicy = coordinateMicrophonePolicy,
 ) {

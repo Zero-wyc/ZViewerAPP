@@ -8,22 +8,22 @@ ZViewer 是一款手机和平板客户端，用来和朋友一起看视频、一
 
 ## 下载与安装
 
-当前版本为 [2.7.7（277）](https://github.com/Zero-wyc/ZViewerAPP/releases/tag/client-v2.7.7)。国内用户可从 [GitCode 镜像](https://gitcode.com/Zero-wyc/ZViewerAPP-Release) 下载最新安装包。校验文件见 [SHA256SUMS.txt](https://github.com/Zero-wyc/ZViewerAPP/releases/download/client-v2.7.7/SHA256SUMS.txt)，旧版安装包见 [全部发行版本](https://github.com/Zero-wyc/ZViewerAPP/releases)。
+当前版本为 [2.7.8（278）](https://github.com/Zero-wyc/ZViewerAPP/releases/tag/client-v2.7.8)。国内用户可从 [GitCode 镜像](https://gitcode.com/Zero-wyc/ZViewerAPP-Release) 下载最新安装包。校验文件见 [SHA256SUMS.txt](https://github.com/Zero-wyc/ZViewerAPP/releases/download/client-v2.7.8/SHA256SUMS.txt)，旧版安装包见 [全部发行版本](https://github.com/Zero-wyc/ZViewerAPP/releases)。
 
 | 平台 | 版本与下载 | 安装方式与系统要求 |
 | --- | --- | --- |
-| Android | [下载 2.7.7 APK](https://github.com/Zero-wyc/ZViewerAPP/releases/download/client-v2.7.7/ZViewer-Client-2.7.7-android.apk) | Android 7.0 / API 24 或更高版本，仅支持 **ARM64（arm64-v8a）**。允许安装该来源的应用后打开 APK。 |
-| HarmonyOS | [下载 2.7.7 HAP](https://github.com/Zero-wyc/ZViewerAPP/releases/download/client-v2.7.7/ZViewer-Client-2.7.7-harmonyos.hap) | HarmonyOS 6.1 / API 23 或更高版本。通过 DevEco Studio 或 HDC 安装，签名及设备授权需匹配。 |
+| Android | [下载 2.7.8 APK](https://github.com/Zero-wyc/ZViewerAPP/releases/download/client-v2.7.8/ZViewer-Client-2.7.8-android.apk) | Android 7.0 / API 24 或更高版本，仅支持 **ARM64（arm64-v8a）**。允许安装该来源的应用后打开 APK。 |
+| HarmonyOS | [下载 2.7.8 HAP](https://github.com/Zero-wyc/ZViewerAPP/releases/download/client-v2.7.8/ZViewer-Client-2.7.8-harmonyos.hap) | HarmonyOS 6.1 / API 23 或更高版本。通过 DevEco Studio 或 HDC 安装，签名及设备授权需匹配。 |
 
 Android / HarmonyOS 沿用既有发布签名；签名一致时可按平台规则覆盖旧正式版。卸载前请保存服务器地址和设置，卸载会清除本机数据。
 
 双端内置界面、字体和播放器，首次启动无需另行下载运行时。Android 安装时会展开原生库，HarmonyOS 按需解压随包资源。**客户端目前不支持 Live2D**，服务端的独立功能不受影响。
 
-## 2.7.7 更新了什么
+## 2.7.8 更新了什么
 
-- **房主调速更稳定。** 在「一起看」中，即使房间只有房主，迟到的同步消息也不会把刚选的 1× 改回旧倍速。
-- **观众追赶最高 2×。** 观众落后时会短暂提速，追上后恢复房间倍速。房间已在 2× 播放时，客户端直接校正进度。
-- **换源保留倍速。** 切换到预览视频或 B 站清晰度切换失败回退时，播放器会恢复房主选择的倍速。
+- **修复显示 1× 却突然快进。** 房主回拖后，迟到的房间进度不会再把视频拉回原处。单人房同样适用。
+- **调速以房主的选择为准。** 加载视频、切换清晰度和失败回退时，保留最新选择。观众临时追赶不会改变房间倍速。
+- **观众追赶有时限。** 观众落后时可临时提速 5%，最高 2×。追上、断线或 6 秒收不到新心跳时恢复房间倍速。
 
 如果旧房间已经记住了异常倍速，请房主升级后手动选一次 **1×**。本次更新适用于 Android 和 HarmonyOS 客户端。浏览器播放使用服务端提供的网页，需单独更新服务端网页资源。
 
