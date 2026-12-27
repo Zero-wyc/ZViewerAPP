@@ -7,7 +7,7 @@
  * - video 元素绑定与分辨率/PiP 监听
  * - 控制栏、全屏和平台小窗 UI
  *
- * WatchPage 分发器根据 roomMode + shareMethod 决定渲染本组件或 StreamPushViewer。
+ * WatchPage 统一使用 Piik WebRTC 观看屏幕共享，OBS 推流只改变房主侧的发布方式。
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { message } from '@/components/ui/message'

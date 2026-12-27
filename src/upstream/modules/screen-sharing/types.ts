@@ -1,4 +1,5 @@
 import type { RoomMode } from '@/store/roomStore'
+import type { MoviePermission } from '@/store/moviePermission'
 
 /** WebRTC 信令 payload 结构（来自后端 signal-* 事件） */
 export interface SignalPayload<T> {
@@ -51,11 +52,14 @@ export interface JoinApprovedPayload {
   shareMethod?: 'webrtc' | 'stream-push'
   /** OBS 推流密钥（stream-push 子模式专用） */
   streamKey?: string | null
+  /** 房间点片权限快照，避免审批通过前再请求一次受保护接口 */
+  permission?: MoviePermission
 }
 
 /** join-rejected 事件 payload */
 export interface JoinRejectedPayload {
   roomId: string
+  message?: string
 }
 
 /** room-closed 事件 payload */
@@ -65,6 +69,7 @@ export interface RoomClosedPayload {
 
 /** room-mode-changed 事件 payload */
 export interface RoomModeChangedPayload {
+  roomId?: string
   mode: RoomMode
 }
 

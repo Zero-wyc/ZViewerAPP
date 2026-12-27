@@ -1,17 +1,26 @@
 # HarmonyOS 客户端维护文档
 
-维护入口：[当前基线](#当前维护基线2026-12-24) · [架构源码](#架构与源码入口) · [构建与清理](#构建发布与清理) · [历史记录](#历史版本记录)
+维护入口：[当前基线](#当前维护基线2026-12-27) · [架构源码](#架构与源码入口) · [构建与清理](#构建发布与清理) · [历史记录](#历史版本记录)
 
-## 当前维护基线（2026-12-24）
+## 当前维护基线（2026-12-27）
 
 - 2026-12-16 排查 `frp-put.com:24478` 证书异常：站点 HTTPS 证书链不受系统信任，但 API 在允许不受信任证书时可正常返回；修复原生兜底探测将严格校验证书结果误报成最终失败的问题。鸿蒙端证书例外由原生 TLS 隧道处理。
-- Android / HarmonyOS 当前维护版本为 2.7.8 / 278，对齐服务端 `v5.5.8`（main `7ab10090`）。NAS 部署独立于客户端构建。
+- Android / HarmonyOS 当前维护版本为 2.7.9 / 279，对齐服务端 `v5.6.1`（main `f40da40d`）。NAS 部署独立于客户端构建。
 - 上游对齐默认保留客户端界面。网页端针对移动浏览器的布局、弹层和交互适配仅在明确要求时移植。
 - **客户端目前不支持 Live2D**：不提供角色显示、模型导入、动作表情、语音口型或摄像头动捕。已移除入口、模块、Cubism/MediaPipe/Pixi 依赖、静态资源及专用摄像头权限。后续同步服务端更新时，不得自动恢复此功能。
 - 保留 B站点播/直播、Twitch 直播与往期直播（Beta，手机端经服务器中转）、房主身份解析与候选 CDN 自动换节点、番剧聚合、音乐、弹幕字幕、Piik 语音与投屏，以及完整中文字体和 FFmpeg 等在用播放器资源。
 - Android 仅发行 ARM64，启用原生库 ZIP 压缩、R8 和资源压缩；HarmonyOS 解压随包网页资源，保留离线启动能力。
 - iOS 新宿主将在 macOS 上接入这份共享前端，实施顺序见 [iOS 重构计划](ios-rebuild-plan.md)。
 - 旧记录描述当时状态；2.5.0 的 Live2D 支持已在 2.5.1 移除。
+
+## 2.7.9 服务端 v5.6.1 对齐（2026-12-27）
+
+- OBS 投屏推流使用服务端下发的 WHIP 服务器地址和 Bearer Token。观众端不再请求 HTTP-FLV 观看地址，统一进入 Piik WebRTC 观看链路。
+- 成员列表在入房批准后优先接受 `room-members` 快照，旧服务端漏推时延迟回退到 `get-room-members`。点片权限优先接受 `join-approved` 快照，旧服务端没有快照时回退 HTTP 请求。
+- 保留 HarmonyOS 现有房间、播放器和投屏界面。没有修改或构建 iOS。
+- 客户端 `typecheck`、Vite 构建、`harmony:web`、Piik、音乐、B站、对齐、维护、直播、上游、资源打包和 playsvideo 回归均通过。服务端 `npm run build` 通过，Go 测试仅有 Windows 文件权限/执行位差异导致的 `instance.TestWriteReadRemove` 与 `updater.TestApplyUpdateUsesPackagedInstaller` 失败。
+- HarmonyOS 正式 HAP 为 19,976,506 字节，`versionCode 279`，Release，`hap-sign-tool verify-app` 验证通过，包内包含 45 项网页资源和 `resources.json`。
+- 构建摘要与 SHA-256 清单见 `release/client-v2.7.9/`。HarmonyOS 真机联机验收未宣称完成，需以实际设备证据为准。
 
 ## 2.7.8 倍速与进度同步（2026-12-24）
 

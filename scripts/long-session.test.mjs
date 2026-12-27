@@ -200,7 +200,10 @@ async function membersFixture() {
     viewers: [], moderators: [], mutedViewerIds: [],
     addViewer: viewer => state.viewers.push(viewer),
     removeViewer: socketId => { state.viewers = state.viewers.filter(v => v.socketId !== socketId) },
+    setViewers: value => { state.viewers = value },
     setModerators: value => { state.moderators = value },
+    setGuestModerators: value => { state.guestModerators = value },
+    setMutedViewerIds: value => { state.mutedViewerIds = value },
     addMutedViewer: id => { state.mutedViewerIds.push(id) },
     removeMutedViewer: id => { state.mutedViewerIds = state.mutedViewerIds.filter(v => v !== id) },
   }
@@ -217,10 +220,13 @@ async function membersFixture() {
     '@/store/roomStore': { useRoomStore: { getState: () => state, setState: patch => Object.assign(state, patch) } },
     '@/store/authStore': { useAuthStore: { getState: () => ({ user: { id: '7' } }) } },
     '@/components/ui/message': { message: Object.fromEntries(['info', 'success', 'warning'].map(key => [key, value => notices.push(value)])) },
+    '@/i18n': { t: value => value },
     '../constants': { SOCKET_EVENT: { VIEWER_JOINED: 'viewer-joined', VIEWER_LEFT: 'viewer-left' } },
   }, {
     document: { visibilityState: 'visible', addEventListener: (event, fn) => documentHandlers.set(event, fn), removeEventListener: event => documentHandlers.delete(event) },
-    setInterval: fn => { timers.push(fn); return 1 }, clearInterval: () => { timers.length = 0 },
+    setTimeout: fn => { timers.push(fn); return timers.length },
+    clearTimeout: () => { timers.length = 0 },
+    setInterval: () => 1, clearInterval: () => { timers.length = 0 },
   })
   api.useViewerList('room')
   const reply = (request, data) => request.ack(null, { success: true, data: { roomId: 'room', viewers: [], moderators: [], mutedViewerIds: [], ...data } })
@@ -229,6 +235,8 @@ async function membersFixture() {
 
 test('room-level snapshots repair missed joins without opening the settings panel', async () => {
   const f = await membersFixture()
+  f.handlers.get('join-approved')({ roomId: 'room' })
+  f.timers[0]()
   f.reply(f.requests[0], { viewers: [{ socketId: 'v1', userId: 7 }], moderators: [7] })
   assert.equal(f.state.viewers[0].socketId, 'v1')
   f.handlers.get('moderators-changed')({ roomId: 'room', moderators: [] })
@@ -246,6 +254,8 @@ test('room-level snapshots repair missed joins without opening the settings pane
 for (const newer of ['viewer-joined', 'moderators-changed', 'room-members', 'viewer-muted', 'reconnect', 'unmount']) {
   test(`old member queries cannot overwrite ${newer}`, async () => {
     const f = await membersFixture()
+    f.handlers.get('join-approved')({ roomId: 'room' })
+    f.timers[0]()
     if (newer === 'reconnect') { f.socket.id = 'socket-b'; f.handlers.get('connect')() }
     else if (newer === 'unmount') f.cleanup()
     else f.handlers.get(newer)({

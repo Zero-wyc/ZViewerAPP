@@ -21,8 +21,6 @@ import { MusicAppShell } from '@/modules/music/components/MusicAppShell'
 import { MusicPlayerProvider } from '@/modules/music/MusicPlayerContext'
 import { useMusicStore } from '@/modules/music/store'
 import WebrtcWatchPage from '@/modules/screen-sharing/components/WebrtcWatchPage'
-import StreamPushViewer from '@/modules/screen-sharing/components/StreamPushViewer'
-import { useStreamStatus } from '@/modules/screen-sharing/hooks/useStreamStatus'
 import { useShareMethod } from '@/modules/screen-sharing/hooks/useShareMethod'
 import { useViewerList } from '@/modules/sync-playback/hooks/useViewerList'
 import { consumeOverlayBack } from '@/components/ui/overlayBack'
@@ -47,7 +45,7 @@ export default function MobileRoom({ roomId, onLeave }: { roomId: string; onLeav
   const location = useLocation()
   useViewerList(roomId)
   const room = useMobileRoom(socket, roomId, location.state || {})
-  useRoomMoviePermission(socket, room.phase === 'ready' ? roomId : undefined)
+  useRoomMoviePermission(socket, room.phase === 'ready' ? roomId : undefined, room.isHost)
   const { name: roomDisplayName } = useRoomDisplayName(roomId)
   const mode = useRoomStore(s => s.mode)
   const name = useRoomStore(s => s.roomName)
@@ -60,7 +58,6 @@ export default function MobileRoom({ roomId, onLeave }: { roomId: string; onLeav
   const matrix = useSystemSettingsStore(s => s.roomPermissionMatrix)
   const showVoiceChatButton = useSystemSettingsStore(s => s.showVoiceChatButton)
   const { isModeSwitching, handleSwitchMode } = useRoomModeSwitch(socket, roomId, room.isHost)
-  const streamStatus = useStreamStatus(socket, roomId)
   const { shareMethod } = useShareMethod(socket, roomId, room.isHost)
   const playerKey = usePlayerRemountKey()
   const [tab, setTab] = useState<Tab>('chat')
@@ -254,8 +251,6 @@ export default function MobileRoom({ roomId, onLeave }: { roomId: string; onLeav
             {mode === 'screen-share'
               ? room.isHost
                 ? <MobileScreenShareHost socket={socket} roomId={roomId} streamPush={shareMethod === 'stream-push'} roomViewerCount={viewers.length} />
-                : shareMethod === 'stream-push'
-                ? <StreamPushViewer roomId={roomId} streamStatus={streamStatus} playerOnly />
                 : <WebrtcWatchPage roomId={roomId} playerOnly />
               : <WatchTogetherPanel key={`${room.isHost}:${playerKey}`} roomId={roomId} isHost={room.isHost}
                   isWebFullscreen={fullscreen} onToggleWebFullscreen={() => setFullscreen(value => !value)} initialPlayback={playerKey === 'init' ? room.playback : null} />}

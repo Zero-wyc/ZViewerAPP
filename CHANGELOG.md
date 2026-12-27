@@ -1,5 +1,31 @@
 # 更新记录
 
+## 2.7.9（2026-12-27）
+
+### 🚀 新特性 / Features
+
+- Android 和 HarmonyOS 对齐服务端 `v5.6.1`（`f40da40d`）。OBS 投屏推流改用 WHIP，观众统一使用 Piik WebRTC 观看链路。
+
+### 🐛 错误修复 / Bug Fixes
+
+- 修复准入前成员列表请求受保护接口导致的 403，并在入房批准后优先使用服务端推送的成员快照。
+- 修复点片权限在观众入房后重复请求或被旧响应覆盖的问题，兼容旧服务端回退请求。
+
+### ⚠️ 破坏性改动 / Breaking Changes
+
+- OBS 推流需要服务端 `v5.6.1` 或更高版本，并需要支持 WHIP 输出的 OBS 30 或更高版本。推流观众不再使用旧的 HTTP-FLV 观看路径。
+
+### ⚡ 性能优化 / Performance Improvements
+
+- 减少准入前无效的成员与权限请求，避免重复建立屏幕共享观看链路。
+
+### 📖 文档与依赖更新 / Documentation & Dependencies
+
+- 更新 README、CHANGELOG，以及 Android 和 HarmonyOS 维护文档，记录服务端协议对齐和双端发布信息。
+
+---
+**完整变更记录**：客户端代码与维护文档已随 `client-v2.7.9` 提交更新，构建摘要见 `release/client-v2.7.9/`。
+
 ## 2.7.8（2026-12-24）
 
 - Android 和 HarmonyOS 对齐服务端 v5.5.8。修复房主在 1× 播放或回拖后被延迟心跳自动快进的问题。

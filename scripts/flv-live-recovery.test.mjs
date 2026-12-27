@@ -2,7 +2,6 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { stripTypeScriptTypes } from 'node:module'
-import { transformSync } from 'rolldown/experimental'
 
 function fixture(withHandlers = true) {
   const source = readFileSync(new URL('../src/upstream/modules/player/engines/flv-engine.ts', import.meta.url), 'utf8')
@@ -311,92 +310,4 @@ test('on-demand FLV still times out and cleans up when metadata never arrives', 
   assert.equal(f.counts.destroy, 1)
   assert.equal(f.pending(), 0)
   assert.equal(f.videoListenerCount(), 0)
-})
-
-function componentFixture(readyState = 0) {
-  const states = [], refs = [], effects = [], timers = new Map(), statuses = []
-  const video = Object.assign(new EventTarget(), {
-    readyState, paused: true, muted: true, playCount: 0,
-    play() { video.playCount++; return Promise.resolve() },
-  })
-  let runtime, cleanupCount = 0
-  const bindings = {
-    useState: initial => {
-      const index = states.length
-      states.push(initial)
-      return [initial, value => { states[index] = typeof value === 'function' ? value(states[index]) : value }]
-    },
-    useRef: current => { const ref = { current }; refs.push(ref); return ref },
-    useCallback: fn => fn,
-    useEffect: fn => effects.push(fn),
-    Artplayer: class {
-      video = video
-      loading = { show: false }
-      destroy() {}
-    },
-    configureArtStatics() {},
-    usePlayerSource: () => ({
-      attachSource: async (_video, source) => { runtime = source.flvRuntimeEvents },
-      cleanup: () => { cleanupCount++ },
-    }),
-    useScreenShareDisplay: () => ({ controlBarVisible: true, gestureNotice: null }),
-    onFullscreenChange: () => () => {},
-    getFullscreenElement: () => null,
-    cn: (...values) => values.join(' '),
-    setTimeout: fn => { const id = Symbol(); timers.set(id, fn); return id },
-    clearTimeout: id => timers.delete(id),
-    setInterval: fn => { const id = Symbol(); timers.set(id, fn); return id },
-    clearInterval: id => timers.delete(id),
-    _jsx: (type, props) => ({ type, props }),
-    _jsxs: (type, props) => ({ type, props }),
-    console: { log() {}, warn() {}, error() {} },
-  }
-  for (const name of ['Pause', 'Play', 'RefreshCw', 'Volume2', 'VolumeX', 'Spinner', 'Tag', 'IconButton',
-    'PlayerDisplayControls', 'PlayerGestureNotice', 'isIOSDevice', 'supportsContainerFullscreen',
-    'exitFullscreen', 'requestFullscreen']) bindings[name] = () => null
-  const compiled = transformSync('FlvPlayer.tsx', readFileSync(
-    new URL('../src/upstream/modules/screen-sharing/components/FlvPlayer.tsx', import.meta.url), 'utf8'),
-  { lang: 'tsx', target: 'es2022', jsx: { runtime: 'automatic' } }).code
-    .replace(/^import[\s\S]*?from ["'][^"']+["'];?\r?\n/gm, '')
-    .replace(/^import ["'][^"']+["'];?\r?\n/gm, '')
-    .replace('export function FlvPlayer', 'function FlvPlayer')
-  const component = new Function(...Object.keys(bindings), `${compiled}\nreturn FlvPlayer`)(...Object.values(bindings))
-  component({ src: 'http://fixture.invalid/live/test.flv', onStatusChange: value => statuses.push(value) })
-  refs[0].current = {}
-  refs[1].current = {}
-  const cleanups = effects.map(fn => fn()).filter(Boolean)
-  return {
-    video, statuses, timers, runtime: () => runtime,
-    loading: () => states[0], streamStatus: () => states[6], cleanups: () => cleanupCount,
-    dispose: () => cleanups.forEach(fn => fn()),
-  }
-}
-
-test('the actual FLV component keeps a cold live attach connecting until runtime readiness', async () => {
-  const f = componentFixture()
-  await Promise.resolve()
-  assert.equal(f.loading(), true)
-  assert.equal(f.streamStatus(), 'connecting')
-  assert.equal(f.statuses.includes('playing'), false)
-  assert.equal(f.video.playCount, 1, 'autoplay may wait for the first live media packet')
-  f.runtime().onRetrying(7, Number.POSITIVE_INFINITY)
-  assert.equal(f.streamStatus(), 'connecting')
-  f.video.readyState = 1
-  f.runtime().onReady()
-  assert.equal(f.loading(), false)
-  assert.equal(f.streamStatus(), 'playing')
-  assert.equal(f.statuses.at(-1), 'playing')
-  f.dispose()
-  assert.equal(f.timers.size, 0)
-  assert.equal(f.cleanups(), 1)
-})
-
-test('a FLV component unmounted before attach resolves cannot autoplay a retired video', async () => {
-  const f = componentFixture()
-  f.dispose()
-  await Promise.resolve()
-  assert.equal(f.video.playCount, 0)
-  assert.equal(f.statuses.includes('playing'), false)
-  assert.equal(f.timers.size, 0)
-  assert.equal(f.cleanups(), 1)
 })

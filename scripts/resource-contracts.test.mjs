@@ -14,93 +14,33 @@ async function load(file, imports = {}) {
   return module.namespace
 }
 
-test('FLV uses an admitted viewing capability and the current connection prefix', async () => {
+test('WHIP configuration returns a publish server, bearer token and stream key', async () => {
   const requested = []
   const controller = new AbortController()
   const api = await load('../src/upstream/modules/screen-sharing/streamPushApi.ts', {
-      react: { useEffect() {}, useState() {}, useCallback: fn => fn },
+    '@/i18n': { t: value => value },
     '@/lib/api': {
-      getApiUrl: () => 'http://127.0.0.1:47111/current-channel/prefix', getRtmpHost() {}, getRtmpPort() {},
-      apiFetch: async (path, opts) => { requested.push({ path, opts }); return Response.json({ success: true, url: '/live/ROOM.flv?ticket=view-only' }) },
+      apiFetch: async (path, opts) => { requested.push({ path, opts }); return Response.json({ success: true, server: 'https://media.example/whip/AB12CD34', token: 'bearer-token', key: 'AB12CD34' }) },
     },
   })
-  assert.equal(await api.getWatchPlaybackUrl('ROOM', controller.signal), 'http://127.0.0.1:47111/current-channel/prefix/live/ROOM.flv?ticket=view-only')
-  assert.equal(requested[0].path, '/api/stream-push/watch/ROOM')
+  const config = await api.getPublishConfiguration('ROOM', controller.signal)
+  assert.equal(config.server, 'https://media.example/whip/AB12CD34')
+  assert.equal(config.token, 'bearer-token')
+  assert.equal(config.key, 'AB12CD34')
+  assert.equal(requested[0].path, '/api/stream-push/obs-config/ROOM')
   assert.equal(requested[0].opts.signal, controller.signal)
 })
 
-test('denied and malformed viewing capabilities never fall back to a publish key', async () => {
-  for (const response of [Response.json({ success: false, message: '请先入房' }, { status: 403 }), Response.json({ success: true, url: '/live/PUBLISH-SECRET.flv' })]) {
+test('denied or incomplete WHIP configuration fails without inventing a fallback URL', async () => {
+  for (const response of [Response.json({ success: false, message: '仅房主可获取' }, { status: 403 }), Response.json({ success: true, server: 'https://media.example/whip/AB12CD34' })]) {
     let requests = 0
     const api = await load('../src/upstream/modules/screen-sharing/streamPushApi.ts', {
-    react: { useEffect() {}, useState() {}, useCallback: fn => fn },
-      '@/lib/api': { getApiUrl: () => 'https://fixture.invalid', getRtmpHost() {}, getRtmpPort() {}, apiFetch: async () => { requests++; return response } },
+      '@/i18n': { t: value => value },
+      '@/lib/api': { apiFetch: async () => { requests++; return response } },
     })
-    await assert.rejects(api.getWatchPlaybackUrl('ROOM'))
+    await assert.rejects(api.getPublishConfiguration('ROOM'))
     assert.equal(requests, 1)
   }
-})
-
-test('disposed viewing requests cannot resurrect playback', async () => {
-  let effect, resolve, cleanup
-  const states = []
-  const api = await load('../src/upstream/modules/screen-sharing/streamPushApi.ts', {
-    react: { useEffect(fn) { effect = fn }, useState(value) { return [value, next => states.push(next)] }, useCallback: fn => fn },
-    '@/lib/api': { getApiUrl: () => 'https://fixture.invalid', getRtmpHost() {}, getRtmpPort() {}, apiFetch: () => new Promise(done => { resolve = done }) },
-  })
-  api.useWatchPlayback('ROOM')
-  cleanup = effect()
-  cleanup()
-  resolve(Response.json({ success: true, url: '/live/ROOM.flv?ticket=old' }))
-  await new Promise(done => setImmediate(done))
-  assert.equal(states.length, 1)
-  assert.equal(states[0].url, '')
-})
-
-test('viewing tickets are nonempty, room-bound and cannot be rebound to another server', async () => {
-  for (const url of ['/live/OTHER.flv?ticket=secret', '/live/ROOM.flv?ticket=', '/live/ROOM.flv?not-ticket=secret']) {
-    const api = await load('../src/upstream/modules/screen-sharing/streamPushApi.ts', {
-      react: { useEffect() {}, useState() {}, useCallback: fn => fn },
-      '@/lib/api': { getApiUrl: () => 'https://fixture.invalid', getRtmpHost() {}, getRtmpPort() {}, apiFetch: async () => Response.json({ success: true, url }) },
-    })
-    await assert.rejects(api.getWatchPlaybackUrl('ROOM'))
-  }
-  let base = 'https://first.invalid'
-  const api = await load('../src/upstream/modules/screen-sharing/streamPushApi.ts', {
-    react: { useEffect() {}, useState() {}, useCallback: fn => fn },
-    '@/lib/api': { getApiUrl: () => base, getRtmpHost() {}, getRtmpPort() {}, apiFetch: async () => { base = 'https://second.invalid'; return Response.json({ success: true, url: '/live/ROOM.flv?ticket=first-server-only' }) } },
-  })
-  await assert.rejects(api.getWatchPlaybackUrl('ROOM'), /服务器连接已变更/)
-})
-
-test('a denied viewer can retry admission without a publisher key and superseded requests are aborted', async () => {
-  const slots = [], requests = []
-  let cursor, effect, cleanup, previousDeps, changed
-  const api = await load('../src/upstream/modules/screen-sharing/streamPushApi.ts', {
-    react: {
-      useState(initial) { const i = cursor++; if (!(i in slots)) slots[i] = initial; return [slots[i], value => { slots[i] = typeof value === 'function' ? value(slots[i]) : value }] },
-      useCallback: fn => fn,
-      useEffect(fn, deps) { changed = !previousDeps || deps.some((v, i) => v !== previousDeps[i]); previousDeps = deps; effect = fn },
-    },
-    '@/lib/api': { getApiUrl: () => 'https://fixture.invalid/prefix', getRtmpHost() {}, getRtmpPort() {}, apiFetch: (path, { signal }) => new Promise(resolve => requests.push({ path, signal, resolve })) },
-  })
-  const render = (room = 'ROOM') => { cursor = 0; const state = api.useWatchPlayback(room); if (changed) { cleanup?.(); cleanup = effect() } return state }
-  render()
-  requests[0].resolve(Response.json({ success: false, message: '请先入房' }, { status: 403 }))
-  await new Promise(done => setImmediate(done))
-  const denied = render()
-  assert.equal(denied.error, '请先入房')
-  denied.retry()
-  assert.equal(render().url, '')
-  assert.equal(requests[0].signal.aborted, true)
-  assert.equal(requests.length, 2)
-  requests[1].resolve(Response.json({ success: true, url: '/live/ROOM.flv?ticket=view-only' }))
-  await new Promise(done => setImmediate(done))
-  assert.equal(render().url, 'https://fixture.invalid/prefix/live/ROOM.flv?ticket=view-only')
-  assert.equal(render('NEXT').url, '')
-  assert.equal(requests[1].signal.aborted, true)
-  assert(requests.every(({ path }) => path.startsWith('/api/stream-push/watch/')))
-  cleanup()
 })
 
 test('local movie playback binds movieId while unpublished root previews retain path', async () => {

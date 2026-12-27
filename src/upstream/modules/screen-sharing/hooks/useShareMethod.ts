@@ -12,7 +12,7 @@ export type { ShareMethod }
  * - updateShareMethod 仅房主可调用，切换失败时返回错误信息
  *
  * 从 useStreamPush.ts 中拆分，提升为通用层 hook。
- * useStreamStatus（OBS 推流专用）与 useShareMethod（跨子模式调度器）
+ * useShareMethod 负责跨屏幕共享子模式同步
  * 不再放在同一文件中，职责边界清晰。
  *
  * @param isHost 是否房主（仅房主可调用 updateShareMethod）
