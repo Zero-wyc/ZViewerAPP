@@ -91,11 +91,16 @@ export function hintToStartConfig(hint: EasytierHint): EasyTierStartConfig | nul
   return {
     networkName: hint.networkName.trim().toLowerCase(),
     networkSecret: hint.networkSecret,
-    peers: Array.isArray(hint.peers) ? hint.peers : [],
+    peers: (Array.isArray(hint.peers) ? hint.peers : []).filter(peer => !isLan192168Peer(peer)),
     hostVirtualIP: hint.hostVirtualIP.trim(),
     hostPort,
     scheme: hint.scheme || DEFAULT_SCHEME,
   }
+}
+
+/** 192.168.0.0/16 只有同一局域网里的设备能连上，手机走蜂窝/公网时永远连不上，只会让 EasyTier 一直重试。 */
+export function isLan192168Peer(peer: string): boolean {
+  try { return new URL(peer.trim()).hostname.startsWith('192.168.') } catch { return false }
 }
 
 export function wait(ms: number): Promise<void> {
