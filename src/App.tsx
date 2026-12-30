@@ -28,7 +28,7 @@ import {
 } from 'lucide-react'
 import { apiFetch, clearAuthTokens, getAccessToken, getRefreshToken, resetSessionExpired, saveAuthTokens, setCustomApiUrl, setCustomSocketUrl } from '@/lib/api'
 import { useAuthStore } from '@/store/authStore'
-import { useSocket, resetSocket } from '@/hooks/useSocket'
+import { useSocket, resetSocket, recreateSocket } from '@/hooks/useSocket'
 import { useSystemSettingsStore } from '@/store/systemSettingsStore'
 import { normalizeServerUrl } from './mobile/serverUrl'
 import { listSavedServers, readSavedPassword, rememberServer, removeSavedServer, retryPendingCredentialRemovals, type SavedServer } from './mobile/savedServers'
@@ -40,11 +40,26 @@ import { AboutApp } from './mobile/AboutApp'
 import { startEmbeddedProxy } from './platform/bilibiliProxy'
 import { isGlobalAppearanceRuntime } from './platform/runtime'
 import { useScreenShareCapabilities } from './mobile/useScreenShareCapabilities'
+import { easyTier, type EasyTierStatus } from './platform/easytier'
+import {
+  hintIsUsable,
+  hintToStartConfig,
+  isMeshLoopbackUrl,
+  meshLoopbackUrl,
+  normalizeEasytierHint,
+  readTunnelLink,
+  saveTunnelLink,
+  wait,
+  waitForMeshReady,
+  type EasytierHint,
+} from './mobile/easytierMesh'
 
 const MobileRoom = lazy(() => import('./mobile/MobileRoom'))
 
 type LoginMode = 'account' | 'guest'
 type Screen = 'connect' | 'rooms'
+/** 连接页的自动检测 / 自动组网阶段；只有 ready 时登录按钮才可操作。 */
+type ConnectPhase = 'idle' | 'detecting' | 'meshing' | 'ready' | 'failed'
 type RoomMode = 'watch-together' | 'listen-together' | 'screen-share'
 
 interface AuthUser {
@@ -81,6 +96,7 @@ interface Session {
 
 interface PublicSettings {
   roomCreationMode: 'admin-only' | 'all-users'
+  easytierAutoMesh?: boolean
 }
 
 const SERVER_KEY = 'zviewer-mobile-server'
@@ -146,6 +162,17 @@ export default function App() {
   const screenShareCapability = useScreenShareCapabilities()
   const [error, setError] = useState('')
   const restoreStarted = useRef(false)
+  const [connectPhase, setConnectPhase] = useState<ConnectPhase>('idle')
+  /** 点击「连接并检测」时自增，重新触发上面的自动检测 effect。 */
+  const [detectNonce, setDetectNonce] = useState(0)
+  const [meshAdvertised, setMeshAdvertised] = useState(false)
+  const [meshCompleted, setMeshCompleted] = useState(false)
+  const sessionRef = useRef<Session | null>(previousSession)
+  /** 当前生效的服务端地址：隧道链接或 EasyTier 本机转发地址（127.0.0.1:19333–19400）。 */
+  const activeBase = useRef('')
+  const connectDetectAbort = useRef<AbortController | null>(null)
+  const meshRun = useRef(0)
+  const meshTimer = useRef<number | null>(null)
   const activeRoomId = location.pathname.startsWith('/room/') ? decodeURIComponent(location.pathname.slice(6)) : null
   useNativeBack(() => {
     if (activeRoomId) {
@@ -212,8 +239,9 @@ export default function App() {
     }
   }
 
-  const loadPublicSettings = async (activeSession = session) => {
-    if (!activeSession) return
+  /** 读取公开设置；返回服务端是否开启了 EasyTier 自动组网。 */
+  const loadPublicSettings = async (activeSession = session): Promise<boolean> => {
+    if (!activeSession) return false
     try {
       const response = await request('/api/auth/public-settings', {}, activeSession)
       const data = (await response.json().catch(() => ({}))) as {
@@ -223,12 +251,271 @@ export default function App() {
       if (response.ok && data.success && data.settings?.roomCreationMode) {
         setPublicSettings({ roomCreationMode: data.settings.roomCreationMode })
       }
+      if (response.ok && data.success && typeof data.settings?.easytierAutoMesh === 'boolean') {
+        setMeshAdvertised(data.settings.easytierAutoMesh)
+        return data.settings.easytierAutoMesh
+      }
     } catch {
       // 房间列表仍可使用；创建时服务端会再次执行最终权限校验。
     }
+    return false
   }
 
+  // ---- 连接页自动检测 + EasyTier 自动组网（Android 原生插件）----
+  const stopMeshWatch = () => {
+    if (meshTimer.current !== null) {
+      window.clearInterval(meshTimer.current)
+      meshTimer.current = null
+    }
+  }
+
+  const resetMeshRun = (stopProcess: boolean) => {
+    meshRun.current += 1
+    stopMeshWatch()
+    if (stopProcess && easyTier.supported()) void easyTier.stop().catch(() => {})
+  }
+
+  const normalizeTunnel = (raw: string): string => {
+    const text = raw.trim()
+    if (!text) return ''
+    try { return normalizeServerUrl(text) } catch { return '' }
+  }
+
+  /** 切换当前生效的服务端地址；已登录时会话、API/Socket 与持久化一起跟随，预登录时只切换传输通道。 */
+  const activateBase = async (nextUrl: string, allow: boolean): Promise<void> => {
+    await applyServerPolicy(nextUrl, allow)
+    saveServerPolicy(nextUrl, allow && nextUrl.startsWith('https:'))
+    activeBase.current = nextUrl
+    const base = sessionRef.current
+    if (!base) return
+    setCustomApiUrl(nextUrl)
+    setCustomSocketUrl(nextUrl)
+    const updated: Session = { ...base, serverUrl: nextUrl }
+    sessionRef.current = updated
+    setSession(updated)
+    if (!isMeshLoopbackUrl(nextUrl)) localStorage.setItem(SERVER_KEY, nextUrl)
+    localStorage.setItem(SESSION_KEY, JSON.stringify(updated))
+    recreateSocket()
+  }
+
+  /**
+   * 读取 EasyTier 组网提示。该接口需要登录身份：未登录时临时换取一张游客令牌，
+   * 只用于这一次请求，不写入本地登录态，也不改变用户选择的登录方式。
+   */
+  const readMeshHint = async (base: string): Promise<EasytierHint | null> => {
+    const request = (token?: string) => fetch(connectionUrl(`${base}/api/easytier/hint`), {
+      cache: 'no-store', credentials: 'include', redirect: 'error',
+      headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+      signal: AbortSignal.timeout(8000),
+    })
+    try {
+      let response = await request(getAccessToken() || undefined)
+      if (response.status === 401 || response.status === 403) {
+        const guest = await fetch(connectionUrl(`${base}/api/auth/guest`), {
+          method: 'POST', credentials: 'include', redirect: 'error',
+          headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: '{}',
+          signal: AbortSignal.timeout(8000),
+        })
+        if (!guest.ok) return null
+        const data = (await guest.json().catch(() => null)) as { accessToken?: string } | null
+        if (!data?.accessToken) return null
+        response = await request(data.accessToken)
+      }
+      if (!response.ok) return null
+      return normalizeEasytierHint(await response.json().catch(() => null))
+    } catch {
+      return null
+    }
+  }
+
+  /** 绑定地址并通过原生通道探测它是否为可用的 ZViewer 服务端。 */
+  const probeServerBase = async (base: string, allow: boolean): Promise<boolean> => {
+    try {
+      await applyServerPolicy(base, allow)
+      saveServerPolicy(base, allow)
+      const response = await fetch(connectionUrl(`${base}/api/auth/public-settings`), {
+        cache: 'no-store', credentials: 'omit', redirect: 'error', signal: AbortSignal.timeout(6000),
+      })
+      return response.ok
+    } catch {
+      return false
+    }
+  }
+
+  /** 监视当前组网是否仍然可用；进程退出或隧道内连续探测失败时返回，交由外层自愈重新组网。 */
+  const watchMesh = (generation: number): Promise<void> => new Promise(resolve => {
+    let failures = 0
+    let ticks = 0
+    let done = false
+    let timer = 0
+    const finish = () => {
+      if (done) return
+      done = true
+      window.clearInterval(timer)
+      resolve()
+    }
+    timer = window.setInterval(() => {
+      void (async () => {
+        if (done) return
+        if (meshRun.current !== generation) { finish(); return }
+        ticks += 1
+        let status: EasyTierStatus | null = null
+        try { status = await easyTier.status() } catch { status = null }
+        if (done) return
+        if (meshRun.current !== generation) { finish(); return }
+        if (!status || status.state !== 'running' || status.forwardPort <= 0) { finish(); return }
+        if (ticks % 3 !== 0) return
+        const base = activeBase.current
+        if (!isMeshLoopbackUrl(base)) { finish(); return }
+        try {
+          const response = await fetch(connectionUrl(`${base}/api/auth/public-settings`), {
+            cache: 'no-store', credentials: 'omit', signal: AbortSignal.timeout(5000),
+          })
+          failures = response.ok ? 0 : failures + 1
+        } catch {
+          failures += 1
+        }
+        if (failures >= 2) finish()
+      })()
+    }, 3000)
+  })
+
+  /**
+   * 自动组网主循环（自愈）：经隧道链接同步 EasyTier 信息 → 原生插件入网 → 虚拟局域网可达后
+   * 切到组网转发地址并持续守护；失败或掉线时退回隧道链接重新同步并自动重新组网，直到成功。
+   * 预登录阶段由自动检测触发，登录后继续运行（此时同时更新会话与 Socket）。
+   */
+  const startAutoMesh = (rawTunnel: string) => {
+    if (!easyTier.supported()) return
+    const tunnel = normalizeTunnel(rawTunnel)
+    if (!tunnel) return
+    saveTunnelLink(tunnel)
+    const generation = ++meshRun.current
+    stopMeshWatch()
+    void (async () => {
+      let attempt = 0
+      while (meshRun.current === generation) {
+        attempt += 1
+        try {
+          // 当前不在隧道链接上时先切到隧道链接，经它读取 EasyTier 组网信息。
+          if (activeBase.current !== tunnel) {
+            await activateBase(tunnel, readServerPolicy(tunnel))
+            if (meshRun.current !== generation) break
+          }
+          const hint = await readMeshHint(tunnel)
+          if (meshRun.current !== generation) break
+          if (!hintIsUsable(hint)) throw new Error('EasyTier 组网信息尚未就绪')
+          const config = hintToStartConfig(hint)
+          if (!config) throw new Error('EasyTier 组网信息不完整')
+          const before = await easyTier.status().catch(() => null)
+          if (meshRun.current !== generation) break
+          if (!(before && before.state === 'running' && before.forwardPort > 0)) {
+            await easyTier.start(config)
+            await waitForMeshReady(30000)
+            if (meshRun.current !== generation) break
+          }
+          if (meshRun.current !== generation) break
+          const current = await easyTier.status()
+          if (!current || current.forwardPort <= 0) throw new Error(current?.message || 'EasyTier 未提供本机转发端口')
+          const meshUrl = meshLoopbackUrl(hint.scheme, current.forwardPort)
+          let reachable = false
+          for (let index = 0; index < 12 && meshRun.current === generation; index += 1) {
+            reachable = await probeServerBase(meshUrl, hint.scheme === 'https')
+            if (reachable) break
+            await wait(1500)
+          }
+          if (meshRun.current !== generation) break
+          if (!reachable) throw new Error('组网已启动，但暂时无法通过虚拟局域网访问服务器')
+          await activateBase(meshUrl, hint.scheme === 'https')
+          if (meshRun.current !== generation) break
+          attempt = 0
+          setMeshCompleted(true)
+          if (!sessionRef.current) setConnectPhase('ready')
+          if (sessionRef.current) void Promise.all([loadRooms(sessionRef.current), loadPublicSettings(sessionRef.current)])
+          await watchMesh(generation)
+          if (meshRun.current !== generation) break
+          throw new Error('组网连接已断开')
+        } catch {
+          if (meshRun.current !== generation) break
+          setMeshCompleted(false)
+          if (!sessionRef.current) setConnectPhase('meshing')
+          try { await easyTier.stop() } catch { /* 清理失败时直接重试 */ }
+          if (meshRun.current !== generation) break
+          if (isMeshLoopbackUrl(activeBase.current)) {
+            try { await activateBase(tunnel, readServerPolicy(tunnel)) } catch { /* 隧道也不可用时稍后重试 */ }
+          }
+          await wait(Math.min(30000, 5000 * Math.max(1, attempt)))
+        }
+      }
+    })()
+  }
+
+  /**
+   * 用户填写/更改链接后自动检测（防抖）：地址通过 selectServer 的 HTTPS→HTTP 探测后读取公开设置；
+   * 服务端支持自动组网且本机可用时直接进入组网流程，否则进入可登录状态。
+   */
+  useEffect(() => {
+    if (screen !== 'connect') return
+    const raw = serverUrl.trim()
+    connectDetectAbort.current?.abort()
+    const controller = new AbortController()
+    connectDetectAbort.current = controller
+    resetMeshRun(true)
+    activeBase.current = ''
+    setSelectedAddress('')
+    setMeshAdvertised(false)
+    setMeshCompleted(false)
+    setConnectPhase('idle')
+    if (!raw) return () => { controller.abort() }
+
+    setConnectPhase('detecting')
+    const timer = window.setTimeout(() => {
+      void (async () => {
+        try {
+          const normalized = await selectServer(raw, addressMode, allowUntrusted, controller.signal)
+          if (controller.signal.aborted) return
+          saveServerPolicy(normalized, allowUntrusted && normalized.startsWith('https:'))
+          setSelectedAddress(normalized)
+          activeBase.current = normalized
+          let mesh = false
+          try {
+            const response = await fetch(connectionUrl(`${normalized}/api/auth/public-settings`), {
+              cache: 'no-store', credentials: 'omit', redirect: 'error',
+              signal: AbortSignal.any([controller.signal, AbortSignal.timeout(6000)]),
+            })
+            const data = (await response.json().catch(() => null)) as
+              { success?: boolean; settings?: { easytierAutoMesh?: boolean } } | null
+            if (controller.signal.aborted) return
+            mesh = response.ok && data?.success === true && data.settings?.easytierAutoMesh === true
+          } catch {
+            if (controller.signal.aborted) return
+          }
+          if (controller.signal.aborted) return
+          setMeshAdvertised(mesh)
+          if (mesh && easyTier.supported()) {
+            setConnectPhase('meshing')
+            startAutoMesh(normalized)
+          } else {
+            setConnectPhase('ready')
+          }
+        } catch (detectError) {
+          if (controller.signal.aborted) return
+          setConnectPhase('failed')
+          setError(statusMessage(detectError))
+        }
+      })()
+    }, 600)
+    return () => { window.clearTimeout(timer); controller.abort() }
+  }, [serverUrl, addressMode, allowUntrusted, screen, detectNonce])
+
+  useEffect(() => () => {
+    meshRun.current += 1
+    if (meshTimer.current !== null) window.clearInterval(meshTimer.current)
+  }, [])
+
   const persistSession = (nextSession: Session) => {
+    sessionRef.current = nextSession
+    activeBase.current = nextSession.serverUrl
     setCustomApiUrl(nextSession.serverUrl)
     setCustomSocketUrl(nextSession.serverUrl)
     saveAuthTokens(nextSession.accessToken, nextSession.refreshToken)
@@ -237,9 +524,13 @@ export default function App() {
     useAuthStore.getState().markAuthResolved()
     useSystemSettingsStore.getState().invalidate()
     void useSystemSettingsStore.getState().fetchSettings()
-    localStorage.setItem(SERVER_KEY, nextSession.serverUrl)
+    // 组网转发地址只在本机生效：输入框与「记住的服务器」保留用户填写的隧道链接。
+    const displayServerUrl = isMeshLoopbackUrl(nextSession.serverUrl)
+      ? (readTunnelLink() || nextSession.serverUrl)
+      : nextSession.serverUrl
+    localStorage.setItem(SERVER_KEY, displayServerUrl)
     localStorage.setItem(SESSION_KEY, JSON.stringify(nextSession))
-    setServerUrl(nextSession.serverUrl)
+    setServerUrl(displayServerUrl)
     setSession(nextSession)
   }
 
@@ -281,8 +572,29 @@ export default function App() {
       setRestoring(false)
       return
     }
+    // EasyTier：上次连接落在组网本机转发地址时，先退回记住的隧道链接再恢复会话。
+    const storedTunnel = normalizeTunnel(readTunnelLink())
+    let restoreSession = previousSession
+    if (isMeshLoopbackUrl(previousSession.serverUrl)) {
+      if (!storedTunnel) {
+        localStorage.removeItem(SESSION_KEY)
+        clearAuthTokens()
+        useAuthStore.getState().logout()
+        resetSocket()
+        setCustomApiUrl('')
+        setCustomSocketUrl('')
+        setSession(null)
+        setScreen('connect')
+        setRestoring(false)
+        setError('上次使用的是 EasyTier 组网地址，但未记住隧道链接，请重新填写服务器地址')
+        return
+      }
+      restoreSession = { ...previousSession, serverUrl: storedTunnel }
+      setServerUrl(storedTunnel)
+      localStorage.setItem(SESSION_KEY, JSON.stringify(restoreSession))
+    }
     if (!savedServers.length) {
-      const { serverUrl: address, user } = previousSession
+      const { serverUrl: address, user } = restoreSession
       const loginMode = user.role === 'guest' ? 'guest' : 'account'
       void rememberServer({
         address, resolvedUrl: address, addressMode: 'auto', allowUntrusted: readServerPolicy(address),
@@ -292,13 +604,18 @@ export default function App() {
 
     void (async () => {
       try {
-        const restoredSession = await verifyOrRefreshSession(previousSession)
+        const restoredSession = await verifyOrRefreshSession(restoreSession)
         persistSession(restoredSession)
         setScreen('rooms')
-        await Promise.all([loadRooms(restoredSession), loadPublicSettings(restoredSession)])
+        const [, meshOn] = await Promise.all([loadRooms(restoredSession), loadPublicSettings(restoredSession)])
+        if (easyTier.supported() && meshOn) {
+          // 上次登录在隧道链接上恢复：确认服务端仍支持组网后自动转入组网地址并持续守护。
+          const autoTunnel = normalizeTunnel(restoredSession.serverUrl) || normalizeTunnel(readTunnelLink())
+          if (autoTunnel) void startAutoMesh(autoTunnel)
+        }
       } catch (restoreError) {
         if (restoreError instanceof TypeError) {
-          persistSession(previousSession)
+          persistSession(restoreSession)
           setScreen('rooms')
           setError('已保留上次的服务器设置，但当前无法连接服务器')
         } else {
@@ -313,6 +630,7 @@ export default function App() {
     })()
   }, [])
 
+
   const cancelPasswordRead = () => {
     ++passwordRead.current
     setReadingSavedPassword(false)
@@ -321,6 +639,7 @@ export default function App() {
   const clearServerSelection = () => {
     connectionAttempt.current?.abort()
     cancelPasswordRead()
+    setError('')
     setSelectedAddress('')
     setSelectedCandidateId(null)
     if (savedPasswordUrl.current) {
@@ -383,33 +702,33 @@ export default function App() {
   const handleLogin = async (event: FormEvent) => {
     event.preventDefault()
     if (loading || readingSavedPassword) return
+    // 还没检测，或服务连接通道不可用导致检测/登录失败：按钮是「连接并检测」，点它重新走自动检测。
+    if (connectPhase === 'idle' || connectPhase === 'failed') {
+      setError('')
+      if (!serverUrl.trim()) { setError('请输入服务端地址'); return }
+      setDetectNonce(value => value + 1)
+      return
+    }
+    // 自动检测完成（支持组网时还需组网完成）之前，按钮不可操作。
+    if (connectPhase !== 'ready') return
     setError('')
     setLoading(true)
     const attempt = new AbortController()
     connectionAttempt.current?.abort()
     connectionAttempt.current = attempt
-    const candidate = savedServers.find(server => server.id === selectedCandidateId && server.resolvedUrl === selectedAddress)
-    let bindingCandidate = false
+    const tunnelBase = selectedAddress
+    const candidate = savedServers.find(server => server.id === selectedCandidateId && server.resolvedUrl === tunnelBase)
     let fetchingCandidate = false
     try {
       resetSocket()
-      if (candidate) {
-        bindingCandidate = true
-        await applyServerPolicy(selectedAddress, allowUntrusted && selectedAddress.startsWith('https:'))
-        bindingCandidate = false
-      }
-      const normalizedServer = selectedAddress || await selectServer(serverUrl, addressMode, allowUntrusted, attempt.signal)
-      attempt.signal.throwIfAborted()
-      if (selectedAddress !== normalizedServer) { setSelectedAddress(normalizedServer); return }
-      setSelectedAddress(normalizedServer)
-      saveServerPolicy(normalizedServer, allowUntrusted && normalizedServer.startsWith('https:'))
-      resetSocket()
+      // 组网完成后登录走本机转发地址；否则直接走已检测通过的隧道链接。
+      const normalizedServer = activeBase.current || tunnelBase
+      if (!normalizedServer) throw new Error('请输入服务端地址')
       clearAuthTokens()
       setCustomApiUrl(normalizedServer)
       setCustomSocketUrl(normalizedServer)
       resetSessionExpired()
-      if (!normalizedServer) throw new Error('请输入服务端地址')
-      if (savedPasswordUrl.current && savedPasswordUrl.current !== normalizedServer) {
+      if (savedPasswordUrl.current && savedPasswordUrl.current !== tunnelBase) {
         savedPasswordUrl.current = ''
         setPassword('')
         if (mode === 'account') throw new Error('请输入用户名和密码')
@@ -434,7 +753,7 @@ export default function App() {
       if (candidate && transportUrl !== loginUrl && response.status === 502) {
         // 安卓通道返回固定错误正文，鸿蒙通道返回空正文。
         const body = (await response.clone().text()).trim()
-        if (!body || body === '服务器连接失败') throw new TypeError('本地服务器连接通道不可用')
+        if (!body || body === '服务器连接失败') throw new Error('本地服务器连接通道不可用')
       }
       const data = (await response.json().catch(() => ({}))) as AuthResponse
       attempt.signal.throwIfAborted()
@@ -454,12 +773,12 @@ export default function App() {
       // 表单密码此后绑定到实际登录的服务器：换地址时会被清空，不会发往别处。
       // 已有同一账号的候选时立即绑定，不等后台保存完成（期间退出并删除候选也能清掉表单密码）。
       if (mode === 'account') {
-        savedPasswordUrl.current = normalizedServer
-        passwordCandidateId.current = savedServers.find(server => server.resolvedUrl === normalizedServer &&
+        savedPasswordUrl.current = tunnelBase
+        passwordCandidateId.current = savedServers.find(server => server.resolvedUrl === tunnelBase &&
           server.loginMode === 'account' && server.username === username.trim())?.id ?? null
       }
       const entry = {
-        address: serverUrl.trim(), resolvedUrl: normalizedServer, addressMode, allowUntrusted,
+        address: serverUrl.trim(), resolvedUrl: tunnelBase, addressMode, allowUntrusted,
         loginMode: mode, username: mode === 'account' ? username.trim() : '',
       }
       void rememberServer(entry, mode === 'account' ? password : undefined).then(servers => {
@@ -472,15 +791,16 @@ export default function App() {
       }).catch(() => console.warn('候选服务器保存失败'))
       setScreen('rooms')
       await Promise.all([loadRooms(nextSession), loadPublicSettings(nextSession)])
+      // 支持自动组网时，检测阶段启动的组网主循环会继续守护本机转发地址（自愈重连）。
     } catch (requestError) {
-      if (!attempt.signal.aborted && (bindingCandidate || (fetchingCandidate &&
-          (requestError instanceof TypeError || (requestError instanceof Error && requestError.name === 'TimeoutError'))))) {
-        setSelectedAddress('')
-        setSelectedCandidateId(null)
-        setError('无法连接已保存的服务器地址，请重新检测')
-      } else {
-        setError(statusMessage(requestError))
+      // 连接通道 / 网络层失败（不是服务端明确拒绝）：回到「连接并检测」，用户可重新触发检测，不会卡在登录按钮上。
+      if (!attempt.signal.aborted && (
+        requestError instanceof TypeError ||
+        (requestError instanceof Error && (requestError.name === 'TimeoutError' || requestError.message === '本地服务器连接通道不可用'))
+      )) {
+        setConnectPhase('failed')
       }
+      setError(statusMessage(requestError))
     } finally {
       setLoading(false)
     }
@@ -555,6 +875,7 @@ export default function App() {
   const resetConnection = () => {
     connectionAttempt.current?.abort()
     cancelPasswordRead()
+    resetMeshRun(true)
     if (session) void revokeServerConnection(session.serverUrl)
     useSystemSettingsStore.getState().invalidate()
     resetSocket()
@@ -606,7 +927,14 @@ export default function App() {
           </div>
 
           <form className="login-panel" onSubmit={handleLogin}>
-            <label className="field-label" htmlFor="server-url">服务端地址</label>
+            <div className="field-label-row">
+              <label className="field-label" htmlFor="server-url">服务端地址</label>
+              {meshAdvertised && easyTier.supported() && (
+                <span className={`mesh-badge${meshCompleted ? ' is-done' : ''}`} role="status">
+                  {meshCompleted ? '组网完成' : '自动组网'}
+                </span>
+              )}
+            </div>
             <div className="input-shell">
               <Server size={19} />
               <input
@@ -736,10 +1064,18 @@ export default function App() {
 
             {error && <div className="error-banner">{error}</div>}
 
-            <button className="primary-button" type="submit" disabled={loading || readingSavedPassword}>
-              {loading ? <RefreshCw className="spin" size={19} /> : <LogIn size={19} />}
-              {loading ? '正在连接' : !selectedAddress ? '检测服务器地址' : mode === 'guest' ? '游客登录' : '登录并选择房间'}
-              {!loading && <ArrowRight size={19} />}
+            <button className="primary-button" type="submit"
+              disabled={loading || readingSavedPassword || connectPhase === 'detecting' || connectPhase === 'meshing'}>
+              {loading || connectPhase === 'detecting' || connectPhase === 'meshing'
+                ? <RefreshCw className="spin" size={19} />
+                : connectPhase === 'ready' ? <LogIn size={19} /> : <RefreshCw size={19} />}
+              {loading ? '正在连接'
+                : connectPhase === 'detecting' ? '检测中'
+                : connectPhase === 'meshing' ? '组网中'
+                : connectPhase === 'ready'
+                  ? (mode === 'guest' ? '游客登录' : '登录并选择房间')
+                  : '连接并检测'}
+              {!loading && connectPhase === 'ready' && <ArrowRight size={19} />}
             </button>
             {loading && <button type="button" className="field-label" onClick={() => connectionAttempt.current?.abort()}>取消连接</button>}
           </form>

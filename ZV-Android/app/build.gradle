@@ -23,7 +23,13 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
-    packagingOptions { jniLibs { useLegacyPackaging true } }
+    packagingOptions {
+        jniLibs {
+            useLegacyPackaging true
+            keepDebugSymbols.add('**/libeasytier_core.so')
+            keepDebugSymbols.add('**/libeasytier_cli.so')
+        }
+    }
     signingConfigs {
         release {
             if (hasReleaseSigning) {
