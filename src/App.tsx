@@ -124,7 +124,8 @@ export default function App() {
   const { socket, connected } = useSocket()
   const authUser = useAuthStore(s => s.user)
   const previousSession = useMemo(readSession, [])
-  const [screen, setScreen] = useState<Screen>(previousSession ? 'rooms' : 'connect')
+  // 启动时先停留在连接页：有上次会话时，等自动检测决定是直接恢复还是先回首页组网。
+  const [screen, setScreen] = useState<Screen>('connect')
   const [serverUrl, setServerUrl] = useState(
     previousSession?.serverUrl || localStorage.getItem(SERVER_KEY) || '',
   )
@@ -173,6 +174,8 @@ export default function App() {
   const connectDetectAbort = useRef<AbortController | null>(null)
   const meshRun = useRef(0)
   const meshTimer = useRef<number | null>(null)
+  /** 启动时保存的上次会话：服务端支持自动组网时先回首页组网，完成后再用它自动进入房间列表。 */
+  const pendingResume = useRef<Session | null>(null)
   const activeRoomId = location.pathname.startsWith('/room/') ? decodeURIComponent(location.pathname.slice(6)) : null
   useNativeBack(() => {
     if (activeRoomId) {
@@ -193,6 +196,7 @@ export default function App() {
     if (!restoring && session && !authUser) {
       localStorage.removeItem(SESSION_KEY)
       clearAuthTokens()
+      sessionRef.current = null
       setSession(null)
       setScreen('connect')
       navigate('/', { replace: true })
@@ -279,6 +283,22 @@ export default function App() {
     const text = raw.trim()
     if (!text) return ''
     try { return normalizeServerUrl(text) } catch { return '' }
+  }
+
+  /** 公开接口探测：服务端是否提供 EasyTier 自动组网（无需登录）。 */
+  const detectMeshSupport = async (base: string, signal?: AbortSignal): Promise<boolean> => {
+    try {
+      const response = await fetch(connectionUrl(`${base}/api/auth/public-settings`), {
+        cache: 'no-store', credentials: 'omit', redirect: 'error',
+        signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(6000)]) : AbortSignal.timeout(6000),
+      })
+      if (!response.ok) return false
+      const data = (await response.json().catch(() => null)) as
+        { success?: boolean; settings?: { easytierAutoMesh?: boolean } } | null
+      return data?.success === true && data.settings?.easytierAutoMesh === true
+    } catch {
+      return false
+    }
   }
 
   /** 切换当前生效的服务端地址；已登录时会话、API/Socket 与持久化一起跟随，预登录时只切换传输通道。 */
@@ -430,8 +450,15 @@ export default function App() {
           if (meshRun.current !== generation) break
           attempt = 0
           setMeshCompleted(true)
-          if (!sessionRef.current) setConnectPhase('ready')
-          if (sessionRef.current) void Promise.all([loadRooms(sessionRef.current), loadPublicSettings(sessionRef.current)])
+          const resume = pendingResume.current
+          if (resume) {
+            // 启动时带着上次的登录态：组网完成先用上次的账号自动进入房间列表。
+            pendingResume.current = null
+            void resumeSessionAfterMesh(generation, resume, meshUrl)
+          } else if (!sessionRef.current) {
+            setConnectPhase('ready')
+          }
+          if (!resume && sessionRef.current) void Promise.all([loadRooms(sessionRef.current), loadPublicSettings(sessionRef.current)])
           await watchMesh(generation)
           if (meshRun.current !== generation) break
           throw new Error('组网连接已断开')
@@ -456,6 +483,8 @@ export default function App() {
    */
   useEffect(() => {
     if (screen !== 'connect') return
+    // 恢复上次会话的探测还没结束时先不自动检测，避免用旧（组网）地址误触发。
+    if (restoring) return
     const raw = serverUrl.trim()
     connectDetectAbort.current?.abort()
     const controller = new AbortController()
@@ -477,19 +506,7 @@ export default function App() {
           saveServerPolicy(normalized, allowUntrusted && normalized.startsWith('https:'))
           setSelectedAddress(normalized)
           activeBase.current = normalized
-          let mesh = false
-          try {
-            const response = await fetch(connectionUrl(`${normalized}/api/auth/public-settings`), {
-              cache: 'no-store', credentials: 'omit', redirect: 'error',
-              signal: AbortSignal.any([controller.signal, AbortSignal.timeout(6000)]),
-            })
-            const data = (await response.json().catch(() => null)) as
-              { success?: boolean; settings?: { easytierAutoMesh?: boolean } } | null
-            if (controller.signal.aborted) return
-            mesh = response.ok && data?.success === true && data.settings?.easytierAutoMesh === true
-          } catch {
-            if (controller.signal.aborted) return
-          }
+          const mesh = await detectMeshSupport(normalized, controller.signal)
           if (controller.signal.aborted) return
           setMeshAdvertised(mesh)
           if (mesh && easyTier.supported()) {
@@ -506,7 +523,7 @@ export default function App() {
       })()
     }, 600)
     return () => { window.clearTimeout(timer); controller.abort() }
-  }, [serverUrl, addressMode, allowUntrusted, screen, detectNonce])
+  }, [serverUrl, addressMode, allowUntrusted, screen, detectNonce, restoring])
 
   useEffect(() => () => {
     meshRun.current += 1
@@ -564,6 +581,56 @@ export default function App() {
     return { ...activeSession, accessToken: getAccessToken(), refreshToken: getRefreshToken(), user: data.user }
   }
 
+  /** 上次登录状态已失效时，用保存的账号密码（游客则重新领取游客令牌）在组网上重新登录。 */
+  const loginAgainAfterMesh = async (previous: Session, meshUrl: string, tunnelBase: string): Promise<Session> => {
+    const guest = previous.user.role === 'guest'
+    const saved = listSavedServers().find(server => server.resolvedUrl === tunnelBase &&
+      (guest ? server.loginMode === 'guest' : server.loginMode === 'account' && server.username === previous.user.username))
+    const guestLogin = guest || saved?.loginMode === 'guest'
+    let credentials: { username: string; password: string } | null = null
+    if (!guestLogin) {
+      const username = (saved?.username || previous.user.username || '').trim()
+      const password = saved?.hasPassword ? await readSavedPassword(saved) : ''
+      if (!username || !password) throw new Error('上次的登录状态已失效，请重新输入密码登录')
+      credentials = { username, password }
+    }
+    const response = await fetch(connectionUrl(`${meshUrl}${guestLogin ? '/api/auth/guest' : '/api/auth/login'}`), {
+      method: 'POST', credentials: 'include', redirect: 'error',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: guestLogin ? '{}' : JSON.stringify(credentials),
+      signal: AbortSignal.timeout(15000),
+    })
+    const data = (await response.json().catch(() => ({}))) as AuthResponse
+    if (!response.ok || !data.success || !data.user || !data.accessToken) throw new Error(data.message || `登录失败 (${response.status})`)
+    return { serverUrl: meshUrl, accessToken: data.accessToken, refreshToken: data.refreshToken || '', user: data.user }
+  }
+
+  /**
+   * 启动时保存的上次会话：服务端支持自动组网时，组网完成后自动恢复上次的账号并进入房间列表。
+   * 先用上次的 token 验证/续签，失效时用保存的账号密码（或游客身份）重新登录。
+   */
+  const resumeSessionAfterMesh = async (generation: number, previous: Session, meshUrl: string) => {
+    const tunnelBase = normalizeTunnel(readTunnelLink()) || normalizeTunnel(previous.serverUrl)
+    try {
+      let restored: Session
+      try {
+        restored = await verifyOrRefreshSession({ ...previous, serverUrl: meshUrl })
+      } catch {
+        restored = await loginAgainAfterMesh(previous, meshUrl, tunnelBase)
+      }
+      if (meshRun.current !== generation) return
+      persistSession(restored)
+      recreateSocket()
+      setScreen('rooms')
+      await Promise.all([loadRooms(restored), loadPublicSettings(restored)])
+    } catch (resumeError) {
+      if (meshRun.current !== generation) return
+      // 自动恢复失败：留在连接页，仍可手动登录。
+      setConnectPhase('ready')
+      setError(statusMessage(resumeError))
+    }
+  }
+
   useEffect(() => {
     if (restoreStarted.current) return
     restoreStarted.current = true
@@ -583,6 +650,7 @@ export default function App() {
         resetSocket()
         setCustomApiUrl('')
         setCustomSocketUrl('')
+        sessionRef.current = null
         setSession(null)
         setScreen('connect')
         setRestoring(false)
@@ -604,15 +672,27 @@ export default function App() {
 
     void (async () => {
       try {
+        await applyServerPolicy(restoreSession.serverUrl, readServerPolicy(restoreSession.serverUrl))
+        // 启动时先探测服务端是否支持自动组网：支持就回连接页完整走一遍组网，
+        // 组网完成后用上次的账号自动进入房间列表（见 resumeSessionAfterMesh）。
+        if (easyTier.supported() && await detectMeshSupport(restoreSession.serverUrl)) {
+          pendingResume.current = restoreSession
+          sessionRef.current = null
+          activeBase.current = ''
+          setSession(null)
+          resetSocket()
+          setCustomApiUrl(restoreSession.serverUrl)
+          setCustomSocketUrl(restoreSession.serverUrl)
+          setConnectPhase('idle')
+          setServerUrl(restoreSession.serverUrl)
+          setScreen('connect')
+          setRestoring(false)
+          return
+        }
         const restoredSession = await verifyOrRefreshSession(restoreSession)
         persistSession(restoredSession)
         setScreen('rooms')
-        const [, meshOn] = await Promise.all([loadRooms(restoredSession), loadPublicSettings(restoredSession)])
-        if (easyTier.supported() && meshOn) {
-          // 上次登录在隧道链接上恢复：确认服务端仍支持组网后自动转入组网地址并持续守护。
-          const autoTunnel = normalizeTunnel(restoredSession.serverUrl) || normalizeTunnel(readTunnelLink())
-          if (autoTunnel) void startAutoMesh(autoTunnel)
-        }
+        await Promise.all([loadRooms(restoredSession), loadPublicSettings(restoredSession)])
       } catch (restoreError) {
         if (restoreError instanceof TypeError) {
           persistSession(restoreSession)
@@ -620,6 +700,7 @@ export default function App() {
           setError('已保留上次的服务器设置，但当前无法连接服务器')
         } else {
           localStorage.removeItem(SESSION_KEY)
+          sessionRef.current = null
           setSession(null)
           setScreen('connect')
           setError(statusMessage(restoreError))
@@ -639,6 +720,7 @@ export default function App() {
   const clearServerSelection = () => {
     connectionAttempt.current?.abort()
     cancelPasswordRead()
+    pendingResume.current = null
     setError('')
     setSelectedAddress('')
     setSelectedCandidateId(null)
@@ -655,6 +737,7 @@ export default function App() {
   const applySavedServer = async (entry: SavedServer) => {
     connectionAttempt.current?.abort()
     const read = ++passwordRead.current
+    pendingResume.current = null
     savedPasswordUrl.current = ''
     passwordCandidateId.current = null
     setServerUrl(entry.address)
@@ -876,6 +959,9 @@ export default function App() {
     connectionAttempt.current?.abort()
     cancelPasswordRead()
     resetMeshRun(true)
+    pendingResume.current = null
+    activeBase.current = ''
+    sessionRef.current = null
     if (session) void revokeServerConnection(session.serverUrl)
     useSystemSettingsStore.getState().invalidate()
     resetSocket()

@@ -108,7 +108,7 @@ async function appHost(storedSession, options = {}) {
     saveAuthTokens: value => { tokens = value }, clearAuthTokens: () => { tokens = '' },
     setCustomApiUrl: () => {}, setCustomSocketUrl: () => {}, resetSessionExpired: () => {},
     isGlobalAppearanceRuntime: () => false, useScreenShareCapabilities: () => ({}),
-    apiFetch: async url => Response.json(String(url).endsWith('/api/rooms') ? { success: true, rooms: [] } : { success: true, user: fixtureUser }),
+    apiFetch: options.apiFetch ?? (async url => Response.json(String(url).endsWith('/api/rooms') ? { success: true, rooms: [] } : { success: true, user: fixtureUser })),
     easyTier,
     hintIsUsable: hint => Boolean(hint && hint.ready && hint.networkName && hint.networkSecret && hint.hostVirtualIP && hint.hostPort),
     hintToStartConfig: hint => hint && hint.ready ? {
@@ -654,4 +654,99 @@ test('after 组网完成 a dropped mesh heals itself back to 组网完成', asyn
   assert.ok(button.children.includes('登录并选择房间'))
   assert.equal(app.badge().props.children, '组网完成')
   assert.equal(fake.calls.start.length, 2)
+})
+
+const meshHintFixture = { ready: true, networkName: 'fixture-mesh', networkSecret: 'fixture-secret', peers: ['tcp://10.0.0.9:11010'], hostVirtualIP: '10.0.0.1', hostPort: 3333, scheme: 'http' }
+
+test('a saved session on a mesh-capable server returns to connect, auto-meshes, then resumes the account into rooms', async t => {
+  const fake = createFakeEasyTier()
+  const session = { serverUrl: 'https://fixture.invalid', user: fixtureUser, accessToken: 'old-access', refreshToken: 'old-refresh' }
+  const app = await appHost(session, {
+    easyTier: fake.fake,
+    async fetch(url, init) {
+      if (url.includes('/api/easytier/hint')) {
+        if (!init.headers || !init.headers.Authorization) return new Response('{}', { status: 401 })
+        return Response.json({ success: true, hint: meshHintFixture })
+      }
+      if (url.includes('/api/auth/public-settings')) return Response.json({ success: true, settings: { roomCreationMode: 'admin-only', easytierAutoMesh: true } })
+      return undefined
+    },
+  })
+  t.after(() => app.cleanup())
+  await app.mount()
+  await app.settle(0)
+  assert.equal(app.find(n => n.props?.className === 'rooms-view'), undefined, 'must not jump straight to rooms before meshing')
+  assert.ok(app.submitButton().children.includes('检测中') || app.submitButton().children.includes('组网中'))
+  await app.settle(650)
+  assert.ok(app.find(n => n.props?.className === 'rooms-view'), 'after mesh the previous account enters the room list automatically')
+  assert.equal(app.user.username, 'fixture')
+  assert.equal(app.calls, 0, 'the saved session is resumed without a manual login')
+  assert.equal(fake.calls.start.length, 1)
+  assert.equal(app.tokens, 'old-access')
+})
+
+test('when the saved session expired, auto-mesh resumes with the saved account password', async t => {
+  const fake = createFakeEasyTier()
+  const session = { serverUrl: 'https://fixture.invalid', user: fixtureUser, accessToken: 'stale-access', refreshToken: 'stale-refresh' }
+  const saved = [{ ...candidate, address: 'https://fixture.invalid', resolvedUrl: 'https://fixture.invalid', addressMode: 'auto', allowUntrusted: false }]
+  const app = await appHost(session, {
+    saved,
+    easyTier: fake.fake,
+    apiFetch: async url => {
+      if (String(url).endsWith('/api/auth/me')) return Response.json({ success: false, message: '认证令牌无效或已过期' }, { status: 401 })
+      return Response.json(String(url).endsWith('/api/rooms') ? { success: true, rooms: [] } : { success: true, user: fixtureUser })
+    },
+    async fetch(url, init) {
+      if (url.includes('/api/easytier/hint')) {
+        if (!init.headers || !init.headers.Authorization) return new Response('{}', { status: 401 })
+        return Response.json({ success: true, hint: meshHintFixture })
+      }
+      if (url.includes('/api/auth/public-settings')) return Response.json({ success: true, settings: { roomCreationMode: 'admin-only', easytierAutoMesh: true } })
+      if (url.endsWith('/api/auth/refresh')) return Response.json({ success: false, message: '刷新令牌无效或已过期' }, { status: 403 })
+      return undefined
+    },
+  })
+  t.after(() => app.cleanup())
+  await app.mount()
+  await app.settle(0)
+  await app.settle(650)
+  assert.ok(app.find(n => n.props?.className === 'rooms-view'))
+  assert.equal(app.calls, 1)
+  assert.ok(app.logins[0][0].endsWith('/api/auth/login'))
+  assert.equal(app.logins[0][1].username, 'fixture')
+  assert.equal(app.logins[0][1].password, 'fixture-password')
+  assert.equal(app.user.username, 'fixture')
+})
+
+test('after logout the connect page re-meshes and the login button becomes usable again', async t => {
+  const fake = createFakeEasyTier()
+  const app = await appHost(undefined, {
+    easyTier: fake.fake,
+    async fetch(url, init) {
+      if (url.includes('/api/easytier/hint')) {
+        if (!init.headers || !init.headers.Authorization) return new Response('{}', { status: 401 })
+        return Response.json({ success: true, hint: meshHintFixture })
+      }
+      if (url.includes('/api/auth/public-settings')) return Response.json({ success: true, settings: { roomCreationMode: 'admin-only', easytierAutoMesh: true } })
+      if (url.endsWith('/api/auth/guest') && init.method === 'POST') {
+        return Response.json({ success: true, accessToken: 'guest-token', refreshToken: 'guest-refresh', user: { id: 0, username: 'guest', role: 'guest' } })
+      }
+      return undefined
+    },
+  })
+  t.after(() => app.cleanup())
+  app.change('server-url', 'https://fixture.invalid')
+  await app.settle(650)
+  assert.ok(app.submitButton().children.includes('登录并选择房间'))
+  app.find(n => n.type === 'button' && Array.isArray(n.props.children) && n.props.children.includes('游客进入')).props.onClick()
+  await app.settle(0)
+  await app.submit()
+  await app.settle(0)
+  assert.ok(app.find(n => n.props?.className === 'rooms-view'))
+  app.logout()
+  await app.settle(650)
+  const button = app.submitButton()
+  assert.equal(button.disabled, false, 'stays usable after logging out and re-meshing')
+  assert.ok(button.children.includes('游客登录'))
+  assert.equal(app.message(), undefined)
 })
