@@ -5,6 +5,7 @@ import type { SystemMediaAction, SystemMediaCommand, SystemMediaState } from '..
 import { clearSystemMedia, listenSystemMedia, updateSystemMedia } from '../platform/mediaSession'
 import { isGlobalAppearanceRuntime } from '../platform/runtime'
 import { musicCoverUrl } from '../upstream/modules/music/utils/neteaseImage'
+import { appendAuthToken } from '../upstream/modules/player/services/url-proxy'
 
 type MediaSnapshot = Omit<SystemMediaState, 'sessionId'>
 interface MediaBinding {
@@ -19,7 +20,7 @@ export function systemArtworkUrl(cover?: string | null): string {
     const artwork = musicCoverUrl(cover, 600, base)
     const resource = serverResource(base, artwork)
     const url = new URL(resource.startsWith('//') ? `https:${resource}` : resource, `${base}/`)
-    return ['http:', 'https:'].includes(url.protocol) ? url.href : ''
+    return ['http:', 'https:'].includes(url.protocol) ? appendAuthToken(url.href) : ''
   } catch { return '' }
 }
 

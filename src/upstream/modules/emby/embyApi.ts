@@ -6,13 +6,14 @@ import { normalizeMediaLibraryDirectUrl } from './mediaLibraryUrl'
  */
 import { apiFetch, getApiUrl } from '@/lib/api'
 import { connectionUrl } from '../../../platform/connectionTransport'
+import { appendAuthToken } from '@/modules/player/services/url-proxy'
 
 /** Images are public server proxies; mount credentials never enter this URL. */
 export function buildEmbyImageUrl(mountId: number, itemId: string, tag?: string, imageApi: 'emby' | 'jellyfin' = 'emby', maxWidth = 320): string | null {
   if (!itemId) return null
   const query = new URLSearchParams({ itemId, maxWidth: String(maxWidth) })
   if (tag) query.set("tag", tag)
-  return connectionUrl(`${getApiUrl().replace(/\/$/, '')}/api/${imageApi}/mounts/${mountId}/image?${query}`)
+  return appendAuthToken(connectionUrl(`${getApiUrl().replace(/\/$/, '')}/api/${imageApi}/mounts/${mountId}/image?${query}`))
 }
 import { buildProxyUrl } from '@/modules/direct-link/directLinkApi'
 import type { MediaFormat } from '@/lib/mediaFormat'

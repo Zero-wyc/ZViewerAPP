@@ -1,4 +1,4 @@
-import { apiFetch, getApiUrl } from '@/lib/api'
+import { apiFetch, buildAuthHeaders, getApiUrl } from '@/lib/api'
 import type {
   ServerBrowseResult,
   ServerFileEntry,
@@ -47,6 +47,9 @@ export async function uploadServerFiles(
     const xhr = new XMLHttpRequest()
     xhr.open('POST', `${getApiUrl()}/api/server-files/upload`)
     xhr.withCredentials = true
+    for (const [name, value] of Object.entries(buildAuthHeaders())) {
+      xhr.setRequestHeader(name, value)
+    }
 
     if (onProgress) {
       xhr.upload.onprogress = (e) => {

@@ -22,7 +22,7 @@ export interface OriginalServerResponse {
 interface NativeConnection {
   configure(options: ServerConnectionPolicy): Promise<{ url: string }>
   probe(options: ServerConnectionPolicy): Promise<ServerProbe>
-  request?(options: Omit<OriginalServerRequest, 'signal'>): Promise<OriginalServerResponse>
+  requestOriginalServer(options: Omit<OriginalServerRequest, 'signal'>): Promise<OriginalServerResponse>
 }
 const native = registerPlugin<NativeConnection>('ServerConnection')
 const POLICY_KEY = 'zviewer-server-connection-policies'
@@ -94,6 +94,31 @@ export async function probeServerAddress(url: string, allow: boolean, signal: Ab
   return probe(url, signal, allow)
 }
 
+function isUnimplementedNativeMethod(error: unknown): boolean {
+  const code = error && typeof error === 'object' && 'code' in error ? (error as { code?: unknown }).code : undefined
+  const message = error instanceof Error ? error.message : String(error)
+  return code === 'UNIMPLEMENTED' || /unimplemented|not implemented/i.test(message)
+}
+
+function nativeRequestFailure(platform: 'android' | 'harmony', method: string, error: unknown): Error {
+  if (isUnimplementedNativeMethod(error)) {
+    const label = platform === 'android' ? '安卓' : '鸿蒙'
+    return new Error(`${label}原生 ServerConnection.${method} 未实现，请更新客户端原生层`)
+  }
+  return new TypeError('原地址不可达，认证请求未通过组网通道发送')
+}
+
+async function raceNativeRequest(
+  task: Promise<OriginalServerResponse>,
+  signal: AbortSignal | undefined,
+): Promise<OriginalServerResponse> {
+  if (!signal) return task
+  return Promise.race([task, new Promise<OriginalServerResponse>((_, reject) => {
+    if (signal.aborted) reject(signal.reason || new DOMException('请求已取消', 'AbortError'))
+    else signal.addEventListener('abort', () => reject(signal.reason || new DOMException('请求已取消', 'AbortError')), { once: true })
+  })])
+}
+
 /**
  * Run one authentication request against the logical server address. Native
  * runtimes own a short-lived isolated transport, so an active mesh channel and
@@ -115,25 +140,29 @@ export async function requestOriginalServer(
     body: init.body,
     signal: init.signal,
   }
-  const nativeRequest = platform === 'android' ? native.request
+  const nativeRequest = platform === 'android' ? native.requestOriginalServer
     : platform === 'harmony' ? getHarmonyBridge()?.requestOriginalServer
     : undefined
-  if (nativeRequest) {
+  if (platform === 'android' || platform === 'harmony') {
+    const bridge = platform === 'harmony' ? getHarmonyBridge() : undefined
+    if (platform === 'harmony' && typeof nativeRequest !== 'function') {
+      throw new Error('鸿蒙原生桥缺少 ServerConnection.requestOriginalServer，请更新客户端原生层')
+    }
     options.signal?.throwIfAborted()
     try {
       const { signal: _signal, ...nativeOptions } = options
-      const task = nativeRequest(nativeOptions)
-      const result = options.signal
-        ? await Promise.race([task, new Promise<OriginalServerResponse>((_, reject) => {
-          if (options.signal!.aborted) reject(options.signal!.reason || new DOMException('请求已取消', 'AbortError'))
-          else options.signal!.addEventListener('abort', () => reject(options.signal!.reason || new DOMException('请求已取消', 'AbortError')), { once: true })
-        })])
-        : await task
+      // Capacitor returns a truthy proxy for any property. The Android call is
+      // intentionally direct so a missing @PluginMethod remains UNIMPLEMENTED.
+      const task = platform === 'android'
+        ? native.requestOriginalServer(nativeOptions)
+        : nativeRequest!.call(bridge, nativeOptions)
+      const result = await raceNativeRequest(task, options.signal)
       options.signal?.throwIfAborted()
-      return new Response(result.body, { status: result.status, headers: result.headers })
+      const body = [204, 205, 304].includes(result.status) ? null : result.body
+      return new Response(body, { status: result.status, headers: result.headers })
     } catch (error) {
       if (error instanceof DOMException && error.name === 'AbortError') throw error
-      throw new TypeError('原地址不可达，认证请求未通过组网通道发送')
+      throw nativeRequestFailure(platform, 'requestOriginalServer', error)
     }
   }
   const endpoint = `${options.baseUrl}${options.path}`

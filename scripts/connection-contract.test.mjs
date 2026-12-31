@@ -1,0 +1,180 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { readFile } from 'node:fs/promises'
+import { SourceTextModule, SyntheticModule, createContext } from 'node:vm'
+import * as transport from '../src/platform/connectionTransport.ts'
+
+const root = new URL('../', import.meta.url)
+
+async function source(relative) {
+  return readFile(new URL(relative, root), 'utf8')
+}
+
+function collectPluginMethods(text, variable) {
+  const methods = new Set()
+  const pattern = new RegExp(`\\b${variable}\\.([A-Za-z_$][\\w$]*)\\s*(?:\\(|\\b)`, 'g')
+  for (const match of text.matchAll(pattern)) {
+    if (!['then', 'catch', 'finally', 'call', 'apply', 'bind', 'addListener', 'removeListener'].includes(match[1])) methods.add(match[1])
+  }
+  return methods
+}
+
+function registeredPlugin(text) {
+  const match = text.match(/const\s+(\w+)\s*=\s*registerPlugin(?:<[\s\S]*>)?\(\s*['"]([^'"]+)['"]\s*\)/)
+  assert.ok(match, 'platform module must register a Capacitor plugin')
+  return { variable: match[1], name: match[2] }
+}
+
+function collectHarmonyMethods(text) {
+  const methods = new Set()
+  for (const match of text.matchAll(/(?:getHarmonyBridge\(\)|harmonyBridge\(\))!?\??\.([A-Za-z_$][\w$]*)/g)) methods.add(match[1])
+  return methods
+}
+
+function collectAndroidMethods(files) {
+  const methods = new Map()
+  for (const [file, text] of files) {
+    const plugin = text.match(/@CapacitorPlugin\(name\s*=\s*"([^"]+)"[^)]*\)/)?.[1]
+    if (!plugin) continue
+    const names = new Set()
+    for (const marker of text.matchAll(/@PluginMethod/g)) {
+      const declaration = text.slice(marker.index, marker.index + 500).match(/\b(?:public|private|protected)\s+(?:[\w<>\[\]]+\s+)+([A-Za-z_$][\w$]*)\s*\(/)
+      if (declaration) names.add(declaration[1])
+    }
+    methods.set(plugin, { file, names })
+  }
+  return methods
+}
+
+async function loadServerConnection(platform, native, getHarmonyBridge = () => native, pluginRegister = () => native) {
+  const { stripTypeScriptTypes } = await import('node:module')
+  const text = stripTypeScriptTypes(await source('src/platform/serverConnection.ts'))
+  const context = createContext({ URL, Response, Error, DOMException, AbortController, AbortSignal, console, fetch })
+  const imports = {
+    '@capacitor/core': { registerPlugin: pluginRegister },
+    './runtime': { getRuntimePlatform: () => platform, getHarmonyBridge },
+    './connectionTransport': transport,
+    '../mobile/serverUrl': {
+      normalizeServerUrl: value => String(value).trim().replace(/\/$/, ''),
+      serverCandidates: value => [String(value).replace(/\/$/, '')],
+    },
+  }
+  const module = new SourceTextModule(text, { context })
+  await module.link(specifier => {
+    const dependency = imports[specifier]
+    assert.ok(dependency, `unexpected import ${specifier}`)
+    return new SyntheticModule(Object.keys(dependency), function () {
+      for (const [key, value] of Object.entries(dependency)) this.setExport(key, value)
+    }, { context })
+  })
+  await module.evaluate()
+  return module.namespace
+}
+
+test('native contracts match web calls, Android methods, and Harmony bridge actions', async () => {
+  const moduleSpecs = [
+    ['src/platform/serverConnection.ts', 'android', 'harmony'],
+    ['src/platform/credentialVault.ts', 'android', 'harmony'],
+    ['src/platform/easytier.ts', 'android', null],
+    ['src/platform/bilibiliProxy.ts', 'android', 'harmony'],
+    ['src/platform/mediaSession.ts', 'android', 'harmony'],
+    ['src/platform/playerDisplay.ts', 'android', 'harmony'],
+    ['src/platform/appUpdates.ts', 'android', 'harmony'],
+    ['src/platform/screenShare.ts', 'android', null],
+    ['src/platform/roomMicrophoneCoordination.ts', 'android', null],
+    ['src/platform/webrtcPictureInPicture.ts', 'android', null],
+  ]
+  const androidFiles = await (await import('node:fs/promises')).readdir(new URL('ZV-Android/app/src/main/java/com/zviewer/mobile/', root))
+  const androidSources = await Promise.all(androidFiles.filter(file => file.endsWith('.java')).map(async file => [file, await source(`ZV-Android/app/src/main/java/com/zviewer/mobile/${file}`)]))
+  const android = collectAndroidMethods(androidSources)
+
+  for (const [relative, platform, harmonyPlatform] of moduleSpecs) {
+    const text = await source(relative)
+    const { variable, name } = registeredPlugin(text)
+    const expected = collectPluginMethods(text, variable)
+    if (platform === 'android') {
+      for (const method of expected) assert.ok(android.get(name)?.names.has(method), `${relative}: Android ${name}.${method} is missing`)
+    }
+    if (harmonyPlatform === 'harmony') {
+      const harmonyMethods = collectHarmonyMethods(text)
+      const bridge = await source('ZV-HarmonyOS/scripts/bridge-bootstrap.js')
+      const exposed = new Set([...bridge.matchAll(/^\s*([A-Za-z_$][\w$]*)\s*:/gm)].map(match => match[1]))
+      for (const method of harmonyMethods) assert.ok(exposed.has(method), `${relative}: Harmony bridge method ${method} is missing`)
+    }
+  }
+
+  const bridge = await source('ZV-HarmonyOS/scripts/bridge-bootstrap.js')
+  const index = await source('ZV-HarmonyOS/entry/src/main/ets/pages/Index.ets')
+  const requestedActions = new Set([...bridge.matchAll(/^[ \t]*[A-Za-z_$][\w$]*\s*:\s*[^\n]*?request\(['"]([^'"]+)['"]/gm)].map(match => match[1]))
+  const handledActions = new Set([...index.matchAll(/action\s*===\s*['"]([^'"]+)['"]/g)].map(match => match[1]))
+  assert.deepEqual([...requestedActions].sort(), [...handledActions].sort(), 'Harmony bridge request actions and Index.ets handlers differ')
+})
+
+test('real Capacitor registration dispatches ServerConnection.requestOriginalServer', async () => {
+  const calls = []
+  const previousPlatform = globalThis.CapacitorCustomPlatform
+  const previousCapacitor = globalThis.Capacitor
+  globalThis.CapacitorCustomPlatform = { name: 'android', plugins: {} }
+  globalThis.Capacitor = {
+    PluginHeaders: [{ name: 'ServerConnection', methods: [{ name: 'requestOriginalServer', rtype: 'promise' }] }],
+    nativePromise(plugin, method, options) {
+      calls.push({ plugin, method, options })
+      return Promise.resolve({ status: 200, body: '{"success":true}', headers: { 'Content-Type': 'application/json' } })
+    },
+  }
+  try {
+    const capacitor = await import('@capacitor/core')
+    const serverConnection = await loadServerConnection('android', {}, () => undefined, capacitor.registerPlugin)
+    const response = await serverConnection.requestOriginalServer('https://origin.example', '/api/auth/login', false, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: '{"username":"fixture"}',
+    })
+    assert.equal(response.status, 200)
+    assert.equal(await response.text(), '{"success":true}')
+    assert.deepEqual(JSON.parse(JSON.stringify(calls)), [{
+      plugin: 'ServerConnection',
+      method: 'requestOriginalServer',
+      options: {
+        baseUrl: 'https://origin.example',
+        path: '/api/auth/login',
+        allowUntrustedCertificate: false,
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: '{"username":"fixture"}',
+      },
+    }])
+  } finally {
+    if (previousPlatform === undefined) delete globalThis.CapacitorCustomPlatform
+    else globalThis.CapacitorCustomPlatform = previousPlatform
+    if (previousCapacitor === undefined) delete globalThis.Capacitor
+    else globalThis.Capacitor = previousCapacitor
+  }
+})
+
+test('ServerConnection preserves headers, Unicode, non-2xx status, empty bodies, and cancellation', async () => {
+  const calls = []
+  const native = {
+    configure: async () => ({ url: 'http://127.0.0.1:19010/channel' }),
+    probe: async () => ({ ok: true, code: 'response', status: 200 }),
+    requestOriginalServer: async options => {
+      calls.push(options)
+      if (options.path === '/empty') return { status: 204, body: '', headers: { 'X-Test': 'empty' } }
+      if (options.path === '/not-found') return { status: 404, body: '中文错误', headers: { 'Content-Type': 'text/plain; charset=utf-8' } }
+      return { status: 200, body: 'ok', headers: { 'X-Test': 'ok' } }
+    },
+  }
+  const connection = await loadServerConnection('android', native)
+  const empty = await connection.requestOriginalServer('https://origin.example/', 'empty', false)
+  assert.equal(empty.status, 204)
+  assert.equal(await empty.text(), '')
+  assert.equal(empty.headers.get('X-Test'), 'empty')
+  const failure = await connection.requestOriginalServer('https://origin.example/', '/not-found', false)
+  assert.equal(failure.status, 404)
+  assert.equal(await failure.text(), '中文错误')
+  assert.equal(failure.headers.get('Content-Type'), 'text/plain; charset=utf-8')
+  const controller = new AbortController()
+  controller.abort(new DOMException('cancelled', 'AbortError'))
+  await assert.rejects(connection.requestOriginalServer('https://origin.example/', '/slow', false, { signal: controller.signal }), error => error?.name === 'AbortError')
+  assert.deepEqual(calls.map(call => call.path), ['/empty', '/not-found'])
+})

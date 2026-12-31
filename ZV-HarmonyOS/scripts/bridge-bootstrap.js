@@ -14,10 +14,11 @@
   };
   const request = (action, value) => new Promise((resolve, reject) => {
     const id = nextId++;
+    const timeout = action === 'requestOriginalServer' ? 20000 : action.startsWith('bilibili') ? 30000 : 10000;
     const timer = setTimeout(() => {
       pending.delete(id);
       reject(new Error(`Harmony ${action} timed out`));
-    }, action.startsWith('bilibili') ? 30000 : 10000);
+    }, timeout);
     pending.set(id, { resolve, reject, timer });
     try {
       window.zviewerHost.request(id, action, JSON.stringify(value));
@@ -42,6 +43,7 @@
     openExternalUrl: (url) => request('openExternalUrl', url),
     configureServerConnection: (policy) => request('configureServerConnection', policy),
     probeServerConnection: (options) => request('probeServerConnection', options),
+    requestOriginalServer: (options) => request('requestOriginalServer', options),
     saveServerCredential: (options) => request('saveServerCredential', options),
     readServerCredential: (options) => request('readServerCredential', options),
     removeServerCredential: (options) => request('removeServerCredential', options),

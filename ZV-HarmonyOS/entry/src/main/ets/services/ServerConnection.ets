@@ -34,6 +34,35 @@ function text(data: Uint8Array): string { return new util.TextDecoder('utf-8').d
 function bytes(value: string): Uint8Array { return new util.TextEncoder().encode(value); }
 function buffer(data: Uint8Array): ArrayBuffer { return data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength) as ArrayBuffer; }
 
+function requestHeaders(raw?: Record<string, string>): Record<string, string> {
+  const result: Record<string, string> = {};
+  if (!raw) return result;
+  for (const key of Object.keys(raw)) {
+    const lower = key.toLowerCase();
+    if (lower === 'cookie' || lower === 'host' || lower === 'content-length' || lower === 'connection') continue;
+    result[key] = String(raw[key]);
+  }
+  return result;
+}
+
+function responseHeaders(raw: Object): Record<string, string> {
+  const result: Record<string, string> = {};
+  const headers = raw as Record<string, string>;
+  for (const key of Object.keys(headers)) {
+    const lower = key.toLowerCase();
+    if (lower === 'set-cookie' || lower === 'set-cookie2') continue;
+    result[key] = String(headers[key]);
+  }
+  return result;
+}
+
+function responseBody(response: http.HttpResponse): string {
+  if (response.responseCode === 204 || response.responseCode === 205 || response.responseCode === 304) return '';
+  if (typeof response.result === 'string') return response.result;
+  if (response.result === null || response.result === undefined) return '';
+  return JSON.stringify(response.result) || '';
+}
+
 /** Raw HTTP/1.1 tunnel to one immutable HTTP/TLS origin, including streaming and WS upgrade. */
 class ConnectionTunnel {
   private local: socket.TCPSocketConnection;
@@ -327,11 +356,11 @@ export class ServerConnection {
         readTimeout: 15000,
         maxRedirects: 0,
       };
-      if (options.headers) requestOptions.header = options.headers as Object;
-      if (options.body) requestOptions.extraData = options.body;
+      const headers = requestHeaders(options.headers);
+      if (Object.keys(headers).length > 0) requestOptions.header = headers as Object;
+      if (options.body !== undefined && options.body !== '') requestOptions.extraData = options.body;
       const response = await request.request(configured.url.replace(/\/$/, '') + path, requestOptions);
-      const body = typeof response.result === 'string' ? response.result : JSON.stringify(response.result);
-      return { status: response.responseCode, body, headers: {} };
+      return { status: response.responseCode, body: responseBody(response), headers: responseHeaders(response.header) };
     } finally {
       request.destroy();
       await isolated.configure({ url: '', allowUntrustedCertificate: false }).catch(() => {});

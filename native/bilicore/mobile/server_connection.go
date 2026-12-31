@@ -223,6 +223,18 @@ func ProbeServerWithPolicy(raw string, allow bool) (string, error) {
 // origin. It deliberately does not touch the active reverse-proxy channel, its
 // cookies, or its sockets. Authentication callers pass bearer credentials in
 // the request headers or body and receive only the bounded response body.
+func responseHeaders(header http.Header) map[string]string {
+	result := map[string]string{}
+	for name, values := range header {
+		lower := strings.ToLower(name)
+		if lower == "set-cookie" || lower == "set-cookie2" {
+			continue
+		}
+		result[name] = strings.Join(values, ", ")
+	}
+	return result
+}
+
 func RequestServer(base, path string, allow bool, method, headersJSON, body string) (string, error) {
 	target, err := serverURL(base)
 	if err != nil {
@@ -272,14 +284,10 @@ func RequestServer(base, path string, allow bool, method, headersJSON, body stri
 	if err != nil {
 		return "", err
 	}
-	resultHeaders := map[string]string{}
-	if contentType := response.Header.Get("Content-Type"); contentType != "" {
-		resultHeaders["Content-Type"] = contentType
-	}
 	return asJSON(map[string]any{
 		"status":  response.StatusCode,
 		"body":    string(data),
-		"headers": resultHeaders,
+		"headers": responseHeaders(response.Header),
 	}), nil
 }
 func probeServer(raw string, allow bool) (string, error) {

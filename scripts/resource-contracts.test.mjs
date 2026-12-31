@@ -44,7 +44,7 @@ test('denied or incomplete WHIP configuration fails without inventing a fallback
 })
 
 test('local movie playback binds movieId while unpublished root previews retain path', async () => {
-  const api = await load('../src/upstream/modules/server-files/serverFilesApi.ts', { '@/lib/api': { apiFetch() {}, getApiUrl() {} } })
+  const api = await load('../src/upstream/modules/server-files/serverFilesApi.ts', { '@/lib/api': { apiFetch() {}, getApiUrl() {}, buildAuthHeaders() { return {} } } })
   assert.equal(api.buildServerFileProxyUrl('uploads:/private-note.txt', 17), '/api/server-files/proxy?movieId=17')
   assert.equal(api.buildServerFileProxyUrl('uploads:/preview.mkv'), '/api/server-files/proxy?path=uploads%3A%2Fpreview.mkv')
 })

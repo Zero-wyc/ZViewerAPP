@@ -171,7 +171,9 @@ func TestOriginalRequestPreservesActiveChannelAndDoesNotForwardCookies(t *testin
 		t.Fatal(err)
 	}
 	defer ConfigureServer("", false)
-	var configured struct{ URL string `json:"url"` }
+	var configured struct {
+		URL string `json:"url"`
+	}
 	if err := json.Unmarshal([]byte(raw), &configured); err != nil {
 		t.Fatal(err)
 	}
@@ -208,6 +210,78 @@ func TestOriginalRequestPreservesActiveChannelAndDoesNotForwardCookies(t *testin
 	close(release)
 	if err := <-active; err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestOriginalRequestPreservesResponseContract(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/headers" {
+			if r.Method != http.MethodPost || r.Header.Get("X-Request-Id") != "fixture-request" {
+				http.Error(w, "request parameters lost", http.StatusBadRequest)
+				return
+			}
+			body, _ := io.ReadAll(r.Body)
+			if string(body) != `{"body":"中文"}` {
+				http.Error(w, "request body lost", http.StatusBadRequest)
+				return
+			}
+			w.Header().Set("Content-Type", "application/json; charset=utf-8")
+			w.Header().Set("X-Trace", "fixture-trace")
+			w.Header().Set("Set-Cookie", "must-not-return")
+			io.WriteString(w, `{"message":"中文响应"}`)
+			return
+		}
+		if r.URL.Path == "/empty" {
+			w.Header().Set("X-Trace", "empty")
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		if r.URL.Path == "/not-modified" {
+			w.Header().Set("X-Trace", "not-modified")
+			w.WriteHeader(http.StatusNotModified)
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer upstream.Close()
+
+	result, err := RequestServer(upstream.URL, "/headers", false, http.MethodPost,
+		`{"X-Request-Id":"fixture-request","Cookie":"must-not-forward"}`, `{"body":"中文"}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var response struct {
+		Status  int               `json:"status"`
+		Body    string            `json:"body"`
+		Headers map[string]string `json:"headers"`
+	}
+	if err := json.Unmarshal([]byte(result), &response); err != nil {
+		t.Fatal(err)
+	}
+	if response.Status != http.StatusOK || response.Body != `{"message":"中文响应"}` || response.Headers["X-Trace"] != "fixture-trace" || response.Headers["Set-Cookie"] != "" {
+		t.Fatalf("response contract = %s", result)
+	}
+
+	for _, path := range []string{"/empty", "/not-modified"} {
+		result, err := RequestServer(upstream.URL, path, false, http.MethodGet, "", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		response = struct {
+			Status  int               `json:"status"`
+			Body    string            `json:"body"`
+			Headers map[string]string `json:"headers"`
+		}{}
+		if err := json.Unmarshal([]byte(result), &response); err != nil {
+			t.Fatal(err)
+		}
+		expected := http.StatusNoContent
+		if path == "/not-modified" {
+			expected = http.StatusNotModified
+		}
+		if response.Status != expected || response.Body != "" {
+			t.Fatalf("%s response contract = %s", path, result)
+		}
 	}
 }
 
