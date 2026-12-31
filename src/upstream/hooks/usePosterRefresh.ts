@@ -7,10 +7,12 @@ export function usePosterRefresh(roomId?: string | null): void {
  useEffect(() => {
   if (!roomId) return
   const controller = new AbortController()
-  const server = getApiUrl()
   let busy = false
+  let pending = false
   const refresh = async () => {
-   if (busy || controller.signal.aborted || getApiUrl() !== server) return
+   if (controller.signal.aborted) return
+   if (busy) { pending = true; return }
+   const server = getApiUrl()
    const before = useRoomStore.getState()
    if (before.roomId !== roomId || !before.movies.some(movie => ['emby', 'jellyfin'].includes(movie.sourceType))) return
    busy = true
@@ -23,11 +25,22 @@ export function usePosterRefresh(roomId?: string | null): void {
     const covers = new Map(data.movies.map(dto => [dto.id, mapDtoToMovie(dto).cover]))
     useRoomStore.setState({ movies: current.movies.map(movie => covers.has(movie.id) ? { ...movie, cover: covers.get(movie.id) } : movie) })
    } catch { /* Keep the last confirmed artwork and login state on network failure. */ }
-   finally { busy = false }
+   finally {
+    busy = false
+    if (pending && !controller.signal.aborted) { pending = false; void refresh() }
+   }
   }
   const interval = window.setInterval(() => void refresh(), 40 * 60 * 1000)
   const visible = () => { if (document.visibilityState === 'visible') void refresh() }
+  const transportChanged = () => { void refresh() }
   document.addEventListener('visibilitychange', visible)
-  return () => { controller.abort(); window.clearInterval(interval); document.removeEventListener('visibilitychange', visible) }
+  window.addEventListener('zviewer:connection-transport-changed', transportChanged)
+  window.addEventListener('zviewer:api-url-changed', transportChanged)
+  return () => {
+   controller.abort(); window.clearInterval(interval)
+   document.removeEventListener('visibilitychange', visible)
+   window.removeEventListener('zviewer:connection-transport-changed', transportChanged)
+   window.removeEventListener('zviewer:api-url-changed', transportChanged)
+  }
  }, [roomId])
 }

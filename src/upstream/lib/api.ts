@@ -196,6 +196,7 @@ export function setCustomApiUrl(url: string): void {
   API_URL = computeApiUrl()
   // 当 socket 未单独配置时，跟随 API 地址变化
   SOCKET_URL = computeSocketUrl()
+  if (typeof Event === 'function' && typeof window.dispatchEvent === 'function') window.dispatchEvent(new Event('zviewer:api-url-changed'))
 }
 
 /** 获取用户设置的自定义 socket.io 地址 */

@@ -4,10 +4,13 @@
 
 ## 当前维护基线（2026-12-31）
 
-- PR #4 的自动检测逻辑继续在 Android 与 HarmonyOS 共享。HarmonyOS 不启用 Android EasyTier 原生插件，检测通过后直接使用隧道地址登录，启动时仍可恢复已保存的服务器、账号会话和房间列表。连接页仅保留最小状态变化，后续整体重写时再调整界面。
-- Android 端组网失败的有限退路、`pendingResume` 隧道恢复、登录期间地址切换排队和本机 HTTPS 证书例外均位于共享 `src/App.tsx`，鸿蒙网页资源通过 `npm run harmony:web` 构建并同步。
-- 本轮 `npm run typecheck`、全部 `test:*` 脚本和 `npm run harmony:web` 通过。没有可用的 `hdc` 或 HarmonyOS 设备，未宣称 HAP 设备组网验收完成。
-- 服务端 PR #69 的隔离本地实例返回了可解析的 `public-settings` 与 EasyTier hint。客户端对 `ready=false` 的 hint 判定为不可组网，继续使用隧道地址。
+- PR #4 的连接、会话恢复、令牌归属、候选服务器和地址状态集中在共享 `src/mobile/useConnectionFlow.ts`。HarmonyOS 不启用 Android EasyTier 原生插件，检测通过后使用稳定的隧道地址登录，启动时显示恢复状态并恢复已保存的服务器、账号会话和房间列表。
+- 共享连接层先隔离探测，再一次性安装通道。组网回环地址不会写入分享链接、房间顶部地址、会话或已保存服务器。组网进行时可以直接使用原地址登录，后台重试不会覆盖手动登录。
+- 账号令牌只发给签发它的服务器。账号会话过期时先尝试续签，续签失败保持账号登录路径。候选删除会清空对应的已填密码和选中地址，换地址后不会复用旧凭据。
+- 鸿蒙网页资源通过 `npm run harmony:web` 构建并同步。Android EasyTier 的版本和清理策略由 Android 原生插件维护，鸿蒙端只使用共享的连接状态与地址策略。
+- EasyTier v2.7.2 与 v2.6.4 的本地互通验证已完成，证据包含双方节点版本、对等连接及经宿主虚拟 IP 转发的 HTTP 200。Android 互通使用临时 x86_64 包，鸿蒙无原生组网设备验收。鸿蒙端不加载 EasyTier 原生库。
+- 登录前读取组网信息的身份策略与启动时机集中在连接 hook 中。当前允许临时游客令牌读取。已有账号先续签并将新令牌交给恢复流程，不降级游客。游客是否可以获取组网密钥属于待定策略。
+- 当前组网只校验共享网络凭据与宿主虚拟 IP，没有绑定宿主节点身份。同组成员冒用宿主虚拟 IP 时，真实宿主离线后可能接管该地址。本地隔离网络已复现，协议层身份校验另行处理。
 - 2026-12-16 排查 `frp-put.com:24478` 证书异常：站点 HTTPS 证书链不受系统信任，但 API 在允许不受信任证书时可正常返回；修复原生兜底探测将严格校验证书结果误报成最终失败的问题。鸿蒙端证书例外由原生 TLS 隧道处理。
 - Android / HarmonyOS 当前维护版本为 2.7.9 / 279，对齐服务端 `v5.6.1`（main `f40da40d`）。NAS 部署独立于客户端构建。
 - 上游对齐默认保留客户端界面。网页端针对移动浏览器的布局、弹层和交互适配仅在明确要求时移植。
@@ -182,7 +185,7 @@
 - 本轮将本地服务端源码由 `v5.3.0`（`3cf39d4e`）更新至上游 `v5.3.2`（`140a8137`），双端版本升至 `2.6.1` / `versionCode 261`；桌面/Linux WebGUI 控制台、爬虫管理端内嵌登录及 Windows CLI 二进制替换均不涉及移动端客户端。
 - **B 站候选 CDN 透传与外部 CLI 登记**：与 Android 共用 `types.ts`、`bilibiliApi.ts`、`cliApi.ts` 与新增的 `cliCandidates.ts`，透传 `videoBackupUrls` / `audioBackupUrls`，并为非内置外部 CLI 路径补齐 `POST /candidates` 候选登记，房间状态与广播仍不写入本机代理 URL。
 - **HarmonyOS 原生代理候选回退**：`BilibiliLocalProxy.ets` 的 `BilibiliHostMedia` 扩展可选双轨候选字段，`registerHostMedia` 保持会话版本与主地址原子校验、校验非法候选类型、经 `allowedCdn` 白名单过滤去重合并（每轨上限 16 条）、备用地址不作为顶级键签发，并同步 `trustedMediaCandidates` 对 `mcdn.bilivideo.cn` / `mountaintoys.cn` 精确与子域降级，使既有 `proxyEndpoint` 多节点换线逻辑覆盖房主直链模式。
-- **验证与构建**：`npm run typecheck` 零错误；全量 466 项客户端测试（含新增 `v532-alignment.test.mjs` 与 `bilibili-native-proxy.test.mjs` 鸿蒙候选过滤/合并/故障换节点用例）与 6 项打包测试全部通过；独立代码审查发现并修复 `cliCandidates.ts` 3 处边界问题。DevEco Hvigor Release `assembleHap` 完成 `CompileArkTS` 与 `SignHap` 且 `build-profile.json5` 已逐字节恢复，双端本地签名包位于 `release/client-v2.6.1/`（HAP 9,725,874 字节，APK 19,339,887 字节，摘要记录于同目录 `SHA256SUMS.txt`）；本轮仅本地构建与提交，未推送 GitHub 或真机联机复测。
+- **验证与构建**：`npm run typecheck` 零错误；全量 466 项客户端测试（含新增 `v532-alignment.test.mjs` 与 `bilibili-native-proxy.test.mjs` 鸿蒙候选过滤/合并/故障换节点用例）与 6 项打包测试全部通过；独立代码审查发现并修复 `cliCandidates.ts` 3 处边界问题。DevEco Hvigor Release `assembleHap` 完成 `CompileArkTS` 与 `SignHap` 且 `build-profile.json5` 已逐字节恢复，双端本地签名包位于 `release/client-v2.6.1/`（HAP 9,725,874 字节，APK 19,339,887 字节，摘要记录于同目录 `SHA256SUMS.txt`）。该次没有执行真机联机复测。
 
 ## 2.6.0 对齐服务端 v5.3.0（2026-11-23，本地构建）
 
@@ -190,7 +193,7 @@
 - **房间昵称与权限**：新增 `displayName.ts` / `roomDisplayNameStore.ts` / `useRoomDisplayName.ts`（按逻辑服务端、身份与房间隔离键），入房 `request-join` 与 `set-display-name` 同步 `viewer-renamed`；新增 `moviePermission.ts` / `useRoomMoviePermission.ts`（先订阅广播再拉取快照，防旧 GET/PUT 覆盖），房主面板在 `.zv-toggle-rows` 中统一以 Switch 提供「允许成员添加影片」，在线观众列表及弹窗支持登录用户与游客逐人点片授权与房管管理。
 - **全网搜片与爬虫刷新**：新增 `crawler/api.ts`（90s/120s 超时、挑战反代地址经 `connectionUrl` 拼接服务端地址、兼容内置 Go 引擎 `completed: true` 验证响应）、`crawler/playback.ts`（写回前校验房间/会话版本/逻辑服务端，并提供忽略签名直链的 `crawlerAwarePlaybackKey` 防重挂载循环）及 `CrawlerSearchModal.tsx`（柔和圆角 8px 芯片、多站验证队列、安全桥接模式外部打开兜底）。`MoviePushPanel` 在 `betaFeaturesEnabled` 下合并顶层「全网搜片」与二级四库单选；房主在 `useWatchTogether` 公共加载路径统一刷新爬虫直链，覆盖手动点片、房管切片、下一部与自动续播。
 - **媒体、全屏与评论打磨**：`apiFetch` 默认 `cache: 'no-store'`；`url-proxy.ts` 识别 `solseed.cn` / `szbdyd.com` / `bilivideo.cn` 并仅对 B 站代理附带 `Referer`；网易云排行榜改为 `playlist`；新增 `portal-host.ts` 与 `isElementFullscreen`，原生全屏下 `Modal` / `RequestNotification` / `message` 自动挂载到全屏宿主；`Slider` 移除宽度/位移过渡消除拖动滞后；`AnnotationToolbar` 新增主题化 `compact` 横排模式；`CommentPanel` 接入房间昵称占位与智能自动滚动（手滚暂停 5 秒恢复 + 统一 Switch）。
-- **验证与构建**：`npm run typecheck` 零错误；全量 455 项客户端测试（含 `v530-alignment.test.mjs` 13 项）与 6 项打包测试全部通过；在 393×852 Chromium（ego-browser）完成房间面板、昵称弹窗、在线用户弹窗、全网搜片四库下拉、搜片选集、人机验证浮层及评论区截图核验；已完成独立代码审查并修复全部核实问题。双端本地签名包位于 `release/client-v2.6.0/`（APK 19,337,767 字节，HAP 9,726,916 字节，摘要记录于同目录 `SHA256SUMS.txt`）；本轮仅本地构建与提交，未推送 GitHub 或真机联机复测。
+- **验证与构建**：`npm run typecheck` 零错误；全量 455 项客户端测试（含 `v530-alignment.test.mjs` 13 项）与 6 项打包测试全部通过；在 393×852 Chromium（ego-browser）完成房间面板、昵称弹窗、在线用户弹窗、全网搜片四库下拉、搜片选集、人机验证浮层及评论区截图核验；已完成独立代码审查并修复全部核实问题。双端本地签名包位于 `release/client-v2.6.0/`（APK 19,337,767 字节，HAP 9,726,916 字节，摘要记录于同目录 `SHA256SUMS.txt`）。设备联机复测范围见对应记录。
 
 ## 2.5.5 一起听音乐库导航（2026-11-21）
 
@@ -403,11 +406,11 @@ ArkWeb 与 Android 共用 `src/upstream/hooks/useFullMediaNames.ts` 和 `compone
 
 浏览器真实组件检查覆盖 320–1280px 宽、375–1440px 高、16/22/24px 字号与深浅 UI/相反应用主题，另覆盖 26px 顶部和 28px 底部安全区。检查通过：无横向溢出、方形封面、音量可达、横屏两栏互不重叠、大屏上下留白均衡；网易云 11 项和 B站 12 项工具均保留 44px 区域；队列弹出不被工具栏裁剪；切歌/播放、主题色开关状态、UI 深浅翻转、平板歌词视图与横竖方向切换通过。这些是隔离模拟数据的浏览器组件证据，不代表原生系统栏、联网播放或真机后台音频验收。
 
-TypeScript/Vite 生产构建、双端网页资源同步、Android Debug APK 和 HarmonyOS Debug HAP 构建通过。测试包位于 `release/music-adaptive-20261023/`：`ZViewer-Android-2.1.10-music-adaptive-debug.apk`（78,383,029 字节）与 `ZViewer-HarmonyOS-2.1.10-music-adaptive-debug-unsigned.hap`（14,463,491 字节），最终包各计算一次 SHA256 并保存同目录摘要。保持 2.1.10 / 220；Android 为独立 `.debug` 包，鸿蒙为未签名包。未安装、未推送、未发布，未构建 iOS。
+TypeScript/Vite 生产构建、双端网页资源同步、Android Debug APK 和 HarmonyOS Debug HAP 构建通过。测试包位于 `release/music-adaptive-20261023/`：`ZViewer-Android-2.1.10-music-adaptive-debug.apk`（78,383,029 字节）与 `ZViewer-HarmonyOS-2.1.10-music-adaptive-debug-unsigned.hap`（14,463,491 字节），最终包各计算一次 SHA256 并保存同目录摘要。保持 2.1.10 / 220；Android 为独立 `.debug` 包，鸿蒙为未签名包。未安装设备，未构建 iOS。
 
 ### 2026-10-23 一起听沉浸播放器与自适应布局
 
-本轮最终 TypeScript/Vite、网页资源同步、Android Debug APK 与 HarmonyOS Debug HAP 构建通过。安装包位于 `release/music-immersive-20261023/`：`ZViewer-Android-2.1.10-music-ui-debug.apk`（79,615,712 字节）和 `ZViewer-HarmonyOS-2.1.10-music-ui-debug-unsigned.hap`（14,461,623 字节）。版本保持 2.1.10 / 220；Android 为独立 `.debug` 应用，鸿蒙包未签名；最终包各计算一次 SHA256，记录在同目录 `SHA256SUMS.txt`。未安装设备、未推送或发布。
+本轮最终 TypeScript/Vite、网页资源同步、Android Debug APK 与 HarmonyOS Debug HAP 构建通过。安装包位于 `release/music-immersive-20261023/`：`ZViewer-Android-2.1.10-music-ui-debug.apk`（79,615,712 字节）和 `ZViewer-HarmonyOS-2.1.10-music-ui-debug-unsigned.hap`（14,461,623 字节）。版本保持 2.1.10 / 220；Android 为独立 `.debug` 应用，鸿蒙包未签名；最终包各计算一次 SHA256，记录在同目录 `SHA256SUMS.txt`。未安装设备。
 
 完整播放器展开后，移动端覆盖整个视口并隐藏房间顶栏；Android/HarmonyOS 通过 `useMusicOverlayImmersive` 申请系统栏沉浸显示，收起动画结束或组件卸载时恢复。该显示租约与一起看的显示队列共用代次，旧清理不能覆盖新播放器的全屏状态；不旋转或解锁用户当前方向。右上收起按钮固定 44px 并避让安全区，系统返回在离房确认前先收起播放器。
 
@@ -520,7 +523,7 @@ npm run harmony:web
 
 ## 本次整理与后续记录
 
-2026-11-03：回收19份阶段文档、一次性UI验证目录、2份未引用OBS预览夹具、7个构建输出/缓存目录及12份散落日志/截图，共约567MiB，已核对回收站记录及数据。三端指南保留；维护回归161项、TypeScript和指南/项目入口链接检查通过。旧本地分支、stash及macOS同步引用先保留为本地 `archive/*` tag，再清理旧引用；本地仅保留main、无stash。正式包、依赖、签名和有效测试保留，未推送或构建新包。
+2026-11-03：回收19份阶段文档、一次性UI验证目录、2份未引用OBS预览夹具、7个构建输出/缓存目录及12份散落日志/截图，共约567MiB，已核对回收站记录及数据。三端指南保留；维护回归161项、TypeScript和指南/项目入口链接检查通过。旧本地分支、stash及macOS同步引用先保留为本地 `archive/*` tag，再清理旧引用；本地仅保留main、无stash。正式包、依赖、签名和有效测试保留，或构建新包。
 
 2026-10-23仅做上游源码同步、客户端测试/缓存清理、文档整合及命令入口维护。未构建APK/HAP/IPA，未启动或修改NAS服务。清理前的版本/测试历史可通过Git查询；后续功能修复同时维护Android和HarmonyOS两份文档，具体设备型号、OS、角色、网络、版本与未通过项必须据实填写。
 
@@ -599,7 +602,7 @@ HarmonyOS 保留 ArkWeb、NetworkKit 与现有原生桥接；直播不进入本�
 
 ## 2.3.8 / 238 Piik 适配（2026-11-07，本地构建）
 
-按 [执行文档](https://github.com/Zero-wyc/ZViewerAPP/blob/83cf464b8a3badd1bfe3c5876714fa3f0c1478dc/docs/server-5.2.1-screen-share-adaptation-2026-11-07.md) 实施，服务端合同固定为本地 `130ca3fb` / v5.2.1。用户明确选择不支持旧服务端：2.3.8 的共享和语音只使用 `piik-v24`，LiveKit token、组件安装和旧语音管理请求不再进入运行流程，已删除 `livekit-client` 依赖。一起看、一起听与 OBS 分支保留。版本为 2.3.8 / 238，签名包在 `release/client-v2.3.8/`；本轮仅本地提交，未推送或发布 Release。
+按 [执行文档](https://github.com/Zero-wyc/ZViewerAPP/blob/83cf464b8a3badd1bfe3c5876714fa3f0c1478dc/docs/server-5.2.1-screen-share-adaptation-2026-11-07.md) 实施，服务端合同固定为本地 `130ca3fb` / v5.2.1。用户明确选择不支持旧服务端：2.3.8 的共享和语音只使用 `piik-v24`，LiveKit token、组件安装和旧语音管理请求不再进入运行流程，已删除 `livekit-client` 依赖。一起看、一起听与 OBS 分支保留。版本为 2.3.8 / 238，签名包在 `release/client-v2.3.8/`；
 
 ### 合同与源码
 
@@ -631,7 +634,7 @@ HarmonyOS 保留 ArkWeb、NetworkKit 与现有原生桥接；直播不进入本�
 
 用户授权将下节本地验证版的源码推送到 `Zero-wyc/ZViewerAPP` 的 main，并发布 `client-v2.3.7`，标题为 **ZViewer-Client V2.3.7**。发行包含 Android APK、HarmonyOS HAP 与 `SHA256SUMS.txt`，复用下节最终签名包及构建记录，不重新构建或计算包摘要；GitHub 自动源码归档对应发行标签，不另打 Source Code 附件。
 
-README、更新记录和双端维护文档同步到正式发行状态。下节“仅本地提交、未推送或发布”的描述保留构建阶段历史，本节记录后续发行结果。354 项客户端回归、Go 全量测试、go vet、加速续期与成员同步验证沿用下节证据；本轮未新增 ArkWeb 实体设备验收，iOS 仍为 2.3.6 / build 40，NAS 未部署。
+README、更新记录和双端维护文档同步到正式发行状态。下节记录构建验证，本节记录发行结果。354 项客户端回归、Go 全量测试、go vet、加速续期与成员同步验证沿用下节证据；本轮未新增 ArkWeb 实体设备验收，iOS 仍为 2.3.6 / build 40，NAS 未部署。
 
 ## 2.3.7 / 237 服务端对齐（2026-11-06，本地验证版）
 
@@ -647,7 +650,7 @@ README、更新记录和双端维护文档同步到正式发行状态。下节�
 
 验证：354 项客户端回归（维护 168、B站 77、工具栏 8、对齐 101，其中新增长会话 23）及 TypeScript/Vite 通过；最新服务端 Go 全量测试、`go vet` 和生产后端构建通过。隔离数据库与真实 Socket.IO 使用客户端实际握手函数，六秒 access TTL 连续两轮到期保持连接，验证准入拒绝、成员查询、房管任免和重连身份。真实客户端页面在一起听模式、未开设置面板时同步房管，并在清空测试页面成员状态后由定时快照修复，期间断连次数为零。默认视口 DOM/样式检查验证菜单玻璃文字和悬停居中；Ego 窗口最小化，未取得截图，跨视口模拟结果未计入验收。
 
-Android / HarmonyOS 2.3.7 / 237 最终签名安装包位于 `release/client-v2.3.7/`，双端构建、版本与签名校验通过，每个最终包仅在构建时计算一次 SHA256。HarmonyOS 沿用 `com.zviewer.mobile`、最低 6.1 / API 23 及既有签名，Release `debug=false`；ArkTS 原生代理、音频路由与后台租约未改写。构建后已恢复不含私有签名信息的 `build-profile.json5`。源码仅本地提交，未推送或发布 Release，NAS 未部署。ADB/HDC 无在线设备，未新增 ArkWeb 实体设备播放、长时间后台或双实体设备同步验收。
+Android / HarmonyOS 2.3.7 / 237 最终签名安装包位于 `release/client-v2.3.7/`，双端构建、版本与签名校验通过，每个最终包仅在构建时计算一次 SHA256。HarmonyOS 沿用 `com.zviewer.mobile`、最低 6.1 / API 23 及既有签名，Release `debug=false`；ArkTS 原生代理、音频路由与后台租约未改写。构建后已恢复不含私有签名信息的 `build-profile.json5`。NAS 未部署。ADB/HDC 无在线设备，未新增 ArkWeb 实体设备播放、长时间后台或双实体设备同步验收。
 
 ## 2.3.6 / 236 IPv6 服务器连接（2026-11-03）
 
@@ -700,7 +703,7 @@ Socket 到期续期、三次有界重试、踢出与关房保护，OBS FLV 持�
 
 版本保持 2.3.3 / 233。共享播放器修复恢复次数终身耗尽和无截止时间的问题：正常播放推进 15 秒后重置预算，每轮最多四次、全过程最多 60 秒；手动画质保留选择并刷新，静默卡顿 20 秒触发恢复。挂载与解析可取消，旧房间、账号、影片或画质任务不能污染新状态。心跳与新观众完整同步使用稳定进度和用户暂停意图，恢复后广播最新便携源；过期音视频地址、多 SIDX 与字节区间同时修复。
 
-ArkTS `BilibiliLocalProxy` 为每个候选请求补齐 `finally` 销毁，下游关闭、错误及发送失败立即取消上游，结算等待并忽略迟到回调。控制栏和中间双击共用显式播放意图，恢复中暂停立即同步，挂载完成不会自动续播。246 项回归、类型检查与双端签名构建通过；Pura 90 Pro（7.0 / API 26）原生模拟器三轮中断恢复及最终包手动 720P 恢复暂停补测通过，未做 6.1 实体机验收。安装包在 `release/bilibili-recovery-20261030/`，每包一次 SHA256；实施入口及证据边界见 [B站恢复修复记录](https://github.com/Zero-wyc/ZViewerAPP/blob/d9852ce453f37c06048a91026cf2d22357fa7bac/docs/bilibili-watch-recovery-2026-10-30.md)。本轮仅本地构建与提交，未推送或发布 Release；iOS 未构建，NAS 与服务端未修改。
+ArkTS `BilibiliLocalProxy` 为每个候选请求补齐 `finally` 销毁，下游关闭、错误及发送失败立即取消上游，结算等待并忽略迟到回调。控制栏和中间双击共用显式播放意图，恢复中暂停立即同步，挂载完成不会自动续播。246 项回归、类型检查与双端签名构建通过；Pura 90 Pro（7.0 / API 26）原生模拟器三轮中断恢复及最终包手动 720P 恢复暂停补测通过，未做 6.1 实体机验收。安装包在 `release/bilibili-recovery-20261030/`，每包一次 SHA256；实施入口及证据边界见 [B站恢复修复记录](https://github.com/Zero-wyc/ZViewerAPP/blob/d9852ce453f37c06048a91026cf2d22357fa7bac/docs/bilibili-watch-recovery-2026-10-30.md)。iOS 未构建，NAS 与服务端未修改。
 
 ## 2.3.3 / 233 正式发行（2026-10-29）
 
@@ -712,7 +715,7 @@ ArkTS `BilibiliLocalProxy` 为每个候选请求补齐 `finally` 销毁，下游
 
 本次安装包包含下节此前未构建的横屏、封面、图标和歌词渐隐修订，版本保持 2.3.3（233）。TypeScript/Vite 构建、161 项维护回归和 8 项工具栏/音质回归通过；受控真实组件验证 393×852、320×568、852×393、720×320 的页脚位置、歌词填充、按钮唯一性与无溢出，实际点击确认罗马音和翻译行能显示、隐藏并恢复。393×852 与 320×568 的歌词面板顶部均等于内容区起点 84 CSS px，下方歌曲信息无重叠。检查记录位于仓库外 `tools/portrait-lyric-footer-20261029/checks.json`；截图接口超时，回退捕获也未获得有效画面，本次不计入截图或真机 ArkWeb 验收。
 
-HarmonyOS 签名 Release HAP 已构建，交付路径 `release/client-v2.3.3-portrait-lyrics-20261029/ZViewer-Client-2.3.3-harmonyos.hap`；同目录提供安卓签名 APK 与构建日志。原签名辅助脚本在 Windows PowerShell 5 下将普通编译警告视为终止错误，改用本机 PowerShell 7 执行后构建成功；构建后 `build-profile.json5` 已逐字节恢复。每个最终安装包仅计算一次 SHA256，记录在 `SHA256SUMS.txt`。本次仅本地构建和提交，未推送或发布 GitHub Release。
+HarmonyOS 签名 Release HAP 已构建，交付路径 `release/client-v2.3.3-portrait-lyrics-20261029/ZViewer-Client-2.3.3-harmonyos.hap`；同目录提供安卓签名 APK 与构建日志。原签名辅助脚本在 Windows PowerShell 5 下将普通编译警告视为终止错误，改用本机 PowerShell 7 执行后构建成功；构建后 `build-profile.json5` 已逐字节恢复。每个最终安装包仅计算一次 SHA256，记录在 `SHA256SUMS.txt`。
 
 ## 2.3.3 横屏与图标补充修订（2026-10-29，未构建）
 
@@ -736,7 +739,7 @@ TypeScript/Vite、161 项维护测试及 8 项工具栏测试通过；双端签�
 
 三种常用播放模式轮换，兼容旧房间的按顺序播放/B站推荐连播并移入更多菜单；观众保留只读模式图标、控制权说明和申请回执，审批改为大按钮卡片。成员入口合并房主/本人/在线观众，展示同步回执；服务端未提供的其他用户头像或房主姓名使用文字头像/房主占位，不推断个人资料。设置分为外观与默认折叠的高级，歌词改为文字加粗淡化，音质移至独立页脚，网易云喜欢状态统一缓存并保护迟到响应。
 
-TypeScript/Vite、161 项维护回归与 8 项工具栏回归通过。浏览器在 393×852 和 852×393 检查真实页面；受控真实组件另验证观众申请、审批、清空取消/确认、完整队列排序载荷和管理权限。Android/HarmonyOS Release 签名构建通过，安装包及一次 SHA256 在忽略目录 release/client-v2.3.3/。这些是浏览器、受控组件和构建结果，不等于真机触摸/后台播放或双实体设备同步验收。本轮本地提交，未推送或发布 Release，iOS 未修改或构建。
+TypeScript/Vite、161 项维护回归与 8 项工具栏回归通过。浏览器在 393×852 和 852×393 检查真实页面；受控真实组件另验证观众申请、审批、清空取消/确认、完整队列排序载荷和管理权限。Android/HarmonyOS Release 签名构建通过，安装包及一次 SHA256 在忽略目录 release/client-v2.3.3/。这些是浏览器、受控组件和构建结果，不等于真机触摸/后台播放或双实体设备同步验收。iOS 未修改或构建。
 
 ## 2.3.2 / 232 音量均衡与B站分P（2026-10-27）
 
@@ -754,7 +757,7 @@ B站多P按CID、每P名称与实际时长逐首导入队列，现有上一首�
 
 服务端指定目录最终同步至上游 `6d3c64b`，PR #36 已合入；收尾相对测试基线 `067b0fd` 仅新增 GitCode 发布脚本。按用户提供的「浏览器转码」截图，在影片「播放设置」内复用同一个 PlaybackOptionButton 胶囊组件增加 Emby/Jellyfin「服务器中转」，仅内网挂载隐藏。切换保存 directLink、稳定条目/版本 URL、格式及音轨，兼容 ms / MediaSourceId；最终 CDN 地址仅用于起播，不持久化。起播及观众重载刷新 movie-source，修复旧 HLS 格式和过期地址路径；复用已有保存/应用、播放位置和迟到请求保护，失败重试保留原模式。
 
-详见 [最新服务端对齐记录](https://github.com/Zero-wyc/ZViewerAPP/blob/d9852ce453f37c06048a91026cf2d22357fa7bac/docs/server-client-alignment-latest-2026-10-27.md)。120 项回归、TypeScript/Vite、双端签名 Release 构建及签名验证通过，临时鸿蒙签名配置已恢复；浏览器真实片单检查同款样式、320/420px 容器、双向保存与失败重试、版本保留、内网隐藏和观众禁用。安装包及各一次 SHA256 在忽略目录 release/client-v2.3.1/。本轮仅本地提交，未推送/发布、未部署 NAS、未新增 ArkWeb 实体设备听音验收，iOS 未修改或构建。音量均衡仍为可选未移植功能。
+详见 [最新服务端对齐记录](https://github.com/Zero-wyc/ZViewerAPP/blob/d9852ce453f37c06048a91026cf2d22357fa7bac/docs/server-client-alignment-latest-2026-10-27.md)。120 项回归、TypeScript/Vite、双端签名 Release 构建及签名验证通过，临时鸿蒙签名配置已恢复；浏览器真实片单检查同款样式、320/420px 容器、双向保存与失败重试、版本保留、内网隐藏和观众禁用。安装包及各一次 SHA256 在忽略目录 release/client-v2.3.1/。本轮未部署 NAS、未新增 ArkWeb 实体设备听音验收，iOS 未修改或构建。音量均衡仍为可选未移植功能。
 
 ## 2.3.0 / 230 亮度与投屏音量手势（2026-10-27）
 
@@ -768,7 +771,7 @@ B站多P按CID、每P名称与实际时长逐首导入队列，现有上一首�
 
 一起看移除控制栏及“更多”菜单的隐藏按钮与旧隐藏模式。单击视频显隐控制栏；左侧双击后退 15 秒、右侧前进 15 秒、中部播放/暂停，普通窗口和全屏均适用。横向拖动预览进度、松手提交一次；右半边纵向滑动调本机播放器音量。观众仍申请控制，房主沿用同步链；多指、取消、换源、权限变化与卸载不提交迟到跳转。关闭 ArtPlayer 默认触摸跳转，touch-action 仅作用于视频表面，保留设置面板滚动；一起听手势未改。
 
-97 项维护回归、TypeScript/Vite、Android 与 HarmonyOS Release 签名构建通过，版本统一 2.2.8 / 229；签名验证通过，鸿蒙临时配置已恢复。实际播放器组件在浏览器中解码 180 秒合成视频并完成显隐、双击、拖动、音量、控制按钮、全屏与观众本地不越权检查。原生桥和房间请求为受控边界；adb / hdc 无设备，没有新增真机触摸/听音或实际多端同步验收。安装包及各一次 SHA256 在忽略目录 release/watch-gestures-20261027/。未推送/发布、未部署 NAS、未修改或构建 iOS。
+97 项维护回归、TypeScript/Vite、Android 与 HarmonyOS Release 签名构建通过，版本统一 2.2.8 / 229；签名验证通过，鸿蒙临时配置已恢复。实际播放器组件在浏览器中解码 180 秒合成视频并完成显隐、双击、拖动、音量、控制按钮、全屏与观众本地不越权检查。原生桥和房间请求为受控边界；adb / hdc 无设备，没有新增真机触摸/听音或实际多端同步验收。安装包及各一次 SHA256 在忽略目录 release/watch-gestures-20261027/。未部署 NAS、未修改或构建 iOS。
 
 ## 2.2.7 / 228 OBS 观众兼容修复（2026-10-26，正式发布）
 
@@ -805,7 +808,7 @@ scripts/login-session.test.mjs 执行实际 App 的登录/退出处理器，覆�
 
 验证：74 项客户端维护回归通过（封面 10 项）；含队列身份保留、旧代理、路径前缀、本机连接通道变更和系统媒体地址。隔离 Go 服务与两个 Socket.IO 客户端验证入队、广播/get-state、新落库，图片代理实测 200 image/jpeg、53,737 字节。浏览器真实 PlayerCardFace 解码 781×439；真实 useSystemMediaSession 在受控原生桥边界传出相同 URL，独立 HTTP 读取成功；尚未新增 Android/HarmonyOS 实体设备通知栏/锁屏验收。
 
-TypeScript/Vite、Android Debug APK 与 HarmonyOS 未签名 Debug HAP 构建通过，版本统一 2.2.3 / 224。安装包在忽略目录 release/music-artwork-20261026/，每个最终包仅计算一次 SHA256。GUI 同步位置 E:/Codex-bulid/zviewer-windows-x64-GUI；保留配置、数据库与证书。未发布、未推送、未操作 NAS、未修改或构建 iOS。一次性验证文件在仓库外 tools/music-artwork-20261026/。
+TypeScript/Vite、Android Debug APK 与 HarmonyOS 未签名 Debug HAP 构建通过，版本统一 2.2.3 / 224。安装包在忽略目录 release/music-artwork-20261026/，每个最终包仅计算一次 SHA256。GUI 同步位置 zviewer-windows-x64-GUI；保留配置、数据库与证书。未发布、未操作 NAS、未修改或构建 iOS。一次性验证文件在仓库外 tools/music-artwork-20261026/。
 
 ## 2.2.2 / 223 服务端 Go 合同对齐（2026-10-26，本地验证版）
 
@@ -820,7 +823,7 @@ TypeScript/Vite、Android Debug APK 与 HarmonyOS 未签名 Debug HAP 构建通�
 
 验证：TypeScript/Vite、既有 66 项维护与新增 3 项对齐回归通过；Android Debug APK（独立 .debug）和 HarmonyOS 未签名 Debug HAP 编译通过。浏览器受控接口确认离线提示、账号保留、恢复后二维码图像加载；真实 useWatchTogether 配合受控媒体加载器确认影片转预览清理次数为 0。Ego 窗口最小化导致截图不可用，未登记截图验收。服务端 Go 全套测试、权限矩阵、旧库增量迁移、26 组合同检查通过；189 条路由探测只证明路径存在。随包 NCM 实际取得 key/PNG、轮询 801，未扫码登录。
 
-安装包位于忽略目录 release/alignment-20261026/，每个最终包仅计算一次 SHA256。没有设备安装/实体设备媒体验收，没有发布 Release、推送源码、提交服务端 PR 或连接 NAS。GUI 更新位置为 E:/Codex-bulid/zviewer-windows-x64-GUI，保留原数据库、配置与证书。
+安装包位于忽略目录 release/alignment-20261026/，每个最终包仅计算一次 SHA256。没有设备安装/实体设备媒体验收，没有发布 Release、推送源码、提交服务端 PR 或连接 NAS。GUI 更新位置为 zviewer-windows-x64-GUI，保留原数据库、配置与证书。
 
 ## 2026-10-26 服务端接口增量检查
 
@@ -864,7 +867,7 @@ TypeScript/Vite、Android Debug APK 与 HarmonyOS 未签名 Debug HAP 构建通�
 | 双端包 | Android Debug assembleDebug、HarmonyOS Debug assembleHap 均通过，网页资源来自同一 Vite 输出；鸿蒙 HTML 按 sync-web 注入桥接后检查。Android 为 `com.zviewer.mobile.debug` / API 24，鸿蒙为 `com.zviewer.mobile` / 6.1.0(23)。两端保持 2.2.0 / 221。 |
 | 鸿蒙签名 | 本轮没有注入签名材料，输出 debug=true 的 unsigned HAP；未经有效签名不能直接安装。编译成功不能代替 ArkWeb 运行或实体设备验收。 |
 | 浏览器 | 真实 RoomInfoPanel/WebrtcWatchPage 在本机夹具中完成内网提醒及确认复制、公网与原生回环地址还原、video 静音事件更新按钮和开声提示检查；远端轨道为模拟状态，无真实解码或听音结论。 |
-| 尚未完成 | adb / hdc 无设备；本轮未新增真机验收、未推送/发布 Release、未部署 NAS、未修改或构建 iOS。旧 2.2.0 用户验收只覆盖当时发布代码。 |
+| 尚未完成 | adb / hdc 无设备；本轮未新增真机验收、/发布 Release、未部署 NAS、未修改或构建 iOS。旧 2.2.0 用户验收只覆盖当时发布代码。 |
 
 命令入口：共享代码执行 `npm run test:maintenance`、`npm run android:sync`；同一次 Vite 输出再运行 `node ZV-HarmonyOS/scripts/sync-web.mjs`。在 `ZV-HarmonyOS/` 工作目录中使用本机 DevEco 工具，执行 `hvigorw --mode module -p product=default -p module=entry@default -p buildMode=debug assembleHap --no-daemon`。本机通过 `DEVECO_SDK_HOME`、`NODE_HOME` 指定已安装的 SDK/Node，不把路径或签名材料写入工程；在客户端根目录执行 Hvigor 会因缺少 `hvigor/hvigor-config.json5` 失败。
 

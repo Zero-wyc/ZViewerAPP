@@ -267,10 +267,14 @@ export class ServerConnection {
     this.server = server;
     return { url: localBase + target.pathname.replace(/\/$/, '') };
   }
-  async probe(raw: string): Promise<ProbeResult> {
+  async probe(raw: string, allowUntrustedCertificate: boolean = false): Promise<ProbeResult> {
     const request = http.createHttp();
+    // A separate instance owns its listener, TLS policy and empty cookie jar.
+    // Closing it never touches the currently selected server or its requests.
+    const isolated: ServerConnection | null = allowUntrustedCertificate ? new ServerConnection() : null;
     try {
-      const response = await request.request(raw.replace(/\/$/, '') + '/api/auth/public-settings', { method: http.RequestMethod.GET, usingCache: false, connectTimeout: 6000, readTimeout: 6000, maxRedirects: 0 });
+      const base = isolated ? (await isolated.configure({ url: raw, allowUntrustedCertificate })).url : raw;
+      const response = await request.request(base.replace(/\/$/, '') + '/api/auth/public-settings', { method: http.RequestMethod.GET, usingCache: false, connectTimeout: 6000, readTimeout: 6000, maxRedirects: 0 });
       let result: PublicResponse;
       try { result = JSON.parse(typeof response.result === 'string' ? response.result : '') as PublicResponse; }
       catch (_error) { return { ok: false, code: 'response', status: response.responseCode }; }
@@ -285,11 +289,14 @@ export class ServerConnection {
       if (/2300007/.test(detail)) return { ok: false, code: 'port_unavailable' };
       // HTTP ports can close/reset a TLS handshake without a specific TLS
       // error. Require a valid public HTTP API before classifying that failure.
-      if (raw.startsWith('https:')) {
+      if (!allowUntrustedCertificate && raw.startsWith('https:')) {
         const plain = await this.probe(raw.replace(/^https:/, 'http:'));
         if (plain.ok) return { ok: false, code: 'tls_unavailable' };
       }
       return { ok: false, code: 'network' };
-    } finally { request.destroy(); }
+    } finally {
+      request.destroy();
+      if (isolated) await isolated.configure({ url: '', allowUntrustedCertificate: false });
+    }
   }
 }

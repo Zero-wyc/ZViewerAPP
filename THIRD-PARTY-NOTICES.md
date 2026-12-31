@@ -41,7 +41,7 @@ Versions are pinned in `native/bilicore/go.mod` and `go.sum`.
 
 ## EasyTier
 
-The Android arm64 EasyTier binaries are from EasyTier v2.6.4, downloaded from
+The Android arm64 EasyTier binaries are from EasyTier v2.7.2, downloaded from
 the official EasyTier release and packaged from its Magisk arm64 distribution.
 They are distributed under the GNU Lesser General Public License v3.0. The
 full license text is included at `public/licenses/EasyTier-LGPL-3.0.txt`.

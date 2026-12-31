@@ -62,7 +62,7 @@ public class EasyTierPlugin extends Plugin {
     private static final long READY_TIMEOUT_MS = 15000L;
     private static final long CLI_TIMEOUT_MS = 2000L;
     private static final long POLL_INTERVAL_MS = 300L;
-    private static final long REFRESH_INTERVAL_MS = 2000L;
+    private static final long REFRESH_INTERVAL_MS = 5000L;
     private static final int OUTPUT_LIMIT = 30;
     private static final int OUTPUT_LINE_LIMIT = 512;
     private static final int CLI_OUTPUT_LIMIT = 256 * 1024;
@@ -81,6 +81,7 @@ public class EasyTierPlugin extends Plugin {
     private String message = "";
     private int pid = 0;
     private Process process = null;
+    private File configFile = null;
     private int rpcPort = 0;
     private long generation = 0;
     private boolean stopping = false;
@@ -100,11 +101,14 @@ public class EasyTierPlugin extends Plugin {
     @Override
     protected void handleOnDestroy() {
         Process proc;
+        File config;
         Context context = null;
         synchronized (lock) {
             destroyed = true;
             proc = process;
             process = null;
+            config = configFile;
+            configFile = null;
             generation++;
             stopping = true;
             state = "stopped";
@@ -114,18 +118,22 @@ public class EasyTierPlugin extends Plugin {
             pid = 0;
             rpcPort = 0;
         }
-        if (proc != null) {
-            terminate(proc);
-        }
         try { context = appContext(); } catch (Exception ignored) { /* best effort */ }
-        if (context != null) {
-            clearStoredProcessPid(context, processPid(proc));
-            cleanupStaleProcess(context, coreBinary());
-        }
+        final Context cleanupContext = context;
+        final Process cleanupProcess = proc;
+        final File cleanupConfig = config;
+        Thread cleanup = new Thread(() -> {
+            if (cleanupProcess != null) terminate(cleanupProcess);
+            if (cleanupContext != null) {
+                int cleanupPid = processPid(cleanupProcess);
+                if (cleanupPid > 0) clearStoredProcessPid(cleanupContext, cleanupPid);
+                cleanupStaleProcess(cleanupContext, coreBinary());
+            }
+            deleteConfigFile(cleanupConfig != null ? cleanupConfig : defaultConfigFile(cleanupContext));
+        }, "easytier-destroy-cleanup");
+        cleanup.setDaemon(true);
+        cleanup.start();
         worker.shutdownNow();
-        try { worker.awaitTermination(500, TimeUnit.MILLISECONDS); } catch (InterruptedException error) {
-            Thread.currentThread().interrupt();
-        }
         super.handleOnDestroy();
     }
 
@@ -162,10 +170,13 @@ public class EasyTierPlugin extends Plugin {
         worker.execute(() -> {
             Process proc;
             int stoppedPid;
+            File stoppedConfig;
             synchronized (lock) {
                 proc = process;
                 stoppedPid = pid;
+                stoppedConfig = configFile;
                 process = null;
+                configFile = null;
                 generation++;
                 stopping = true;
                 state = "stopped";
@@ -176,7 +187,9 @@ public class EasyTierPlugin extends Plugin {
                 rpcPort = 0;
             }
             if (proc != null) terminate(proc);
-            clearStoredProcessPid(appContext(), stoppedPid);
+            if (stoppedPid > 0) clearStoredProcessPid(appContext(), stoppedPid);
+            cleanupStaleProcess(appContext(), coreBinary());
+            deleteConfigFile(stoppedConfig != null ? stoppedConfig : defaultConfigFile(appContext()));
             call.resolve(snapshot());
         });
     }
@@ -199,6 +212,7 @@ public class EasyTierPlugin extends Plugin {
             }
         }
         cleanupStaleProcess(context, core);
+        deleteConfigFile(defaultConfigFile(context));
 
         String networkName = data.optString("networkName", "").trim().toLowerCase(Locale.ROOT);
         String networkSecret = data.optString("networkSecret", "").trim();
@@ -245,13 +259,13 @@ public class EasyTierPlugin extends Plugin {
             failStart(call, "无法创建组网目录");
             return;
         }
-        File configFile = new File(dir, "config.toml");
+        File configPath = new File(dir, "config.toml");
         String config = buildToml(
             instanceId(context), hostName(), networkName, networkSecret, peers,
             hostVirtualIP, hostPort, listenPort, forward
         );
         try {
-            writeConfig(configFile, config);
+            writeConfig(configPath, config);
         } catch (IOException error) {
             failStart(call, "写入组网配置失败");
             return;
@@ -261,7 +275,7 @@ public class EasyTierPlugin extends Plugin {
         try {
             ProcessBuilder builder = new ProcessBuilder(
                 core.getAbsolutePath(),
-                "-c", configFile.getAbsolutePath(),
+                "-c", configPath.getAbsolutePath(),
                 "-r", "127.0.0.1:" + rpc
             );
             builder.redirectErrorStream(true);
@@ -284,6 +298,7 @@ public class EasyTierPlugin extends Plugin {
             generation++;
             gen = generation;
             process = proc;
+            configFile = configPath;
             state = "starting";
             forwardPort = forward;
             virtualIp = "";
@@ -310,6 +325,7 @@ public class EasyTierPlugin extends Plugin {
             pid = 0;
             rpcPort = 0;
         }
+        deleteConfigFile(defaultConfigFile(appContext()));
         call.reject(text);
     }
 
@@ -413,7 +429,10 @@ public class EasyTierPlugin extends Plugin {
                     message = "EasyTier 进程已退出：" + failureText(lastError, exitCode);
                 }
             }
-            if (current) clearStoredProcessPid(appContext(), processPid(proc));
+            if (current) {
+                clearStoredProcessPid(appContext(), processPid(proc));
+                deleteConfigFile(defaultConfigFile(appContext()));
+            }
         }, "easytier-exit");
         thread.setDaemon(true);
         thread.start();
@@ -458,6 +477,7 @@ public class EasyTierPlugin extends Plugin {
                 if (timedOut) {
                     terminate(proc);
                     clearStoredProcessPid(appContext(), processPid(proc));
+                    deleteConfigFile(defaultConfigFile(appContext()));
                 }
                 return;
             }
@@ -774,6 +794,15 @@ public class EasyTierPlugin extends Plugin {
             sb.append("bind_addr = ").append(tomlEscape("127.0.0.1:" + forwardPort)).append('\n');
             sb.append("dst_addr = ").append(tomlEscape(hostVirtualIP + ":" + hostPort)).append('\n');
         }
+        // no_tun maps this node's virtual IP to loopback services. Deny
+        // peer-initiated input and subnet proxying. EasyTier tracks responses
+        // to our outbound requests, so the host port-forward keeps working.
+        for (int chainType : new int[] { 1, 3 }) {
+            sb.append("\n[[acl.acl_v1.chains]]\n");
+            sb.append("name = \"mobile-private-").append(chainType).append("\"\n");
+            sb.append("chain_type = ").append(chainType).append('\n');
+            sb.append("enabled = true\ndefault_action = 2\nrules = []\n");
+        }
         sb.append("\n[flags]\n");
         sb.append("no_tun = true\n");
         sb.append("bind_device = false\n");
@@ -823,6 +852,16 @@ public class EasyTierPlugin extends Plugin {
             file.setReadable(true, true);
             file.setWritable(true, true);
         } catch (SecurityException ignored) { /* owner-only is best effort */ }
+    }
+
+    private static File defaultConfigFile(Context context) {
+        return context == null ? null : new File(context.getFilesDir(), "easytier/config.toml");
+    }
+
+    private static void deleteConfigFile(File file) {
+        if (file != null && file.isFile()) {
+            try { file.delete(); } catch (SecurityException ignored) { /* best effort */ }
+        }
     }
 
     private static boolean tcpFree(String host, int port) {

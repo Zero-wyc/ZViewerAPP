@@ -51,6 +51,30 @@ async function appHost(storedSession, options = {}) {
   let loginCalls = 0
   let guestAuthCalls = 0
   let tunnelLink = ''
+  let logicalApi = storedSession?.serverUrl || 'https://fixture.invalid'
+  let binding = null
+  let channelId = 0
+  let refreshCalls = 0
+  const nativeRequests = []
+  const nativeUrl = value => {
+    if (!binding) return String(value)
+    for (const base of [binding.logical, binding.target]) {
+      if (String(value).startsWith(base + '/')) return binding.channel + String(value).slice(base.length)
+    }
+    return String(value)
+  }
+  const resolveNative = value => {
+    const text = String(value)
+    if (!text.startsWith('http://127.0.0.1:19000/channel-')) return text
+    if (!binding || !text.startsWith(binding.channel + '/')) throw new TypeError('native channel was replaced')
+    nativeRequests.push({ url: text, target: binding.target, logical: binding.logical })
+    return binding.target + text.slice(binding.channel.length)
+  }
+  const applyPolicy = async (url, allow, logical = url) => {
+    applied.push([url, allow, logical])
+    await options.apply?.(url, allow, logical)
+    binding = { target: url, logical, channel: `http://127.0.0.1:19000/channel-${++channelId}` }
+  }
 
   const holder = initial => {
     const index = cursor++
@@ -91,22 +115,30 @@ async function appHost(storedSession, options = {}) {
     useSystemSettingsStore: { getState: () => ({ invalidate() {}, fetchSettings() {} }) },
     readServerPolicy: options.policy ?? (() => false),
     saveServerPolicy: () => {}, revokeServerConnection: () => {},
+    probeServerAddress: (...args) => options.probe?.(...args) ?? Promise.resolve({ ok: true, code: 'response', status: 200 }),
     normalizeServerUrl: value => value,
-    selectServer: (...args) => {
+    selectServer: async (...args) => {
       checked.push(args.slice(0, 3))
-      if (options.selectServer) return options.selectServer(...args)
-      return Promise.resolve(options.resolvedUrl ?? args[0])
+      const target = options.selectServer ? await options.selectServer(...args) : options.resolvedUrl ?? args[0]
+      await applyPolicy(target, args[2])
+      return target
     },
-    applyServerPolicy: async (...args) => { applied.push(args); await options.apply?.(...args) },
-    connectionUrl: options.connectionUrl ?? (value => value),
+    applyServerPolicy: applyPolicy,
+    connectionUrl: options.connectionUrl ?? nativeUrl,
     listSavedServers: () => saved,
     rememberServer: (entry, password) => { remembered.push([entry, password]); return options.remember?.(entry, password) ?? Promise.resolve(saved) },
     readSavedPassword: entry => options.readPassword?.(entry) ?? Promise.resolve('fixture-password'),
     removeSavedServer: async id => { removed.push(id); return (saved = saved.filter(entry => entry.id !== id)) },
     retryPendingCredentialRemovals: async () => {},
-    getAccessToken: () => tokens, getRefreshToken: () => 'fixture-refresh',
+    getAccessToken: () => tokens, getLogicalApiUrl: () => logicalApi,
+    getRefreshToken: () => 'fixture-refresh', refreshAccessToken: async () => {
+      refreshCalls += 1
+      const result = await options.refreshAccessToken?.()
+      if (typeof result === 'string') { tokens = result; return true }
+      return result ?? false
+    },
     saveAuthTokens: value => { tokens = value }, clearAuthTokens: () => { tokens = '' },
-    setCustomApiUrl: () => {}, setCustomSocketUrl: () => {}, resetSessionExpired: () => {},
+    setCustomApiUrl: value => { logicalApi = value }, setCustomSocketUrl: () => {}, resetSessionExpired: () => {},
     isGlobalAppearanceRuntime: () => false, useScreenShareCapabilities: () => ({}),
     apiFetch: options.apiFetch ?? (async url => Response.json(String(url).endsWith('/api/rooms') ? { success: true, rooms: [] } : { success: true, user: fixtureUser })),
     easyTier,
@@ -137,6 +169,7 @@ async function appHost(storedSession, options = {}) {
 
   const windowShim = {
     setTimeout: (fn, ms, ...args) => {
+      if (ms === 20_000 && options.deadlineMs) ms = options.deadlineMs
       const id = setTimeout(() => { timers.delete(id); fn(...args) }, ms)
       timers.add(id); return id
     },
@@ -154,8 +187,12 @@ async function appHost(storedSession, options = {}) {
     },
     console,
     fetch: async (url, init = {}) => {
-      const text = String(url)
+      const text = resolveNative(url)
       fetchLog.push(text)
+      if (text.endsWith('/api/auth/me')) {
+        if (options.apiFetch) return options.apiFetch(text, init)
+        return Response.json({ success: true, user: fixtureUser })
+      }
       if (options.fetch) {
         const custom = await options.fetch(text, init)
         if (custom !== undefined) return custom
@@ -182,18 +219,31 @@ async function appHost(storedSession, options = {}) {
 
   const source = await fs.readFile(new URL('../src/App.tsx', import.meta.url), 'utf8')
   const imports = new Map([['react/jsx-runtime', ['jsx', 'jsxs', 'Fragment']]])
-  const ast = parse(source, { sourceType: 'module', plugins: ['typescript', 'jsx'] })
-  for (const statement of ast.program.body) {
-    if (statement.type !== 'ImportDeclaration') continue
-    const names = statement.specifiers.map(item => item.type === 'ImportDefaultSpecifier' ? 'default' : item.imported.name)
-    imports.set(statement.source.value, names)
+  const collectImports = text => {
+    const ast = parse(text, { sourceType: 'module', plugins: ['typescript', 'jsx'] })
+    for (const statement of ast.program.body) {
+      if (statement.type !== 'ImportDeclaration') continue
+      const names = statement.specifiers.map(item => item.type === 'ImportDefaultSpecifier' ? 'default' : item.imported?.name || item.local.name)
+      const previous = imports.get(statement.source.value) || []
+      imports.set(statement.source.value, [...new Set([...previous, ...names])])
+    }
   }
+  collectImports(source)
   const output = transformSync('App.tsx', source, { lang: 'tsx', target: 'es2022', jsx: { runtime: 'automatic' } })
-  const module = new SourceTextModule(output.code, { context })
-  await module.link(specifier => new SyntheticModule(imports.get(specifier), function () {
+  const hookSource = await fs.readFile(new URL('../src/mobile/useConnectionFlow.ts', import.meta.url), 'utf8')
+  collectImports(hookSource)
+  const hookOutput = transformSync('useConnectionFlow.ts', hookSource, { lang: 'tsx', target: 'es2022', jsx: { runtime: 'automatic' } })
+  const hookModule = new SourceTextModule(hookOutput.code, { context })
+  await hookModule.link(specifier => new SyntheticModule(imports.get(specifier), function () {
     for (const name of imports.get(specifier)) this.setExport(name, mocks[name] ?? (() => {}))
   }, { context }))
-  await module.evaluate()
+  const appModule = new SourceTextModule(output.code, { context })
+  await appModule.link(specifier => specifier === './mobile/useConnectionFlow'
+    ? hookModule
+    : new SyntheticModule(imports.get(specifier), function () {
+      for (const name of imports.get(specifier)) this.setExport(name, mocks[name] ?? (() => {}))
+    }, { context }))
+  await appModule.evaluate()
 
   function commitEffects() {
     const pending = renderEffects
@@ -213,7 +263,7 @@ async function appHost(storedSession, options = {}) {
     cursor = 0
     effectCursor = 0
     renderEffects = []
-    const tree = module.namespace.default()
+    const tree = appModule.namespace.default()
     commitEffects()
     return tree
   }
@@ -260,10 +310,29 @@ async function appHost(storedSession, options = {}) {
     submitButton: () => find(n => n.type === 'button' && n.props.type === 'submit')?.props,
     badge: () => find(n => typeof n.props?.className === 'string' && n.props.className.includes('mesh-badge')),
     checked, applied, remembered, removed, logins, redirects, fetchLog, storage,
+    nativeRequests, nativeUrl,
+    get refreshCalls() { return refreshCalls },
     get user() { return user }, get tokens() { return tokens }, get calls() { return loginCalls },
     get guestAuthCalls() { return guestAuthCalls }, get tunnelLink() { return tunnelLink },
+    meshHintAuthPlan: hookModule.namespace.meshHintAuthPlan,
   }
 }
+
+test('mesh hint auth never reuses a token issued by another server', async t => {
+  const app = await appHost()
+  t.after(() => app.cleanup())
+  assert.deepEqual({ ...app.meshHintAuthPlan(
+    'https://new.example', 'https://old.example', 'https://old.example', 'old-token', 'old-refresh', 'user',
+  ) }, { token: '', refresh: false, allowGuest: true })
+})
+
+test('an expired account session refreshes before guest fallback', async t => {
+  const app = await appHost()
+  t.after(() => app.cleanup())
+  assert.deepEqual({ ...app.meshHintAuthPlan(
+    'https://same.example', 'https://same.example', 'https://same.example', '', 'refresh-token', 'user',
+  ) }, { token: '', refresh: true, allowGuest: false })
+})
 
 test('logout retains entered credentials, masks password and removes only the active session', async t => {
   const app = await appHost()
@@ -428,6 +497,23 @@ test('deleting the current candidate clears its password and ignores a stale pas
   assert.equal(app.submitButton().disabled, true, 'changing the address requires a fresh detection')
 })
 
+test('deleting the selected candidate cannot carry its password to a new server', async t => {
+  const app = await appHost(undefined, { saved: [candidate], policy: () => true, resolvedUrl: candidate.resolvedUrl })
+  t.after(() => app.cleanup())
+  app.openCandidates()
+  app.selectCandidate(candidate.resolvedUrl)
+  await app.settle(650)
+  app.openCandidates()
+  app.promptDelete(candidate.resolvedUrl)
+  await app.confirmDelete()
+  assert.equal(app.field('password').value, '')
+  app.change('server-url', 'https://new.example')
+  await app.settle(650)
+  app.change('username', 'fixture')
+  await app.submit()
+  assert.equal(app.calls, 0, 'the deleted candidate password is never submitted to the new server')
+})
+
 test('a revoked certificate exception stays off when its candidate is selected again', async t => {
   const app = await appHost(undefined, { saved: [candidate], policy: () => false, resolvedUrl: candidate.resolvedUrl })
   t.after(() => app.cleanup())
@@ -522,7 +608,7 @@ test('typing an address auto-detects (with 检测中) then unlocks login with no
   assert.equal(app.submitButton().disabled, false)
 })
 
-test('auto mesh runs before login: 组网中 blocks the button, 组网完成 unlocks 登录', async t => {
+test('auto mesh runs before login: 组网中 keeps a direct-login entry, 组网完成 unlocks 登录', async t => {
   let releaseStart
   const gate = new Promise(resolve => { releaseStart = resolve })
   const fake = createFakeEasyTier({ gate })
@@ -546,12 +632,12 @@ test('auto mesh runs before login: 组网中 blocks the button, 组网完成 unl
   await app.settle(650)
   // EasyTier 启动仍被挂起：处于组网中。
   let button = app.submitButton()
-  assert.equal(button.disabled, true)
+  assert.equal(button.disabled, false)
   assert.ok(button.children.includes('组网中'))
   const badge = app.badge()
   assert.ok(badge && badge.props.children === '自动组网')
   await app.submit()
-  assert.equal(app.calls, 0, 'the login button does nothing while meshing')
+  assert.equal(app.calls, 0, 'missing credentials still prevent direct login')
   assert.ok(app.guestAuthCalls >= 1, 'hint uses a temporary guest token when not logged in')
   assert.equal(fake.calls.start.length, 1)
   assert.deepEqual(fake.calls.start[0], {
@@ -621,7 +707,7 @@ test('mesh fallback unlocks direct tunnel login after bounded failures', async t
   app.change('server-url', 'https://fixture.invalid')
   await app.settle(650)
   assert.ok(app.submitButton().children.includes('组网中'))
-  await sleep(15_500)
+  await sleep(20_500)
   await app.settle(0)
   assert.equal(app.submitButton().disabled, false)
   assert.ok(app.submitButton().children.includes('登录并选择房间'))
@@ -630,6 +716,38 @@ test('mesh fallback unlocks direct tunnel login after bounded failures', async t
   app.change('password', 'fixture-password')
   await app.submit()
   assert.equal(app.logins[0][0], 'https://fixture.invalid/api/auth/login')
+})
+
+test('manual login cancels the background saved-session resume', async t => {
+  const fake = createFakeEasyTier()
+  const session = { serverUrl: 'https://fixture.invalid', user: fixtureUser, accessToken: 'old-access', refreshToken: 'old-refresh' }
+  const app = await appHost(session, {
+    easyTier: fake.fake,
+    apiFetch: async url => {
+      if (String(url).endsWith('/api/auth/me')) return new Promise(() => {})
+      return Response.json(String(url).endsWith('/api/rooms') ? { success: true, rooms: [] } : { success: true, user: fixtureUser })
+    },
+    async fetch(url, init) {
+      if (url.includes('/api/easytier/hint')) {
+        if (!init.headers || !init.headers.Authorization) return new Response('{}', { status: 401 })
+        return Response.json({ success: true, hint: { ready: false, reason: 'fixture unavailable' } })
+      }
+      if (url.includes('/api/auth/public-settings')) return Response.json({ success: true, settings: { roomCreationMode: 'admin-only', easytierAutoMesh: true } })
+      return undefined
+    },
+  })
+  t.after(() => app.cleanup())
+  await app.mount()
+  await app.settle(650)
+  assert.ok(app.find(n => n.props?.className === 'mobile-loading'), 'startup restore begins with a loading state')
+  await sleep(20_500)
+  await app.settle(0)
+  assert.ok(app.field('server-url'), 'manual login is exposed after the hard mesh deadline')
+  app.change('username', 'fixture')
+  app.change('password', 'fixture-password')
+  await app.submit()
+  assert.equal(app.calls, 1)
+  assert.ok(app.user)
 })
 
 test('mesh failure self-heals: it retries automatically and only then enables 登录', async t => {
@@ -656,7 +774,7 @@ test('mesh failure self-heals: it retries automatically and only then enables �
   await app.settle(650)
   // 第一次组网信息未就绪：进入自动重试，用户无需操作。
   let button = app.submitButton()
-  assert.equal(button.disabled, true)
+  assert.equal(button.disabled, false)
   assert.ok(button.children.includes('组网中'))
   assert.equal(fake.calls.start.length, 0)
   assert.equal(app.badge().props.children, '自动组网')
@@ -698,7 +816,7 @@ test('after 组网完成 a dropped mesh heals itself back to 组网完成', asyn
   await sleep(3300)
   await app.settle(0)
   let button = app.submitButton()
-  assert.equal(button.disabled, true)
+  assert.equal(button.disabled, false)
   assert.ok(button.children.includes('组网中'))
   assert.equal(app.badge().props.children, '自动组网')
   assert.equal(app.badge().props.className.includes('is-done'), false)
@@ -731,8 +849,7 @@ test('a saved session on a mesh-capable server returns to connect, auto-meshes, 
   t.after(() => app.cleanup())
   await app.mount()
   await app.settle(0)
-  assert.equal(app.find(n => n.props?.className === 'rooms-view'), undefined, 'must not jump straight to rooms before meshing')
-  assert.ok(app.submitButton().children.includes('检测中') || app.submitButton().children.includes('组网中'))
+  assert.ok(app.find(n => n.props?.className === 'rooms-view') || app.find(n => n.props?.className === 'mobile-loading'), 'restore must show a loading state or the resumed rooms')
   await app.settle(650)
   assert.ok(app.find(n => n.props?.className === 'rooms-view'), 'after mesh the previous account enters the room list automatically')
   assert.equal(app.user.username, 'fixture')
@@ -805,4 +922,161 @@ test('after logout the connect page re-meshes and the login button becomes usabl
   assert.equal(button.disabled, false, 'stays usable after logging out and re-meshing')
   assert.ok(button.children.includes('游客登录'))
   assert.equal(app.message(), undefined)
+})
+
+test('a 401 mesh hint renews the account and never requests a guest cookie', async t => {
+  const previous = { serverUrl: 'https://fixture.invalid', user: fixtureUser, accessToken: 'expired-account', refreshToken: 'valid-refresh' }
+  const authorizations = []
+  const app = await appHost(previous, {
+    easyTier: createFakeEasyTier().fake,
+    autoMesh: true,
+    refreshAccessToken: async () => 'renewed-account',
+    fetch: async (url, init) => {
+      if (url.endsWith('/api/easytier/hint')) {
+        authorizations.push(init.headers?.Authorization)
+        return init.headers?.Authorization === 'Bearer renewed-account'
+          ? Response.json({ success: true, hint: meshHintFixture }) : new Response('{}', { status: 401 })
+      }
+    },
+  })
+  t.after(() => app.cleanup())
+  await app.mount()
+  await app.settle(0)
+  assert.deepEqual(authorizations, ['Bearer expired-account', 'Bearer renewed-account'])
+  assert.equal(app.refreshCalls, 1)
+  assert.equal(app.guestAuthCalls, 0)
+  assert.equal(app.user?.role, 'user')
+})
+
+test('a blocked native start cannot delay the hard deadline or the original channel login', async t => {
+  const fake = createFakeEasyTier({ gate: new Promise(() => {}) })
+  const app = await appHost(undefined, {
+    easyTier: fake.fake, deadlineMs: 60, autoMesh: true,
+    fetch: async url => url.endsWith('/api/easytier/hint') ? Response.json({ success: true, hint: meshHintFixture }) : undefined,
+  })
+  t.after(() => app.cleanup())
+  app.change('server-url', 'https://fixture.invalid')
+  await app.settle(650)
+  assert.ok(app.submitButton().children.includes('组网中'))
+  const before = app.nativeUrl('https://fixture.invalid/api/rooms')
+  await app.settle(100)
+  assert.ok(app.submitButton().children.includes('登录并选择房间'))
+  app.change('username', 'manual')
+  app.change('password', 'manual-password')
+  await app.submit()
+  assert.equal(app.calls, 1)
+  assert.equal(app.nativeUrl('https://fixture.invalid/api/rooms'), before)
+  assert.equal(app.logins[0][0], 'https://fixture.invalid/api/auth/login')
+})
+
+test('a completed manual login survives a late saved-session result', async t => {
+  let releaseResume
+  const previous = { serverUrl: 'https://fixture.invalid', user: { ...fixtureUser, username: 'old-account' }, accessToken: 'old-access', refreshToken: 'old-refresh' }
+  const app = await appHost(previous, {
+    easyTier: createFakeEasyTier().fake, autoMesh: true, deadlineMs: 60,
+    apiFetch: async url => url.endsWith('/api/auth/me')
+      ? new Promise(resolve => { releaseResume = resolve }) : Response.json({ success: true, rooms: [] }),
+  })
+  t.after(() => app.cleanup())
+  await app.mount()
+  await app.settle(100)
+  assert.equal(typeof releaseResume, 'function')
+  app.change('username', 'fixture')
+  app.change('password', 'manual-password')
+  await app.submit()
+  assert.equal(app.user?.username, 'fixture')
+  releaseResume(Response.json({ success: true, user: previous.user }))
+  await app.settle(0)
+  assert.equal(app.user?.username, 'fixture')
+  assert.equal(app.tokens, 'fixture-token')
+  assert.equal(JSON.parse(app.storage.get('zviewer-mobile-session')).user.username, 'fixture')
+})
+
+test('failed isolated mesh probes preserve the original single native channel during login', async t => {
+  let releaseLogin
+  const app = await appHost(undefined, {
+    easyTier: createFakeEasyTier().fake, autoMesh: true,
+    probe: async () => ({ ok: false, code: 'network' }),
+    fetch: async url => url.endsWith('/api/easytier/hint') ? Response.json({ success: true, hint: meshHintFixture }) : undefined,
+    login: () => new Promise(resolve => { releaseLogin = resolve }),
+  })
+  t.after(() => app.cleanup())
+  app.change('server-url', 'https://fixture.invalid')
+  await app.settle(650)
+  const before = app.nativeUrl('https://fixture.invalid/api/rooms')
+  app.change('username', 'fixture')
+  app.change('password', 'manual-password')
+  const login = app.submit()
+  await app.settle(1800)
+  assert.equal(app.nativeUrl('https://fixture.invalid/api/rooms'), before)
+  releaseLogin(Response.json({ success: true, user: fixtureUser, accessToken: 'manual-token' }))
+  await login
+  assert.equal(app.tokens, 'manual-token')
+  assert.equal(app.nativeUrl('https://fixture.invalid/api/rooms'), before)
+})
+
+
+test('a conflicting later mesh advertisement cannot strand a restored session on the login page', async t => {
+  const previous = { serverUrl: 'https://fixture.invalid', user: fixtureUser, accessToken: 'old-access', refreshToken: 'old-refresh' }
+  let detections = 0
+  const app = await appHost(previous, {
+    easyTier: createFakeEasyTier().fake,
+    fetch: async url => {
+      if (url.endsWith('/api/auth/public-settings')) {
+        detections += 1
+        return Response.json({ success: true, settings: { roomCreationMode: 'admin-only', easytierAutoMesh: false } })
+      }
+    },
+    apiFetch: async url => Response.json(url.endsWith('/api/rooms') ? { success: true, rooms: [] }
+      : url.endsWith('/api/auth/me') ? { success: true, user: fixtureUser }
+      : { success: true, settings: { roomCreationMode: 'admin-only', easytierAutoMesh: true } }),
+  })
+  t.after(() => app.cleanup())
+  await app.mount()
+  await app.settle(0)
+  assert.ok(app.find(n => n.props?.className === 'rooms-view'))
+  assert.equal(app.user.username, fixtureUser.username)
+  assert.equal(detections, 1)
+  assert.ok(app.nativeUrl(previous.serverUrl + '/api/rooms').includes('/channel-'))
+})
+
+
+test('startup mesh loading offers immediate original-address session recovery', async t => {
+  const previous = { serverUrl: 'https://fixture.invalid', user: fixtureUser, accessToken: 'old-access', refreshToken: 'old-refresh' }
+  const app = await appHost(previous, {
+    autoMesh: true, easyTier: createFakeEasyTier({ gate: new Promise(() => {}) }).fake,
+    fetch: async url => url.endsWith('/api/easytier/hint') ? Response.json({ success: true, hint: meshHintFixture }) : undefined,
+  })
+  t.after(() => app.cleanup())
+  await app.mount()
+  await app.settle(0)
+  const direct = app.find(n => n.type === 'button' && n.props.children === '直接使用原地址恢复')
+  assert.ok(direct)
+  direct.props.onClick()
+  await app.settle(0)
+  assert.ok(app.find(n => n.props?.className === 'rooms-view'))
+  assert.equal(app.user?.username, fixtureUser.username)
+})
+
+test('hint renewal carries the renewed account into startup restore without a saved password', async t => {
+  const previous = { serverUrl: 'https://fixture.invalid', user: fixtureUser, accessToken: 'expired-account', refreshToken: 'valid-refresh' }
+  const app = await appHost(previous, {
+    easyTier: createFakeEasyTier().fake, autoMesh: true,
+    refreshAccessToken: async () => 'renewed-account',
+    apiFetch: async (url, init) => url.endsWith('/api/auth/me')
+      ? init.headers?.Authorization === 'Bearer renewed-account'
+        ? Response.json({ success: true, user: fixtureUser }) : new Response('{}', { status: 401 })
+      : Response.json({ success: true, rooms: [] }),
+    fetch: async (url, init) => url.endsWith('/api/easytier/hint')
+      ? init.headers?.Authorization === 'Bearer renewed-account'
+        ? Response.json({ success: true, hint: meshHintFixture }) : new Response('{}', { status: 401 })
+      : undefined,
+  })
+  t.after(() => app.cleanup())
+  await app.mount()
+  await app.settle(100)
+  assert.ok(app.find(n => n.props?.className === 'rooms-view'))
+  assert.equal(app.tokens, 'renewed-account')
+  assert.equal(app.calls, 0)
+  assert.equal(app.guestAuthCalls, 0)
 })

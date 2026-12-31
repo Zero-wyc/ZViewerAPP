@@ -43,3 +43,25 @@ test('LAN-only EasyTier hints retain their peer, while mixed hints discard LAN-o
   const mixed = mesh.hintToStartConfig({ ...base, peers: ['tcp://192.168.1.10:11010', 'tcp://203.0.113.10:11010'] })
   assert.deepEqual(mixed.peers, ['tcp://203.0.113.10:11010'])
 })
+
+
+test('Android mesh config denies unsolicited input and subnet proxying with EasyTier ACL', async () => {
+  const source = await fs.readFile(new URL('../ZV-Android/app/src/main/java/com/zviewer/mobile/EasyTierPlugin.java', import.meta.url), 'utf8')
+  assert.ok(source.includes('new int[] { 1, 3 }'), 'both Inbound and Forward chains are protected')
+  assert.ok(source.includes('[[acl.acl_v1.chains]]'))
+  assert.ok(source.includes('default_action = 2'), 'the unmatched action is Drop')
+  assert.ok(source.includes('rules = []'), 'no peer-initiated services are allowed')
+})
+
+test('Android mesh private config is excluded from backup and destroy cleanup is asynchronous', async () => {
+  const base = new URL('../ZV-Android/app/src/main/', import.meta.url)
+  for (const name of ['res/xml/backup_rules.xml', 'res/xml/data_extraction_rules.xml']) {
+    const source = await fs.readFile(new URL(name, base), 'utf8')
+    assert.match(source, /<exclude domain="file" path="easytier/)
+  }
+  const source = await fs.readFile(new URL('java/com/zviewer/mobile/EasyTierPlugin.java', base), 'utf8')
+  assert.match(source, /REFRESH_INTERVAL_MS = 5000L/)
+  assert.match(source, /easytier-destroy-cleanup/)
+  assert.match(source, /cleanup\.start\(\)/)
+  assert.match(source, /cleanupStaleProcess\(appContext\(\), coreBinary\(\)\)/)
+})

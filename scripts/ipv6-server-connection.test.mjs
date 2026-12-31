@@ -27,31 +27,29 @@ const ipv6 = '2001:db8:1234:5678:abcd:ef01:2345:6789'
 
 for (const platform of ['android', 'harmony']) {
   test(`${platform}: strict TLS diagnosis cannot override a working exception or permit plain HTTP`, async () => {
-    const calls = [], requests = []
+    const calls = [], probes = []
     const configure = async policy => {
       calls.push(policy)
       return { url: 'http://127.0.0.1:9876/channel/edge' }
     }
-    const probe = async () => ({ ok: false, code: 'certificate_untrusted' })
+    const probe = async policy => {
+      probes.push(policy)
+      if (!policy.allowUntrustedCertificate) return { ok: false, code: 'certificate_untrusted' }
+      return { ok: probes.length === 2, code: 'response', status: probes.length === 2 ? 200 : 502 }
+    }
     const connection = await loadModule('../src/platform/serverConnection.ts', {
       '@capacitor/core': { registerPlugin: () => ({ configure, probe }) },
       './runtime': { getRuntimePlatform: () => platform, getHarmonyBridge: () => ({ configureServerConnection: configure, probeServerConnection: probe }) },
       './connectionTransport': transport, '../mobile/serverUrl': serverUrl,
-    }, { AbortSignal, fetch: async (url, options) => {
-      requests.push({ url, options })
-      if (requests.length === 1) return new Response(null, { status: 502 })
-      if (requests.length === 3) return Response.json({ success: true, settings: { registrationMode: 'open' } })
-      throw new TypeError('tunnel closed')
-    } })
+    }, { AbortSignal, fetch: async () => { throw new Error('native selection must use its isolated probe') } })
     const select = allow => connection.selectServer('example.org:8443/edge', 'auto', allow, new AbortController().signal)
     try {
       await assert.rejects(select(false), /HTTPS 证书验证失败/)
       assert.equal(await select(true), 'https://example.org:8443/edge')
-      await assert.rejects(select(true), /已启用证书例外/)
-      assert.deepEqual(calls.map(p => p.allowUntrustedCertificate), [false, true, true])
-      assert.ok(calls.every(p => p.url.startsWith('https:')))
-      assert.equal(requests.length, 5)
-      assert.ok(requests.every(r => r.url === 'http://127.0.0.1:9876/channel/edge/api/auth/public-settings' && r.options.credentials === 'omit' && r.options.redirect === 'error'))
+      await assert.rejects(select(true), /ZViewer 接口/)
+      assert.deepEqual(calls.map(p => p.allowUntrustedCertificate), [true])
+      assert.deepEqual(probes.map(p => p.allowUntrustedCertificate), [false, true, true])
+      assert.ok([...calls, ...probes].every(p => p.url.startsWith('https:')))
     } finally { transport.clearConnectionTransport() }
   })
 }
@@ -84,7 +82,7 @@ test('IPv6 API, media and WebSocket URLs round trip through one native transport
   } finally { transport.clearConnectionTransport() }
 })
 
-async function loadHarmonyConnection() {
+async function loadHarmonyConnection(options = {}) {
   const servers = [], remotes = []
   function remote(tls) {
     const listeners = new Map()
@@ -113,7 +111,8 @@ async function loadHarmonyConnection() {
       const server = {
         async listen() {},
         async getLocalAddress() { return { address: '127.0.0.1', port: 9876 } },
-        async close() {},
+        closed: false,
+        async close() { this.closed = true },
         on(name, callback) { listeners.set(name, callback) },
         connect(local) { listeners.get('connect')(local) },
       }
@@ -122,7 +121,10 @@ async function loadHarmonyConnection() {
     },
   }
   const module = await loadModule('../ZV-HarmonyOS/entry/src/main/ets/services/ServerConnection.ets', {
-    '@kit.NetworkKit': { socket, http: {} },
+    '@kit.NetworkKit': { socket, http: {
+      RequestMethod: { GET: 'GET' },
+      createHttp: () => ({ request: (...args) => options.request?.(...args), destroy() {} }),
+    } },
     '@kit.ArkTS': {
       url: { URL },
       util: { TextEncoder, TextDecoder: class { decodeWithStream(data) { return new TextDecoder().decode(data) } } },
@@ -204,5 +206,27 @@ for (const scheme of ['https', 'http']) test(`Harmony ${scheme} Piik cookie resp
   deleted.receive('HTTP/1.1 200 OK\r\nSet-Cookie: zv_piik_site=fixture; Path=/signal; Max-Age=0; Expires=Fri, 01 Jan 2100 00:00:00 GMT; Secure\r\nContent-Length: 0\r\n\r\n')
   await new Promise(resolve => setImmediate(resolve))
   assert.equal((await request('/signal')).sent.join('').includes('Cookie:'), false)
+  await connection.configure({ url: '', allowUntrustedCertificate: false })
+})
+
+
+test('Harmony certificate-exception probe owns a separate channel and leaves the selected one open', async () => {
+  let probed
+  const { connection, servers } = await loadHarmonyConnection({
+    request: async (address, options) => {
+      probed = { address, options }
+      return { responseCode: 200, result: JSON.stringify({ success: true, settings: { registrationMode: 'open' } }) }
+    },
+  })
+  await connection.configure({ url: 'https://active.example', allowUntrustedCertificate: false })
+  const result = await connection.probe('https://candidate.example/edge', true)
+  assert.equal(result.ok, true)
+  assert.equal(servers.length, 2)
+  assert.equal(servers[0].closed, false, 'the current channel must survive the probe')
+  assert.equal(servers[1].closed, true, 'the isolated channel must be reclaimed')
+  assert.ok(probed.address.startsWith('http://127.0.0.1:9876/'))
+  assert.ok(probed.address.endsWith('/edge/api/auth/public-settings'))
+  assert.equal(probed.options.maxRedirects, 0)
+  assert.equal(probed.options.header, undefined, 'no bearer or cookie is attached')
   await connection.configure({ url: '', allowUntrustedCertificate: false })
 })

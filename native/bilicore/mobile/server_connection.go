@@ -25,6 +25,12 @@ var connectionServer *http.Server
 var connectionTransport *http.Transport
 var connectionSockets = map[net.Conn]bool{}
 
+type connectionSnapshot struct {
+	server    *http.Server
+	transport *http.Transport
+	sockets   map[net.Conn]bool
+}
+
 func serverURL(raw string) (*url.URL, error) {
 	u, err := url.Parse(raw)
 	if err != nil || u == nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
@@ -33,36 +39,48 @@ func serverURL(raw string) (*url.URL, error) {
 	return u, nil
 }
 
-func stopConnectionLocked() {
-	if connectionServer != nil {
-		connectionServer.Close()
-		connectionServer = nil
+func stopConnectionLocked() *connectionSnapshot {
+	previous := &connectionSnapshot{server: connectionServer, transport: connectionTransport, sockets: connectionSockets}
+	connectionServer = nil
+	connectionTransport = nil
+	connectionSockets = map[net.Conn]bool{}
+	return previous
+}
+
+func closeConnection(previous *connectionSnapshot) {
+	if previous == nil {
+		return
 	}
-	if connectionTransport != nil {
-		connectionTransport.CloseIdleConnections()
-		connectionTransport = nil
+	if previous.server != nil {
+		previous.server.Close()
 	}
-	for conn := range connectionSockets {
+	if previous.transport != nil {
+		previous.transport.CloseIdleConnections()
+	}
+	connectionMu.Lock()
+	sockets := make([]net.Conn, 0, len(previous.sockets))
+	for conn := range previous.sockets {
+		sockets = append(sockets, conn)
+	}
+	connectionMu.Unlock()
+	for _, conn := range sockets {
 		conn.Close()
 	}
-	connectionSockets = map[net.Conn]bool{}
 }
 
 // Each transport has a single immutable origin. Never install a global TLS exception.
 func ConfigureServer(raw string, allow bool) (string, error) {
 	if raw == "" && !allow {
 		connectionMu.Lock()
-		defer connectionMu.Unlock()
-		stopConnectionLocked()
+		previous := stopConnectionLocked()
+		connectionMu.Unlock()
+		closeConnection(previous)
 		return asJSON(map[string]any{"url": ""}), nil
 	}
 	target, err := serverURL(raw)
 	if err != nil {
 		return "", err
 	}
-	connectionMu.Lock()
-	defer connectionMu.Unlock()
-	stopConnectionLocked()
 	if allow && target.Scheme != "https" {
 		return "", fmt.Errorf("证书例外仅适用于 HTTPS")
 	}
@@ -168,23 +186,40 @@ func ConfigureServer(raw string, allow bool) (string, error) {
 		proxy.ServeHTTP(w, r)
 	})
 	server := &http.Server{Handler: handler, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 30 * time.Second}
+	localSockets := map[net.Conn]bool{}
 	server.ConnState = func(conn net.Conn, state http.ConnState) {
 		connectionMu.Lock()
 		defer connectionMu.Unlock()
 		if state == http.StateClosed {
-			delete(connectionSockets, conn)
+			delete(localSockets, conn)
 		} else {
-			connectionSockets[conn] = true
+			localSockets[conn] = true
 		}
 	}
+	connectionMu.Lock()
+	previous := stopConnectionLocked()
 	connectionServer = server
 	connectionTransport = transport
+	connectionSockets = localSockets
+	connectionMu.Unlock()
+	closeConnection(previous)
 	go server.Serve(listener)
 	return asJSON(map[string]any{"url": local + strings.TrimRight(target.EscapedPath(), "/"), "origin": origin}), nil
 }
 
-// Probe has no jar, Authorization or redirect following. Classification gates HTTP fallback.
+// ProbeServer has no jar, Authorization or redirect following. It never changes
+// the active reverse-proxy channel.
 func ProbeServer(raw string) (string, error) {
+	return probeServer(raw, false)
+}
+
+// ProbeServerWithPolicy is the isolated probe used before installing a new
+// channel. The TLS exception is scoped to this request only.
+func ProbeServerWithPolicy(raw string, allow bool) (string, error) {
+	return probeServer(raw, allow)
+}
+
+func probeServer(raw string, allow bool) (string, error) {
 	target, err := serverURL(raw)
 	if err != nil {
 		return "", err
@@ -195,6 +230,7 @@ func ProbeServer(raw string) (string, error) {
 	request, _ := http.NewRequestWithContext(ctx, http.MethodGet, target.String(), nil)
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.Proxy = nil
+	transport.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12, InsecureSkipVerify: allow}
 	defer transport.CloseIdleConnections()
 	client := &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	response, err := client.Do(request)
@@ -222,7 +258,7 @@ func ProbeServer(raw string) (string, error) {
 		// Some HTTP servers close/reset a TLS ClientHello instead of replying
 		// with an HTTP record. Confirm their public HTTP API before classifying
 		// that ambiguous network failure as an unavailable TLS endpoint.
-		if target.Scheme == "https" && (code == "network" || code == "timeout") {
+		if !allow && target.Scheme == "https" && (code == "network" || code == "timeout") {
 			plain := *target
 			plain.Scheme = "http"
 			plain.Path = strings.TrimRight(strings.TrimSuffix(plain.Path, "/api/auth/public-settings"), "/")

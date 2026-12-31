@@ -20,7 +20,7 @@ public class ServerConnectionPlugin extends Plugin {
     }
     @PluginMethod public void probe(PluginCall call) {
         worker.execute(() -> {
-            try { call.resolve(new JSObject(Mobile.probeServer(call.getString("url", "")))); }
+            try { call.resolve(new JSObject(Mobile.probeServerWithPolicy(call.getString("url", ""), call.getBoolean("allowUntrustedCertificate", false)))); }
             catch (Exception error) { call.reject("服务器探测失败", error); }
         });
     }

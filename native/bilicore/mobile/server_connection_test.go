@@ -75,6 +75,81 @@ func ipv6TestServer(t *testing.T, secure bool) *httptest.Server {
 	return server
 }
 
+func TestIsolatedProbePreservesActiveChannelAndRequest(t *testing.T) {
+	started, release := make(chan struct{}), make(chan struct{})
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/slow" {
+			close(started)
+			<-release
+			io.WriteString(w, "active-request-completed")
+			return
+		}
+		io.WriteString(w, `{"success":true,"settings":{"roomCreationMode":"all-users"}}`)
+	}))
+	defer upstream.Close()
+	raw, err := ConfigureServer(upstream.URL, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ConfigureServer("", false)
+	var configured struct {
+		URL string `json:"url"`
+	}
+	if err := json.Unmarshal([]byte(raw), &configured); err != nil {
+		t.Fatal(err)
+	}
+	result := make(chan error, 1)
+	go func() {
+		res, err := http.Get(configured.URL + "/slow")
+		if err != nil {
+			result <- err
+			return
+		}
+		defer res.Body.Close()
+		body, err := io.ReadAll(res.Body)
+		if err == nil && string(body) != "active-request-completed" {
+			err = fmt.Errorf("truncated active response: %q", body)
+		}
+		result <- err
+	}()
+	<-started
+	secure := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "" || r.Header.Get("Cookie") != "" {
+			t.Error("probe leaked authentication")
+		}
+		io.WriteString(w, `{"success":true,"settings":{"roomCreationMode":"all-users"}}`)
+	}))
+	defer secure.Close()
+	for _, allow := range []bool{false, true} {
+		probe, err := ProbeServerWithPolicy(secure.URL, allow)
+		if err != nil {
+			t.Error(err)
+			continue
+		}
+		var diagnostic struct {
+			OK bool `json:"ok"`
+		}
+		if err := json.Unmarshal([]byte(probe), &diagnostic); err != nil {
+			t.Error(err)
+		}
+		if diagnostic.OK != allow {
+			t.Errorf("TLS exception scope: %s", probe)
+		}
+	}
+	close(release)
+	if err := <-result; err != nil {
+		t.Fatal(err)
+	}
+	response, err := http.Get(configured.URL + "/api/auth/public-settings")
+	if err != nil {
+		t.Fatal(err)
+	}
+	response.Body.Close()
+	if response.StatusCode != 200 {
+		t.Fatalf("active channel changed: %d", response.StatusCode)
+	}
+}
+
 func TestIPv6ServerConnection(t *testing.T) {
 	for _, secure := range []bool{false, true} {
 		name := "HTTP"
