@@ -37,6 +37,8 @@ xcodebuild -version; xcodebuild -showsdks; xcrun simctl list runtimes devices av
 df -h /; sysctl -n hw.memsize; node -v; go version; git --version
 ```
 
+**2026-12-31 已确认**：开发用的 Mac 是 Intel（`x86_64`），已有 iOS 26.5 模拟器；测试真机是 iOS 27。因此走 `x86_64` 路线，最低系统待用户确认。
+
 按处理器架构走不同路线：
 
 | 结果 | 路线 |
@@ -51,6 +53,13 @@ df -h /; sysctl -n hw.memsize; node -v; go version; git --version
 2. **保持最低 iOS 27。** 虚拟机只做界面预览和代码编辑，编译与模拟器测试全部放到 GitHub 的 `xcode-27` 云端 Mac（arm64，自带 Xcode 27 和 iOS 27 模拟器）。每次验证都要推送代码，仓库是公开的，未发布的改动会被看到，调试也慢。
 
 两种方案都会用到云端 Mac，开工前核对当时的收费规则，并先得到用户同意再推送。
+
+采用方案 1 时的分工：
+
+- 日常开发、模拟器验收和不含主动共享的 IPA 都在这台 Mac 上用 Xcode 26 完成，重签后装到 iOS 27 真机。
+- 主动共享的代码放在单独文件，用 `#if canImport(ScreenCaptureKit)` 加编译器版本判断隔开，运行时再判断 `#available(iOS 27.0, *)`。Xcode 26 构建的包返回“不支持”，完整包用云端 Xcode 27 构建。阶段 4 先用最小工程确认这种写法在两个版本上都能编译。
+- Xcode 26 不一定能直接连 iOS 27 真机调试，真机问题要靠应用内脱敏日志定位，阶段 1 就准备好导出入口。
+- 不做 ReplayKit：真机是 iOS 27，用不上，还要额外的 App Group 权限。
 
 虚拟机还有两个要实测的点：没有图形加速时，模拟器里的 WKWebView、玻璃模糊和视频会很慢，性能结论不能以它为准；屏幕录制、蓝牙、锁屏和后台行为要真机。
 
