@@ -24,7 +24,7 @@ export const InputPassword = forwardRef<HTMLInputElement, InputPasswordProps>(
     return (
       <div className={cn('w-full text-left', className)}>
         {label && (
-          <label className="mb-1.5 block text-sm font-medium text-[var(--md-sys-color-on-surface-variant)]">
+          <label className="zv-label mb-1.5 block text-sm font-medium text-[var(--md-sys-color-on-surface-variant)]">
             {label}
           </label>
         )}
@@ -32,6 +32,8 @@ export const InputPassword = forwardRef<HTMLInputElement, InputPasswordProps>(
           <input
             ref={ref}
             type={visible ? 'text' : 'password'}
+            data-zv-input={size}
+            aria-invalid={error ? true : undefined}
             className={cn(
               'w-full rounded-[var(--md-sys-shape-corner)] border border-[var(--md-sys-color-outline)] bg-[var(--md-sys-color-surface-container-high)] text-[var(--md-sys-color-on-surface)] placeholder:text-[var(--md-sys-color-on-surface-variant)] focus:border-[var(--md-sys-color-primary)] focus:outline-none focus:ring-1 focus:ring-[var(--md-sys-color-primary)] disabled:cursor-not-allowed disabled:bg-[var(--md-sys-color-surface-container)] disabled:opacity-60',
               sizes[size],

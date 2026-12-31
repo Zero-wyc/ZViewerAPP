@@ -1,5 +1,4 @@
 import { useRef } from 'react'
-import { Loader2 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
 export interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
@@ -79,43 +78,45 @@ export function Button({
 
   const variants = {
     primary: {
-      backgroundColor: 'var(--md-sys-color-primary)',
-      color: 'var(--md-sys-color-on-primary)',
-      border: '1px solid var(--md-sys-color-primary)',
+      backgroundColor: 'var(--zv-btn-bg, var(--md-sys-color-primary))',
+      color: 'var(--zv-btn-fg, var(--md-sys-color-on-primary))',
+      border: 'var(--zv-btn-border, 1px solid var(--md-sys-color-primary))',
       boxShadow:
-        '0 1px 2px 0 color-mix(in srgb, var(--md-sys-color-shadow) 30%, transparent), 0 1px 3px 1px color-mix(in srgb, var(--md-sys-color-primary) 15%, transparent)',
+        'var(--zv-btn-shadow, 0 1px 2px 0 color-mix(in srgb, var(--md-sys-color-shadow) 30%, transparent), 0 1px 3px 1px color-mix(in srgb, var(--md-sys-color-primary) 15%, transparent))',
     },
     secondary: {
-      backgroundColor: 'var(--md-sys-color-secondary-container)',
-      color: 'var(--md-sys-color-on-secondary-container)',
-      border: '1px solid var(--md-sys-color-outline)',
+      backgroundColor: 'var(--zv-btn-bg, var(--md-sys-color-secondary-container))',
+      color: 'var(--zv-btn-fg, var(--md-sys-color-on-secondary-container))',
+      border: 'var(--zv-btn-border, 1px solid var(--md-sys-color-outline))',
       boxShadow:
-        '0 1px 2px 0 color-mix(in srgb, var(--md-sys-color-shadow) 20%, transparent)',
+        'var(--zv-btn-shadow, 0 1px 2px 0 color-mix(in srgb, var(--md-sys-color-shadow) 20%, transparent))',
     },
     ghost: {
       backgroundColor: 'transparent',
-      color: 'var(--md-sys-color-on-surface)',
-      border: '1px solid transparent',
+      color: 'var(--zv-btn-fg, var(--md-sys-color-on-surface))',
+      border: 'var(--zv-btn-border, 1px solid transparent)',
       boxShadow: 'none',
     },
     danger: {
-      backgroundColor: 'var(--md-sys-color-error)',
-      color: 'var(--md-sys-color-on-error)',
-      border: '1px solid var(--md-sys-color-error)',
+      backgroundColor: 'var(--zv-btn-bg, var(--md-sys-color-error))',
+      color: 'var(--zv-btn-fg, var(--md-sys-color-on-error))',
+      border: 'var(--zv-btn-border, 1px solid var(--md-sys-color-error))',
       boxShadow:
-        '0 1px 2px 0 color-mix(in srgb, var(--md-sys-color-shadow) 30%, transparent)',
+        'var(--zv-btn-shadow, 0 1px 2px 0 color-mix(in srgb, var(--md-sys-color-shadow) 30%, transparent))',
     },
   }
 
   const sizes = {
     sm: 'h-8 shrink-0 px-3 py-1.5 text-sm leading-tight',
-    md: 'h-10 shrink-0 px-4 py-2 text-sm leading-tight',
-    lg: 'h-12 shrink-0 px-5 py-2.5 text-base leading-tight',
+    md: 'min-h-11 shrink-0 px-4 py-2 text-sm leading-tight',
+    lg: 'min-h-12 shrink-0 px-5 py-2.5 text-base leading-tight',
   }
 
   return (
     <button
       ref={buttonRef}
+      data-zv-btn={variant}
+      data-size={size}
       className={cn(
         baseStyles,
         sizes[size],
@@ -133,7 +134,7 @@ export function Button({
       onMouseMove={handleMouseMove}
       {...props}
     >
-      {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : icon}
+      {loading ? <i className="mx-spin" style={{ '--sp': '16px' } as React.CSSProperties} aria-hidden="true" /> : icon}
       {children}
     </button>
   )

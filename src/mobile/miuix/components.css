@@ -206,7 +206,7 @@ html[data-mobile-appearance-theme="dark"] .mx-nav button[aria-current="page"] { 
 .mx-item::before { content: ""; position: absolute; inset: 0 7px; border-radius: var(--mx-r-item); background: var(--mx-item-press); opacity: 0; transition: opacity .15s; }
 .mx-item:active::before { opacity: 1; transition: none; }
 .mx-item > * { position: relative; }
-.mx-item span { flex: 1; min-width: 0; }
+.mx-item span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .mx-item small { display: block; font-size: var(--mx-fs-foot1); font-weight: 400; color: var(--mx-text-summary); }
 .mx-item .mx-ic { width: 20px; height: 20px; margin-right: -2px; }
 .mx-item[aria-checked="true"], .mx-item[aria-checked="true"] small { color: var(--mx-primary) !important; }
@@ -249,17 +249,23 @@ html[data-mobile-appearance-theme="light"] .mx-dialog.mx-glass .mx-field, html[d
 html[data-mobile-appearance-theme="dark"] .mx-dialog.mx-glass .mx-field, html[data-mobile-appearance-theme="dark"] .mx-dialog.mx-glass .mx-btn:not(.is-primary):not(.is-danger) { background: rgba(255,255,255,.13); }
 
 /* 提示（Snackbar）圆角 16、内距 12、最小高 48 */
-.mx-snacks { position: absolute; z-index: 90; left: calc(12px + var(--safe-left)); right: calc(12px + var(--safe-right)); bottom: calc(var(--safe-bottom) + var(--snack-b, 12px)); display: flex; flex-direction: column; gap: 8px; pointer-events: none; }
-.mx-snack { display: flex; align-items: center; min-height: 48px; padding: 12px; border-radius: var(--mx-r-ctl); background: var(--mx-snack); color: var(--mx-on-snack); font-size: 15px; font-weight: var(--mx-fw-medium); pointer-events: auto; animation: mx-snack var(--mx-t-dialog-in) var(--mx-e-dialog-in) backwards; }
+.mx-snacks { position: absolute; z-index: 90; left: calc(12px + var(--safe-left)); right: calc(12px + var(--safe-right)); bottom: calc(var(--safe-bottom) + var(--snack-b, 12px)); display: flex; flex-direction: column; gap: 8px; max-width: 440px; margin: 0 auto; pointer-events: none; }
+.mx-snack { display: flex; align-items: center; min-height: 48px; gap: 8px; padding: 12px; border-radius: var(--mx-r-ctl); background: var(--mx-snack); color: var(--mx-on-snack); font-size: 15px; font-weight: var(--mx-fw-medium); overflow-wrap: anywhere; animation: mx-snack var(--mx-t-dialog-in) var(--mx-e-dialog-in) backwards; }
 .mx-snack[data-out="1"] { opacity: 0; transition: opacity .2s; }
-.mx-snack span { flex: 1; padding: 0 4px; }
-.mx-snack button { position: relative; min-height: 26px; padding: 0 12px; border-radius: 13px; background: var(--mx-primary); color: #fff; font-size: 15px; }
+.mx-snack[data-live="1"] { pointer-events: auto; } /* 只有带按钮的提示才接收点击，其余不挡住下面的操作 */
+.mx-snack .mx-ic { width: 20px; height: 20px; }
+.mx-snack span { flex: 1; min-width: 0; padding: 0 4px; }
+.mx-snack button { position: relative; flex: none; min-height: 26px; padding: 0 12px; border-radius: 13px; background: var(--mx-primary); color: #fff; font-size: 15px; }
 .mx-snack button::after { content: ""; position: absolute; inset: -11px -8px; } /* 视觉 26 高，点击区补到 48 */
+.mx-snack .mx-snack-close { padding: 0; background: none; color: inherit; }
+.mx-snacks[data-top="1"] { top: calc(var(--safe-top) + 12px); bottom: auto; }
+.mx-snacks[data-top="1"] .mx-snack { animation-name: mx-snack-top; }
 @keyframes mx-snack { from { transform: translateY(120%); } }
+@keyframes mx-snack-top { from { transform: translateY(-120%); } }
 
 /* 进度圈（InfiniteProgressIndicator：外圈 + 绕行圆点，20px） */
-.mx-spin { flex: none; position: relative; display: inline-block; width: 20px; height: 20px; border-radius: 50%; border: 2px solid currentColor; animation: mx-rot .8s linear infinite; }
-.mx-spin::after { content: ""; position: absolute; top: 2px; left: 6px; width: 4px; height: 4px; border-radius: 50%; background: currentColor; }
+.mx-spin { --sp: 20px; flex: none; position: relative; display: inline-block; width: var(--sp); height: var(--sp); border-radius: 50%; border: calc(var(--sp) / 10) solid currentColor; animation: mx-rot .8s linear infinite; }
+.mx-spin::after { content: ""; position: absolute; top: calc(var(--sp) / 10); left: calc(var(--sp) * .3); width: calc(var(--sp) / 5); height: calc(var(--sp) / 5); border-radius: 50%; background: currentColor; }
 @keyframes mx-rot { to { transform: rotate(360deg); } }
 
 @media (prefers-reduced-motion: reduce) { .mx-root *:not(.mx-spin) { transition-duration: .01ms !important; animation-duration: .01ms !important; } }

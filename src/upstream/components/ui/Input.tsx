@@ -32,12 +32,14 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(
     return (
       <div className={cn('w-full text-left', className)}>
         {label && (
-          <label className="mb-1.5 block text-sm font-medium text-[var(--md-sys-color-on-surface-variant)]">
+          <label className="zv-label mb-1.5 block text-sm font-medium text-[var(--md-sys-color-on-surface-variant)]">
             {label}
           </label>
         )}
         <input
           ref={ref}
+          data-zv-input={size}
+          aria-invalid={error ? true : undefined}
           className={cn(
             'zen-input-glow w-full rounded-[var(--md-sys-shape-corner)] text-[var(--md-sys-color-on-surface)] placeholder:text-[var(--md-sys-color-on-surface-variant)] focus:outline-none disabled:cursor-not-allowed disabled:bg-[var(--md-sys-color-surface-container)] disabled:opacity-60',
             sizes[size],

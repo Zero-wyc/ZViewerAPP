@@ -34,13 +34,14 @@ export function Tag({
       ? {
           backgroundColor:
             color === 'cyan'
-              ? 'color-mix(in srgb, var(--md-sys-color-primary) 12%, transparent)'
-              : 'color-mix(in srgb, var(--md-sys-color-tertiary) 12%, transparent)',
+              ? 'var(--zv-tag-bg, color-mix(in srgb, var(--md-sys-color-primary) 12%, transparent))'
+              : 'var(--zv-tag-bg, color-mix(in srgb, var(--md-sys-color-tertiary) 12%, transparent))',
         }
       : {}
 
   return (
     <span
+      data-zv-tag={color}
       className={cn(
         'zen-tag-hover inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium',
         colors[color],

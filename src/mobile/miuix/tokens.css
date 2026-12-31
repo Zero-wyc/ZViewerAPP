@@ -53,8 +53,8 @@
   --safe-right: var(--app-safe-right, env(safe-area-inset-right, 0px));
 }
 
-/* 浅色 U/theme/Colors.kt lightColorScheme */
-html[data-mobile-appearance-theme="light"] {
+/* 浅色 U/theme/Colors.kt lightColorScheme。同时作为缺省值：没有主题外壳的页面（如浏览器预览）里，共用件仍有颜色 */
+:root, html[data-mobile-appearance-theme="light"] {
   color-scheme: light;
   --mx-primary: #3482FF; --mx-on-primary: #fff;
   --mx-disabled-primary: #C2D9FF; --mx-on-disabled-primary: #fff;
