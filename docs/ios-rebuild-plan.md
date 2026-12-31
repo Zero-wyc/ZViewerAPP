@@ -6,11 +6,11 @@
 
 | 变化 | 影响 |
 | --- | --- |
-| **Xcode 27 只能装在苹果芯片的 Mac 上**，需要 macOS 26.6 以上 | 开工先查虚拟机的处理器架构。x86 虚拟机装不了 Xcode 27，也就不能在里面构建最低 iOS 27 的版本，见“开工条件” |
+| **开发机是 Intel Mac**，装不了 Xcode 27 | 用 Xcode 26 构建，最低系统由 iOS 27 改为 iOS 26 |
 | 登录、恢复、续签改走 `requestOriginalServer`，由原生层单独发请求 | `ServerConnection` 插件多一个必需方法。旧计划“公信 HTTPS 不需要 Go 就能跑通”不再成立，Go 库提前到阶段 1 |
 | 安卓和鸿蒙的 HTTPS、HTTP、证书例外都已统一走本机回环通道 | iOS 沿用同一条路径，不再单独做“无例外时原样返回地址” |
 | Go 回环服务只接受 `https://localhost` 和 `http://localhost` 来源 | iOS 页面来源是 `capacitor://localhost`，会被 403 拒绝，两处白名单都要加 |
-| 新增 EasyTier 自动组网 | 新增 `EasyTier` 插件，放在最后一个阶段。iOS 不能运行子进程，用进程内的库 |
+| 新增 EasyTier 自动组网 | 新增 `EasyTier` 插件，放在鸿蒙接入之后。iOS 不能运行子进程，用进程内的库 |
 | 新增 Miuix 界面和 HarmonyOS Sans | iOS 直接使用。玻璃效果在 WebKit 上走模糊档；字体要像安卓一样打包 |
 | 新增 Twitch 直播、OBS WHIP 推流、MKV 内嵌字幕同步 | 加入播放和跨端验收 |
 | `hls.js` 从 1.6 升到 1.7.3 | 已支持 `ManagedMediaSource`，结论不变 |
@@ -21,11 +21,31 @@
 | --- | --- |
 | 架构 | Capacitor + WKWebView + Swift 插件，加载仓库根目录生成的 `dist/`，和安卓、鸿蒙共用界面与业务代码。不恢复旧 Expo / React Native 客户端 |
 | 设备 | iPhone 与 iPad，设备包仅 ARM64 |
-| 最低系统 | 原定 iOS / iPadOS **27.0**。能否保持取决于“开工条件”的结果；要降低须由用户决定 |
+| 最低系统 | iOS / iPadOS **26.0**（用户 2026-12-31 确定）。不专门做旧设备测试 |
+| 第一版范围 | 除主动共享屏幕外，功能和界面与同期的安卓、鸿蒙版对齐。观看别人的投屏包含在内。主动共享放到最后，不影响第一版发布 |
 | 分发 | 未签名 IPA，用户自行重签侧载，不上 App Store / TestFlight。不使用 App Group、共享 Keychain 组、推送、iCloud 等重签后可能失效的权限 |
 | 目录 | `ZV-iOS/`（大小写精确），`capacitor.config.ts` 写 `ios.path: 'ZV-iOS'` |
 | 工具链 | Capacitor 8.5.2（与锁文件一致）、Swift Package Manager、Node 24；Go 与 gomobile 版本沿用 `scripts/build-bilicore.mjs` |
 | 构建时机 | 开发期的模拟器构建按任务进行。设备 IPA 只在用户要求时构建，发布另行确认 |
+
+## 不另建一套
+
+iOS 只补系统接口，不重写页面和业务。2026-12-31 的代码量（不含测试）：
+
+| 部分 | 行数 | iOS 怎么用 |
+| --- | --- | --- |
+| 共享界面与业务 `src/` | 约 11.0 万 | 直接用同一份构建结果 |
+| Go 连接与 B站代理 `native/bilicore/` | 约 3,400 | 同一份源码编译成 iOS 库 |
+| 安卓原生代码 | 约 2,900，其中组网约 960、主动共享约 880 | 对应部分用 Swift 重写，这是主要新增工作 |
+
+规则：
+
+1. 不建 iOS 专用页面、专用状态管理和专用播放同步逻辑。界面差异用安全区变量、能力判断和少量样式解决。
+2. 要改共享代码时，改动放在 `src/`、`src/platform/` 或 `native/bilicore/`，三端一起受益，不复制到 `ZV-iOS/`。
+3. Swift 插件沿用安卓的插件名、方法和字段，只做系统调用，不含房间、权限和同步判断。
+4. 组网复用鸿蒙的 Rust 库，不另写一份。
+5. 旧 iOS 客户端只取系统集成代码作参考，不带回 React Native 页面。
+6. 代码复审时检查：`ZV-iOS/` 里不出现业务逻辑，`src/` 里不出现整页的 iOS 分支。
 
 ## 开工条件
 
@@ -37,29 +57,12 @@ xcodebuild -version; xcodebuild -showsdks; xcrun simctl list runtimes devices av
 df -h /; sysctl -n hw.memsize; node -v; go version; git --version
 ```
 
-**2026-12-31 已确认**：开发用的 Mac 是 Intel（`x86_64`），已有 iOS 26.5 模拟器；测试真机是 iOS 27。因此走 `x86_64` 路线，最低系统待用户确认。
+**2026-12-31 已确认**：开发用的 Mac 是 Intel（`x86_64`），已有 iOS 26.5 模拟器；测试真机是 iOS 27。连上后还要确认 Xcode 26 的小版本、macOS 版本、内存和剩余空间。
 
-按处理器架构走不同路线：
-
-| 结果 | 路线 |
-| --- | --- |
-| **`arm64`**，macOS 26.6 以上 | 安装 Xcode 27.2 或更高的正式版，按最低 iOS 27 执行全部阶段 |
-| **`arm64`**，系统较旧 | 先升级 macOS，再同上 |
-| **`x86_64`** | 装不了 Xcode 27。虚拟机最高只能用 Xcode 26：macOS 15.6 可用 26.3，macOS 26.2 以上可用 26.6，SDK 为 iOS 26。需要用户在下面两个方案里选 |
-
-`x86_64` 时的两个方案：
-
-1. **降低最低系统（建议）。** 最低版本改为 iOS 18，在虚拟机里用 Xcode 26 开发和跑模拟器。装在 iOS 27 设备上同样能用。主动共享屏幕依赖 iOS 27 SDK 的 ScreenCaptureKit，虚拟机里编译不了，这部分改用 GitHub 的 `xcode-27` 云端 Mac 构建，或推迟。
-2. **保持最低 iOS 27。** 虚拟机只做界面预览和代码编辑，编译与模拟器测试全部放到 GitHub 的 `xcode-27` 云端 Mac（arm64，自带 Xcode 27 和 iOS 27 模拟器）。每次验证都要推送代码，仓库是公开的，未发布的改动会被看到，调试也慢。
-
-两种方案都会用到云端 Mac，开工前核对当时的收费规则，并先得到用户同意再推送。
-
-采用方案 1 时的分工：
-
-- 日常开发、模拟器验收和不含主动共享的 IPA 都在这台 Mac 上用 Xcode 26 完成，重签后装到 iOS 27 真机。
-- 主动共享的代码放在单独文件，用 `#if canImport(ScreenCaptureKit)` 加编译器版本判断隔开，运行时再判断 `#available(iOS 27.0, *)`。Xcode 26 构建的包返回“不支持”，完整包用云端 Xcode 27 构建。阶段 4 先用最小工程确认这种写法在两个版本上都能编译。
+- 日常开发、模拟器验收和第一版 IPA 都在这台 Mac 上用 Xcode 26 完成，重签后装到 iOS 27 真机。
+- 第一版不需要云端 Mac，也不需要为构建上传未发布的代码。
+- Go 库和组网库要编译 `x86_64` 模拟器版本，否则模拟器里跑不起来；设备包只带 ARM64。
 - Xcode 26 不一定能直接连 iOS 27 真机调试，真机问题要靠应用内脱敏日志定位，阶段 1 就准备好导出入口。
-- 不做 ReplayKit：真机是 iOS 27，用不上，还要额外的 App Group 权限。
 
 虚拟机还有两个要实测的点：没有图形加速时，模拟器里的 WKWebView、玻璃模糊和视频会很慢，性能结论不能以它为准；屏幕录制、蓝牙、锁屏和后台行为要真机。
 
@@ -105,7 +108,7 @@ df -h /; sysctl -n hw.memsize; node -v; go version; git --version
 | `BilibiliProxy` | `start` / `status` / `createQr` / `pollQr` / `cancelQr` / `saveQr` / `logout` / `registerHostMedia` | Go；`saveQr` 写入相册 | 3 |
 | `SystemMediaSession` | `update` / `clear`，事件 `mediaCommand` | 先看 WebKit 自带的锁屏控制够不够，不够再用 `MPNowPlayingInfoCenter` | 3 |
 | `AudioRouting` | `setMediaOnly` | `AVAudioSession`，语音进行中不改 WebKit 的设置 | 3 |
-| `ScreenShare` | `ScreenShareNativePort` 全部方法，`setRoomMicrophoneActive` / `setMicrophonePolicy` | ScreenCaptureKit + 原生 WebRTC | 1（返回不支持）、4 |
+| `ScreenShare` | `ScreenShareNativePort` 全部方法，`setRoomMicrophoneActive` / `setMicrophonePolicy` | 第一版 `getCapabilities` 返回不支持，界面不显示共享入口；以后用 ScreenCaptureKit + 原生 WebRTC | 1（返回不支持）、6 |
 | `EasyTier` | `status` / `start` / `stop` | 进程内 Rust 静态库 | 5 |
 
 `ios.loggingBehavior` 设为 `'none'`，避免 SDP、ICE、令牌进入日志。桥只对随包页面开放，外部网页用系统浏览器打开。
@@ -145,7 +148,7 @@ iPhone 只有 `ManagedMediaSource`，没有标准 `MediaSource`；iPad 两者都
 3. **后台。** WKWebView 退后台会暂停视频。音频在后台模式 `audio` 和正确的音频会话下可以继续；音乐页的视频背景在后台要暂停。
 4. **字幕。** JASSUB 在真机确认字体加载与性能；MKV 内嵌字幕同步要跨端验证。
 
-## 自动组网（最后做）
+## 自动组网
 
 - 复用鸿蒙接入时的 `zvmesh` Rust 库（EasyTier v2.7.2，`no_tun` + 端口转发），换成 C 接口，编译 `aarch64-apple-ios` 和对应的模拟器目标。官方 `easytier-contrib/easytier-ios` 可参考构建脚本，它引入的功能更多，不直接采用。
 - 不创建系统隧道，因此预计不需要 VPN 扩展和相应权限；以真机实测为准。
@@ -166,7 +169,7 @@ iPhone 只有 `ManagedMediaSource`，没有标准 `MediaSource`；iPad 两者都
 | IPA 检查与打包 | `ZV-iOS/scripts/inspect-unsigned-ipa.py`、`build-unsigned-ios.sh`、`check-ios-share-signing.py` |
 | 经验记录 | `docs/ios-maintenance-architecture.md`：画面倒置、iPad 分屏、Cookie 隔离、后台音乐恢复 |
 
-原生 WebRTC 沿用旧客户端的 LiveKitWebRTC 144.x，以 SPM 接入，只用于共享发送。
+原生 WebRTC（旧客户端用 LiveKitWebRTC 144.x）只用于主动共享，阶段 6 才以 SPM 接入，第一版不带。
 
 ## 工程与构建
 
@@ -183,7 +186,7 @@ iPhone 只有 `ManagedMediaSource`，没有标准 `MediaSource`；iPad 两者都
 
 - **配置**：`ios: { path: 'ZV-iOS', loggingBehavior: 'none', contentInset: 'never', preferredContentMode: 'mobile' }`。
 - **脚本**：根 `package.json` 增加 `ios:sync`、`ios:open`、`native:ios`。`build-bilicore.mjs` 增加 iOS 目标 `-target=ios/arm64,iossimulator/arm64,iossimulator/amd64`，`-iosversion` 与最低系统一致，沿用 `-trimpath` 和 `-ldflags=-s -w`，输出 `ZV-iOS/App/Frameworks/Bilicore.xcframework`，不入库。
-- **Info.plist**：麦克风、局域网、相册写入、屏幕录制说明，`UIBackgroundModes`（`audio`，阶段 4 加 `screen-capture`），iPhone / iPad 全方向，`UIRequiresFullScreen = false`。
+- **Info.plist**：麦克风、局域网、相册写入说明，`UIBackgroundModes` 只写 `audio`；屏幕录制说明和 `screen-capture` 到阶段 6 再加，iPhone / iPad 全方向，`UIRequiresFullScreen = false`。
 - **版本号**：由 `ios:sync` 从 `package.json` 写入，`test:packaging` 校验三端一致。
 - **更新入口**：`UpdatePlatform` 增加 `'ios'`，选 `.ipa`，只有 iOS 允许名称含 `unsigned`，只打开 Release 页面。
 - **未签名 IPA**：`xcodebuild archive … CODE_SIGNING_ALLOWED=NO`，装入 `Payload/` 压缩为 `ZViewer-iOS-<版本>-unsigned.ipa`，构建后只算一次 SHA-256，用 `inspect-unsigned-ipa.py` 检查标识、版本、最低系统、架构和敏感内容。
@@ -192,12 +195,21 @@ iPhone 只有 `ManagedMediaSource`，没有标准 `MediaSource`；iPad 两者都
 
 | 阶段 | 内容 | 通过条件 |
 | --- | --- | --- |
-| 0. 环境 | 检查 Mac，定最低系统和构建路线，打通代码互传 | 模拟器能启动空的 Capacitor 工程；检查结果写入维护文档 |
+| 0. 环境 | 检查 Mac，打通代码互传 | 模拟器能启动空的 Capacitor 工程；检查结果写入维护文档 |
 | 1. 登录与外壳 | 平台识别、全部插件名、Go 库、`ServerConnection`、Keychain、外链、生命周期、方向与沉浸、字体 | 断网冷启动能显示连接页。用公信 HTTPS、自签名 HTTPS、局域网 HTTP 分别登录；重启后密码还在，删除后 Keychain 项消失。新界面各页在 iPhone 和 iPad 模拟器上检查浅色、深色、横竖屏、键盘和分屏。安卓、鸿蒙测试不变 |
-| 2. 首个可用版本 | 房间、聊天、MP4 / HLS 视频、音乐、断网和前后台恢复、IPA 打包脚本 | 用隔离的本机服务端，iOS 与安卓或鸿蒙进同一房间，验证播放、暂停、拖动、切集、重连、审批和退出。用户重签的 IPA 能在真机运行 |
+| 2. 房间与基本播放 | 房间、聊天、MP4 / HLS 视频、音乐、断网和前后台恢复、IPA 打包脚本 | 用隔离的本机服务端，iOS 与安卓或鸿蒙进同一房间，验证播放、暂停、拖动、切集、重连、审批和退出。用户重签的 IPA 能在真机运行 |
 | 3. 媒体与系统 | `ManagedMediaSource`、B站、FLV、Twitch、MKV 与字幕、锁屏、后台音频、音频路由、亮度、画中画 | 真机记录每种格式的画面、声音、首帧和拖动结果。锁屏切歌、控制中心、蓝牙、来电中断分别通过 |
-| 4. 语音与投屏 | 接收投屏、语音、主动共享 | 跨端看到画面、双向听到声音；覆盖拒绝授权、旋转、弱网、后台 15 分钟和退房 |
+| 4. 语音与观看投屏 | 房间语音、观看别人的投屏 | 跨端看到画面、双向听到声音；覆盖拒绝授权、旋转、弱网、切后台和退房 |
 | 5. 自动组网 | 接入 `zvmesh` | 前提是登录安全修改已复审、鸿蒙接入已完成。组网、断网恢复、切后台、退出登录都正常，且密码和刷新令牌没有经过组网 |
+| **第一版** | 打包、对照安卓和鸿蒙逐项核对功能与界面 | 除主动共享外没有缺项；同期安卓、鸿蒙版若还没带组网，iOS 也不必等阶段 5。用户真机确认后，按用户指示发布 |
+| 6. 主动共享屏幕 | ScreenCaptureKit + 原生 WebRTC | 见下文，另发版本 |
+
+### 主动共享屏幕（最后做）
+
+- 模拟器不能主动共享，全部在用户的 iOS 27 真机上验收。
+- 需要 iOS 27 SDK，这台 Mac 编译不了，用 GitHub 的 `xcode-27` 云端 Mac 构建。推送代码前先问用户，并核对当时的收费规则。
+- 代码放在单独文件，用 `#if canImport(ScreenCaptureKit)` 加编译器版本判断隔开，运行时再判断 `#available(iOS 27.0, *)`；Xcode 26 构建时返回“不支持”。先用最小工程确认两个版本都能编译。iOS 26 设备不提供这项功能。
+- 不做 ReplayKit，它需要额外的扩展和 App Group 权限。
 
 每个阶段单独提交，更新维护文档，分开记录脚本、模拟器和真机的证据。没有真机证据的项目写“未验证”。
 
