@@ -1,5 +1,5 @@
 import { useCallback, useState } from 'react'
-import { Check, Loader2, Monitor } from 'lucide-react'
+import { Card, Icon, Row, SmallTitle, Spinner } from '../../../mobile/miuix/ui'
 import { canQueryLocalFonts, queryLocalFonts } from '@/lib/local-fonts'
 import { cn } from '@/lib/utils'
 import { subtitleFontCandidates } from '@/modules/subtitles/ass-font-override'
@@ -61,7 +61,7 @@ export interface FontPickerPanelProps {
 }
 
 /**
- * 字体选择面板内容（供 AnimatedSidePanel 侧滑面板承载）。
+ * 字体选择列表（播放设置和音乐播放器设置共用）。
  *
  * - 内置常用字体 + 浏览器枚举的系统字体（queryLocalFonts，结果持久化缓存）
  * - 每项用实际字体渲染预览
@@ -108,55 +108,29 @@ export function FontPickerPanel({
     fontFamily: string,
     active: boolean
   ) => (
-    <button
+    <Row
       key={key}
-      type="button"
+      title={<span style={{ fontFamily: fontFamily || undefined }}>{label}</span>}
+      end={active ? <Icon name="check" className="mx-st-ok" /> : undefined}
       onClick={() => onChange(fontFamily)}
-      className={cn(
-        'flex w-full items-center justify-between gap-2 rounded-[var(--md-sys-shape-corner)] px-2.5 py-1.5 text-left text-xs transition-all',
-        active
-          ? 'bg-[var(--md-sys-color-primary-container)] text-[var(--md-sys-color-on-primary-container)]'
-          : 'text-[var(--md-sys-color-on-surface)] hover:bg-[var(--md-sys-color-surface-container-highest)]'
-      )}
-    >
-      <span
-        className="truncate"
-        style={{ fontFamily: fontFamily || undefined }}
-      >
-        {label}
-      </span>
-      {active && <Check className="h-3.5 w-3.5 shrink-0" />}
-    </button>
+    />
   )
 
   return (
-    <div className={cn('flex flex-col', className)}>
+    <div className={cn('mx-root', className)}>
       {/* 系统字体枚举入口 */}
       {canQuerySystemFonts && (
-        <button
-          type="button"
-          title={
-            systemFonts.length > 0
-              ? '重新枚举系统字体'
-              : '枚举本机已安装的全部字体（需浏览器授权）'
-          }
-          onClick={() => void loadSystemFonts()}
-          disabled={loadingSystem}
-          className="mb-1 flex items-center justify-center gap-1.5 rounded-[var(--md-sys-shape-corner)] bg-[var(--md-sys-color-secondary-container)] px-2 py-1 text-[11px] text-[var(--md-sys-color-on-secondary-container)] transition-opacity hover:opacity-85 disabled:opacity-40"
-        >
-          {loadingSystem ? (
-            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-          ) : (
-            <Monitor className="h-3.5 w-3.5" />
-          )}
-          {systemFonts.length > 0
-            ? `重新枚举（已缓存 ${systemFonts.length} 个）`
-            : '枚举本机系统字体'}
-        </button>
+        <Card>
+          <Row
+            title={systemFonts.length > 0 ? `重新枚举系统字体（已缓存 ${systemFonts.length} 个）` : '枚举本机系统字体'}
+            sub="需要授权"
+            end={loadingSystem ? <Spinner /> : undefined}
+            disabled={loadingSystem}
+            onClick={() => void loadSystemFonts()}
+          />
+        </Card>
       )}
-
-      {/* 字体列表（面板整体滚动） */}
-      <div>
+      <Card>
         {BUILTIN_FONTS.map((f) =>
           renderItem(f.value || 'default', f.label, f.value, f.value === value)
         )}
@@ -166,17 +140,17 @@ export function FontPickerPanel({
           MAOKEN_VALUE,
           isMaokenZhuyuan(subtitleFontCandidates(value)[0])
         )}
-        {visibleSystemFonts.length > 0 && (
-          <>
-            <div className="px-2.5 pb-0.5 pt-2 text-[10px] font-medium uppercase tracking-wide text-[var(--md-sys-color-on-surface-variant)]">
-              系统字体
-            </div>
+      </Card>
+      {visibleSystemFonts.length > 0 && (
+        <>
+          <SmallTitle>系统字体</SmallTitle>
+          <Card>
             {visibleSystemFonts.map((family) =>
               renderItem(family, family, `"${family}"`, `"${family}"` === value)
             )}
-          </>
-        )}
-      </div>
+          </Card>
+        </>
+      )}
     </div>
   )
 }

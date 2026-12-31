@@ -384,3 +384,22 @@ test('nothing is blurred while a video room is open', async () => {
     assert.doesNotMatch(await read(`upstream/modules/room/watch-together/${file}`), /backdrop-blur/)
   }
 })
+
+test('room settings save one field at a time and the renamed switch keeps its behaviour', async () => {
+  const panel = await readFile(resolve(root, 'upstream/modules/room/components/RoomInfoPanel.tsx'), 'utf8')
+  // sending the unknown password together with the limit would clear it on the server
+  assert.match(panel, /change: \{ password: string \} \| \{ maxViewers: number \}/)
+  assert.equal(panel.match(/'update-room-settings'/g).length, 2)
+  assert.doesNotMatch(panel, /自动通过申请/)
+  const row = panel.slice(panel.indexOf('title="自动同意播放控制申请"'))
+  assert.match(row.slice(0, row.indexOf('/>')), /checked=\{autoApproveRequests\}[\s\S]*toggleAutoApproveRequests\(\)/)
+  assert.ok(panel.indexOf('<SmallTitle>播放</SmallTitle>') < panel.indexOf('自动同意播放控制申请"'))
+})
+
+test('every entry of the old portrait control bar is still reachable', async () => {
+  const bar = await readFile(resolve(root, 'upstream/modules/room/watch-together/PlayerControlBar.tsx'), 'utf8')
+  const menu = bar.slice(bar.indexOf('const moreItems'), bar.indexOf('  return (', bar.indexOf('const moreItems')))
+  for (const handler of ['toggleMute', 'onSync', 'onReload', 'setComposerOpen', "onOpenSettings('danmaku')", "onOpenSettings('subtitle')", "'contextmenu'"]) {
+    assert.ok(menu.includes(handler), `${handler} is missing from the menu`)
+  }
+})

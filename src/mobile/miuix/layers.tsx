@@ -138,14 +138,19 @@ export function Popup({ open, anchor, items, fit, onClose }: { open: boolean; an
 }
 
 /** 底部弹层：下拉超过 150 或速度超过 800/秒关闭，不够就弹回。 */
-export function Sheet({ open, title, onClose, onBack, height, foot, children }: {
+export function Sheet({ open, title, onClose, onBack, height, page = title, className = '', foot, children }: {
   open: boolean; title: string; onClose: () => void; foot?: ReactNode; children: ReactNode
   /** 有上一级时，左边是返回，右边是关闭；返回键也先回上一级 */
   onBack?: () => void
   /** 固定高度，如播放设置要露出上面的视频 */
   height?: string
+  /** 同一个弹层里换页时的标识，变化后回到顶部；默认用标题 */
+  page?: string
+  className?: string
 }) {
   const panel = useRef<HTMLElement>(null)
+  const body = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => { if (open && body.current) body.current.scrollTop = 0 }, [open, page])
   const drag = useRef<{ id: number; startY: number; lastY: number; time: number; speed: number } | null>(null)
   const grab = {
     onPointerDown(event: React.PointerEvent<HTMLElement>) {
@@ -177,14 +182,14 @@ export function Sheet({ open, title, onClose, onBack, height, foot, children }: 
   }
   return <Layer open={open} onClose={onBack ?? onClose}>{solid => <>
     <div className="mx-dimmer" onClick={onClose} />
-    <section ref={panel} className={`mx-glass is-popup mx-sheet${solid}`} style={height ? { height } : undefined} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1}>
+    <section ref={panel} className={`mx-glass is-popup mx-sheet ${className}${solid}`} style={height ? { height } : undefined} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1}>
       <div className="mx-handle" {...grab} />
       <header className="mx-sheet-head" {...grab}>
         {onBack && <button type="button" className="mx-iconbtn" aria-label="返回上一级" onClick={onBack}><svg className="mx-ic" viewBox="0 -960 960 960" aria-hidden="true"><path d={ICONS.arrow_back} /></svg></button>}
         <h2 className="mx-ell">{title}</h2>
         <button type="button" className="mx-iconbtn mx-sheet-close" aria-label="关闭" onClick={onClose}><svg className="mx-ic" viewBox="0 -960 960 960" aria-hidden="true"><path d={ICONS.close} /></svg></button>
       </header>
-      <div className="mx-sheet-body">{children}</div>{foot}
+      <div ref={body} className="mx-sheet-body">{children}</div>{foot}
     </section>
   </>}</Layer>
 }

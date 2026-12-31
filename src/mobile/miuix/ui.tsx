@@ -162,9 +162,9 @@ export function SliderRow({ title, value, min, max, step = 1, unit = '', format,
 export function Seg<T extends string>({ label, value, options, disabled, onChange }: {
   label: string; value: T; options: { value: T; label: string }[]; disabled?: boolean; onChange: (value: T) => void
 }) {
-  const index = Math.max(0, options.findIndex(option => option.value === value))
-  return <div className="mx-seg" role="group" aria-label={label} style={{ '--n': options.length, '--i': index } as CSSProperties}>
-    <i aria-hidden="true" />
+  const index = options.findIndex(option => option.value === value) // 当前值可能不在选项里：设备不支持投屏，但房间正在投屏
+  return <div className="mx-seg" role="group" aria-label={label} style={{ '--n': options.length, '--i': Math.max(0, index) } as CSSProperties}>
+    {index >= 0 && <i aria-hidden="true" />}
     {options.map(option => <button key={option.value} type="button" aria-pressed={option.value === value} disabled={disabled} onClick={() => onChange(option.value)}>{option.label}</button>)}
   </div>
 }

@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { createPortal } from 'react-dom'
-import { Activity, Copy, Terminal, X } from 'lucide-react'
-import { Button } from '@/components/ui/Button'
-import { Tag } from '@/components/ui/Tag'
+import { Sheet } from '../../mobile/miuix/layers'
+import { Card, Row, SmallTitle } from '../../mobile/miuix/ui'
+import { formatDuration } from '@/lib/utils'
+import { useRoomStore } from '@/store/roomStore'
 import { message } from '@/components/ui/message'
 import { useConnectionStats } from '@/modules/screen-sharing/hooks/useConnectionStats'
 import { useVideoIntrinsicSize } from '@/hooks/useVideoIntrinsicSize'
@@ -17,6 +17,8 @@ export interface VideoStatsMenuProps {
   videoCodec?: string
   /** MSE 路径下的真实播放地址（避免显示 blob: URL） */
   sourceUrl?: string
+  /** 一起看里本机是不是房主，决定“房主进度”的叫法 */
+  isHost?: boolean
   /** 当前清晰度 qn（B站） */
   currentQuality?: number | null
   /** 可用清晰度列表（B站） */
@@ -34,11 +36,6 @@ export interface VideoStatsMenuProps {
    * mp4 直链视频实际走浏览器直连源服务器，此处为 true。
    */
   directLink?: boolean
-}
-
-interface Position {
-  x: number
-  y: number
 }
 
 interface VideoStats {
@@ -251,15 +248,14 @@ export function VideoStatsMenu({
   sourceType,
   videoCodec,
   sourceUrl,
+  isHost,
   currentQuality,
   availableQualities,
   format,
   directLink,
 }: VideoStatsMenuProps) {
   const [open, setOpen] = useState(false)
-  const [position, setPosition] = useState<Position>({ x: 0, y: 0 })
   const [stats, setStats] = useState<VideoStats | null>(null)
-  const menuRef = useRef<HTMLDivElement | null>(null)
 
   const isWebRtc = sourceType === 'webrtc'
 
@@ -462,7 +458,6 @@ export function VideoStatsMenu({
       void initial.then((s) => {
         if (s) setStats(s)
       })
-      setPosition({ x: e.clientX, y: e.clientY })
       setOpen(true)
     }
 
@@ -481,28 +476,6 @@ export function VideoStatsMenu({
       })
     }, 1000)
     return () => clearInterval(timer)
-  }, [open])
-
-  // ESC 关闭
-  useEffect(() => {
-    if (!open) return
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpen(false)
-    }
-    document.addEventListener('keydown', onKeyDown)
-    return () => document.removeEventListener('keydown', onKeyDown)
-  }, [open])
-
-  // 点击菜单外部关闭
-  useEffect(() => {
-    if (!open) return
-    const onMouseDown = (e: MouseEvent) => {
-      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
-        setOpen(false)
-      }
-    }
-    document.addEventListener('mousedown', onMouseDown)
-    return () => document.removeEventListener('mousedown', onMouseDown)
   }, [open])
 
   // video 元素失效时关闭
@@ -599,156 +572,57 @@ export function VideoStatsMenu({
     }
   }, [videoElement, pc, sourceType, isWebRtc, stats])
 
-  if (!videoElement || !open) return null
+  if (!videoElement) return null
 
   const displayStats: VideoStats = stats ?? {
     ...LOADING_STATS,
     sourceLabel: SOURCE_LABELS[sourceType],
   }
+  const playMode = detectPlayMode(sourceType, format, sourceUrl)
+  // 打开期间每秒刷新统计，这里跟着一起更新，不单独订阅播放进度
+  const room = useRoomStore.getState().watchTogether
+  const behind = room.currentTime - videoElement.currentTime
+  const showSync = !isWebRtc && !room.isLive && Boolean(room.sourceUrl) && Number.isFinite(behind)
 
-  // 防止菜单超出视口
-  const menuWidth = 280
-  const estimatedHeight = 400
-  const clampedX = Math.min(
-    Math.max(8, position.x),
-    Math.max(8, window.innerWidth - menuWidth - 8)
-  )
-  const clampedY = Math.min(
-    Math.max(8, position.y),
-    Math.max(8, window.innerHeight - estimatedHeight - 8)
-  )
-
-  return createPortal(
-    <div
-      ref={menuRef}
-      className="glass-strong fixed z-[60] w-[280px] rounded-[var(--md-sys-shape-corner)] p-3"
-      style={{
-        left: `${clampedX}px`,
-        top: `${clampedY}px`,
-        boxShadow: '0 12px 32px -8px rgba(0, 0, 0, 0.4)',
-      }}
-    >
-      <div className="mb-2 flex items-center justify-between">
-        <div className="flex items-center gap-1.5">
-          <Activity
-            className="h-3.5 w-3.5"
-            style={{ color: 'var(--md-sys-color-primary)' }}
-          />
-          <span
-            className="text-xs font-semibold"
-            style={{ color: 'var(--md-sys-color-on-surface)' }}
-          >
-            视频统计信息
-          </span>
-        </div>
-        <button
-          onClick={() => setOpen(false)}
-          className="rounded p-0.5 hover:bg-[var(--md-sys-color-surface-container-high)]"
-          style={{ color: 'var(--md-sys-color-on-surface-variant)' }}
-        >
-          <X className="h-3.5 w-3.5" />
-        </button>
-      </div>
-
-      <div className="mb-2">
-        <Tag color="primary">{displayStats.sourceLabel}</Tag>
-      </div>
-
-      <div className="flex flex-col gap-1.5 text-xs">
-        {(() => {
-          const mode = detectPlayMode(sourceType, format, sourceUrl)
-          return mode ? <StatsRow label="播放模式" value={mode} /> : null
-        })()}
-        {sourceType === 'custom' && (
-          <StatsRow
-            label="访问模式"
-            value={directLink ? '直链' : '服务器中转'}
+  return (
+    <Sheet open={open} title="播放信息" onClose={() => setOpen(false)}>
+      <Card>
+        <Row title="来源" value={displayStats.sourceLabel} />
+        {playMode && <Row title="播放模式" value={playMode} />}
+        {sourceType === 'custom' && <Row title="访问模式" value={directLink ? '直链' : '服务器中转'} />}
+        {!isWebRtc && <Row title="播放引擎" value={displayStats.engine} />}
+        {showSync && (
+          <Row
+            title={isHost ? '服务器进度' : '房主进度'}
+            value={`${formatDuration(room.currentTime)}${Math.abs(behind) > 0.5 ? `，本机${behind > 0 ? '落后' : '超前'} ${Math.abs(behind).toFixed(1)} 秒` : '，已同步'}`}
           />
         )}
-        {!isWebRtc && <StatsRow label="播放引擎" value={displayStats.engine} />}
-        <StatsRow label="编码" value={displayStats.codec} />
-        <StatsRow label="分辨率" value={displayStats.resolution} />
-        {sourceType === 'bilibili' && format !== 'mp4' && (
-          <StatsRow label="清晰度" value={displayStats.quality} />
-        )}
-        {sourceType === 'bilibili' && (
-          <StatsRow label="CDN 源" value={displayStats.cdnProvider} />
-        )}
-        <StatsRow label="帧率" value={displayStats.frameRate} />
-        <StatsRow label="码率" value={displayStats.bitrate} />
+      </Card>
+      <SmallTitle>画面</SmallTitle>
+      <Card>
+        <Row title="分辨率" value={displayStats.resolution} />
+        <Row title="编码" value={displayStats.codec} />
+        {sourceType === 'bilibili' && format !== 'mp4' && <Row title="清晰度" value={displayStats.quality} />}
+        <Row title="帧率" value={displayStats.frameRate} />
+        <Row title="码率" value={displayStats.bitrate} />
+      </Card>
+      <SmallTitle>网络</SmallTitle>
+      <Card>
+        {sourceType === 'bilibili' && <Row title="CDN 源" value={displayStats.cdnProvider} />}
         {isWebRtc && (
           <>
-            <StatsRow label="丢包率" value={displayStats.packetLossRate} />
-            <StatsRow label="RTT" value={displayStats.rtt} />
-            <StatsRow label="抖动" value={displayStats.jitter} />
+            <Row title="丢包率" value={displayStats.packetLossRate} />
+            <Row title="RTT" value={displayStats.rtt} />
+            <Row title="抖动" value={displayStats.jitter} />
           </>
         )}
-        <StatsRow label="缓冲健康度" value={displayStats.bufferHealth} />
-        <div
-          className="mt-1 border-t pt-1.5"
-          style={{ borderColor: 'var(--md-sys-color-outline)' }}
-        >
-          <div
-            className="mb-1 text-[10px] uppercase tracking-wide"
-            style={{ color: 'var(--md-sys-color-on-surface-variant)' }}
-          >
-            播放地址
-          </div>
-          <div
-            className="break-all font-mono text-[10px] leading-relaxed"
-            style={{
-              color: 'var(--md-sys-color-on-surface-variant)',
-              maxHeight: '40px',
-              overflow: 'hidden',
-            }}
-          >
-            {displayStats.url || '-'}
-          </div>
-        </div>
-      </div>
-
-      <div className="mt-3 flex gap-1.5">
-        <Button
-          variant="secondary"
-          size="sm"
-          className="flex-1 text-[11px]"
-          icon={<Copy className="h-3 w-3" />}
-          onClick={handleCopy}
-        >
-          复制统计信息
-        </Button>
-        <Button
-          variant="ghost"
-          size="sm"
-          className="flex-1 text-[11px]"
-          icon={<Terminal className="h-3 w-3" />}
-          onClick={handleOpenDevPanel}
-        >
-          开发者统计
-        </Button>
-      </div>
-    </div>,
-    document.body
-  )
-}
-
-interface StatsRowProps {
-  label: string
-  value: string
-}
-
-function StatsRow({ label, value }: StatsRowProps) {
-  return (
-    <div className="flex items-center justify-between gap-2">
-      <span style={{ color: 'var(--md-sys-color-on-surface-variant)' }}>
-        {label}
-      </span>
-      <span
-        className="font-mono tabular-nums"
-        style={{ color: 'var(--md-sys-color-on-surface)' }}
-      >
-        {value}
-      </span>
-    </div>
+        <Row title="缓冲健康度" value={displayStats.bufferHealth} />
+        <Row title="播放地址" sub={<span className="rm-url">{displayStats.url || '-'}</span>} />
+      </Card>
+      <Card>
+        <Row title="复制统计信息" primary onClick={() => void handleCopy()} />
+        <Row title="输出开发者统计" sub="写到浏览器控制台" onClick={handleOpenDevPanel} />
+      </Card>
+    </Sheet>
   )
 }

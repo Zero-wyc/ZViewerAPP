@@ -1890,7 +1890,6 @@ export function WatchTogetherCore({
               key={JSON.stringify([roomId, currentMovieId, watchTogether.sourceUrl, embyMediaSourceId])}
               initialTab={settingsTab}
               isHost={isHost}
-              mobile={!!stageRef.current?.closest('.mobile-room')}
               onClose={() => setSettingsOpen(false)}
               danmakuStyle={style}
               subtitleEnabled={subtitles.subtitleEnabled}
@@ -1991,6 +1990,7 @@ export function WatchTogetherCore({
           onReload={handleReload}
           settingsOpen={settingsOpen}
           onToggleSettings={() => setSettingsOpen((v) => !v)}
+          onOpenSettings={openSettings}
           settingsButtonRef={settingsButtonRef}
           onRequestSeek={handleRequestSeek}
           onRequestPause={handleRequestPause}
@@ -2020,6 +2020,7 @@ export function WatchTogetherCore({
         return (
           <VideoStatsMenu
             videoElement={video}
+            isHost={isHost}
             sourceType={
               watchTogether.sourceType === 'bilibili' ? 'bilibili' : 'custom'
             }

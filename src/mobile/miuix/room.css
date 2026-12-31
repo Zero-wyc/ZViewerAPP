@@ -90,10 +90,38 @@ html[data-keyboard="1"] .rm-tabs { display: none; } /* 键盘弹出时把高度�
 .rm-option > span { flex: none; font-size: var(--mx-fs-row); font-weight: var(--mx-fw-medium); color: var(--mx-text); } .rm-option > :nth-child(2) { flex: 1; min-width: 0; margin: 0; }
 
 /* 上游 Modal 里的设置行 */
-.mx-inlay { padding-top: 4px; } .mx-inlay .mx-card { margin: 0 0 12px; border-radius: calc(20px * var(--mx-rk)); background: var(--glass-bg); } .mx-inlay .mx-small { padding-inline: 16px; } .mx-inlay .mx-note { padding-inline: 16px; }
+.mx-inlay { padding-top: 4px; } .mx-inlay .mx-card { margin: 0 0 12px; border-radius: calc(20px * var(--mx-rk)); background: var(--glass-bg); } .mx-inlay .mx-small { padding-inline: 16px; }
+.mx-root.mx-inlay .mx-seg { margin: 0 0 12px; background: #E3E3E3; } .mx-root.mx-inlay .mx-seg i { background: #fff; }
+html[data-mobile-appearance-theme="dark"] .mx-root.mx-inlay .mx-seg { background: rgba(255,255,255,.1); } html[data-mobile-appearance-theme="dark"] .mx-root.mx-inlay .mx-seg i { background: #5a5a5a; } .mx-inlay .mx-note { padding-inline: 16px; }
 
 /* 进房前 */
 .rm-join { max-width: 380px; margin: 0 auto; padding: 18vh 24px 40px; display: flex; flex-direction: column; align-items: center; gap: 14px; text-align: center; }
 .rm-join .mx-spin { --sp: 30px; color: var(--mx-text-action); } .rm-join h1 { font-size: var(--mx-fs-title3); font-weight: var(--mx-fw-medium); } .rm-join p { font-size: 15px; color: var(--mx-text-summary); overflow-wrap: anywhere; } .rm-join p[role="alert"] { color: var(--mx-error); }
 [data-wallpaper="1"] .rm-join p:not([role]) { color: var(--mx-text-2); }
 .rm-join form { width: 100%; display: flex; flex-direction: column; gap: 14px; } .rm-join form .mx-field { background: var(--mx-card); } .rm-join .mx-btn { flex: none; min-width: 200px; }
+
+/* 竖屏控制栏：渐变条贴着视频底边。渐变区不接收点击，不影响视频手势 */
+.mobile-room .player-controlbar[data-landscape="false"] { padding: 0; }
+.rm-ctl { padding: 30px 6px 2px; background: linear-gradient(transparent, rgba(0,0,0,.42) 45%, rgba(0,0,0,.74)); color: #fff; pointer-events: none; }
+.rm-ctl > * { pointer-events: auto; } .player-controlbar.pointer-events-none .rm-ctl > * { pointer-events: none; }
+.zart-web-fullscreen .rm-ctl, :fullscreen .rm-ctl { padding-inline: calc(var(--app-safe-left, 0px) + 10px) calc(var(--app-safe-right, 0px) + 10px); padding-bottom: calc(var(--app-safe-bottom, 0px) + 10px); }
+.rm-ctl .player-seek { width: auto; height: 3px; margin: 0 8px 4px; background: rgba(255,255,255,.32) !important; }
+.rm-ctl .player-seek::before { content: ""; position: absolute; inset: -18px -8px -5px; } /* 细线，手指按上方一整条都算 */
+.rm-ctl .player-seek-played { background: #fff; }
+.rm-ctl .player-seek-knob { z-index: 11; width: 12px; height: 12px; border: 0; background: #fff; }
+.rm-ctl-row { display: flex; align-items: center; }
+.rm-ctl .player-tool { flex: 0 1 44px; min-width: 36px; width: auto; height: 44px; color: #fff; background: none; border-radius: 50%; }
+.rm-ctl .player-tool:active:not(:disabled) { background: rgba(255,255,255,.16); } .rm-ctl .player-tool .mx-ic { width: 24px; height: 24px; }
+.rm-ctl .player-display-controls { flex: 0 1 auto; width: auto; margin: 0; gap: 0; } .rm-ctl .player-display-controls .player-tool { width: 44px; }
+.rm-ctl-time { flex: 1 0 auto; padding: 0 4px; font-size: 12px; white-space: nowrap; } .rm-ctl-time b { margin-right: 6px; padding: 2px 7px; border-radius: 9px; background: var(--mx-error); font-size: 11px; font-weight: 500; }
+.rm-ctl-rate { font-size: 14px; font-weight: 500; }
+.rm-ctl-composer { display: flex; align-items: center; gap: 4px; padding: 0 8px 4px; } .rm-ctl-composer input { height: 40px !important; border: 0 !important; border-radius: 20px !important; background: rgba(255,255,255,.18) !important; color: #fff; font-size: 15px !important; } .rm-ctl-composer input::placeholder { color: rgba(255,255,255,.72) !important; }
+/* 全屏多出转屏按钮，时间放到按钮上面一行 */
+:is(.zart-web-fullscreen, :fullscreen) .rm-ctl-row { flex-wrap: wrap; justify-content: space-between; } :is(.zart-web-fullscreen, :fullscreen) .rm-ctl-time { order: -1; flex: 1 0 100%; padding: 6px 8px 2px; }
+
+/* 播放设置：横屏时是右侧面板，露出左边的画面 */
+@media (orientation: landscape) {
+  .mx-sheet.rm-side { left: auto; right: 0; top: 0; bottom: 0; height: 100% !important; max-height: none; width: calc(min(400px, 48vw) + var(--safe-right)); padding: var(--safe-top) var(--safe-right) 0 0; margin: 0; border-radius: var(--mx-r-sheet) 0 0 var(--mx-r-sheet); transform: translateX(102%); }
+  .mx-sheet.rm-side .mx-handle { visibility: hidden; }
+}
+.rm-url { display: block; max-height: 3.9em; overflow: hidden; word-break: break-all; -webkit-user-select: text; user-select: text; }

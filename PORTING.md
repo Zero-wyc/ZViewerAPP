@@ -59,8 +59,8 @@ the new tokens so pages that are not redesigned yet stay readable.
 
 The Miuix interface is the default. Build with `VITE_ZVIEWER_UI=classic` to get the
 previous lobby (`src/mobile/ClassicHome.tsx`, `AboutApp.tsx`); remove the switch and
-those files once every page is redesigned. Rooms still use the original structure.
-The shared controls below do not return to the old look with that switch.
+those files once every page is redesigned. The switch only covers the lobby:
+watch-together rooms, their settings and the shared controls below no longer have an old look.
 
 `scripts/login-session.test.mjs` runs `App.tsx`, `useConnectionFlow.ts` and
 `src/mobile/miuix/` for real and expands those components when it looks for elements.
@@ -82,6 +82,15 @@ Client-only edits inside `src/upstream/` must be kept when syncing upstream:
 | `components/ui/Tag.tsx` | `data-zv-tag` hook, `--zv-tag-bg` |
 | `components/ui/message.ts` | Uses the client snackbar when its container is mounted, otherwise the original toast |
 | `modules/mounts/MountManager.tsx` | Delete confirmation passes `danger` |
+| `components/CommentPanel.tsx` | Logic moved into `useRoomComments`, shared with the client chat page; re-pins to the last message when the list is resized |
+| `components/ui/RequestNotification.tsx` | Renders into the room notice area when there is one, otherwise the original cards |
+| `components/ui/FontPicker.tsx`, `components/VideoPlayer/SettingsPanel.tsx`, `SettingsDialog.tsx`, `MobileDanmakuSettings.tsx`, `SubtitleBrowser.tsx`, `components/VideoStatsMenu.tsx` | JSX rebuilt on the shared rows and sheets; handlers unchanged. The desktop-only side panels are gone |
+| `modules/room/watch-together/PlayerControlBar.tsx` | Portrait bar rebuilt; landscape keeps the upstream layout |
+| `modules/room/watch-together/WatchTogetherCore.tsx` | Only the settings tab state, two props and one overlay class changed; playback, sync and danmaku are untouched |
+| `modules/room/watch-together/DanmakuTrackCard.tsx`, `RealtimeDanmakuCard.tsx`, `modules/room/components/MovieListPanel.tsx`, `RoomInfoPanel.tsx`, `MovieRuntimeSettings.tsx`, `TwitchRouteSettings.tsx`, `BilibiliParseSettings.tsx`, `BilibiliLiveSettings.tsx` | JSX rebuilt; `RoomInfoPanel` saves the password and the viewer limit separately |
+
+Not ported because the client no longer uses them: `VideoPlayer/AnimatedSidePanel.tsx`,
+`room/components/AutoContinueToggle.tsx`, `room/components/PlaybackOptionButton.tsx` and its CSS.
 
 Props of these components are unchanged; `scripts/miuix-foundation.test.mjs` checks
 the contract. Their look lives in the last section of `miuix/bridge.css`. `Card.tsx`

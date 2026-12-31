@@ -1,30 +1,7 @@
-import { cn } from '@/lib/utils'
-import { useState, useEffect } from 'react'
-import {
-  Users,
-  Settings,
-  Share2,
-  Copy,
-  MessageSquare,
-  Pencil,
-  Check,
-  X,
-  UserX,
-  VolumeX,
-  Volume2,
-  Crown,
-  Shield,
-  Lock,
-  UserCheck,
-  Clapperboard,
-} from 'lucide-react'
-import { Button } from '@/components/ui/Button'
-import { Space } from '@/components/ui/Space'
-import { Text, Paragraph } from '@/components/ui/Typography'
-import { Modal } from '@/components/ui/Modal'
-import { Input } from '@/components/ui/Input'
-import { SegmentedToggle } from '@/components/ui/SegmentedToggle'
-import { Switch } from '@/components/ui/Switch'
+import { useState, useEffect, type ReactNode } from 'react'
+import { Dialog, Popup, Sheet, type PopupItem } from '../../../../mobile/miuix/layers'
+import { useMenu } from '../../../../mobile/miuix/room/useMenu'
+import { Card, IconBtn, Row, SmallTitle, SwitchRow } from '../../../../mobile/miuix/ui'
 import { message } from '@/components/ui/message'
 import { useRoomDisplayName } from '@/modules/room/hooks/useRoomDisplayName'
 import { isValidDisplayName } from '@/modules/room/lib/displayName'
@@ -47,9 +24,9 @@ import { canReorderPlaylist } from './playlistOrder'
 interface RoomInfoPanelProps {
   roomId: string
   isHost: boolean
+  /** “更多”分组里由房间页提供的行 */
+  more?: ReactNode
 }
-
-type SettingsTab = 'info' | 'viewers' | 'permissions'
 
 // 后端 socket.data.role 取值
 type UserRole = 'root' | 'admin' | 'user' | 'guest'
@@ -61,33 +38,25 @@ const ROLE_LABELS: Record<UserRole, string> = {
   guest: '游客',
 }
 
-const ROLE_COLORS: Record<UserRole, string> = {
-  root: 'var(--md-sys-color-error)',
-  admin: 'var(--md-sys-color-primary)',
-  user: 'var(--md-sys-color-tertiary)',
-  guest: 'var(--md-sys-color-outline)',
-}
+const PERMISSION_NOTES: [title: string, text: string][] = [
+  ['房主（分享端）', '创建房间或被转交房主身份的用户。可踢出、禁言观众，任命房管，转交房主，修改房间设置与名称，控制播放。'],
+  ['房管（协管员）', '由房主任命的登录用户，上限 10 名。可协助管理影片（切换、删除）、踢出与禁言观众、管理语音（语音禁言、移出语音）；不可操作房主、其他房管与管理员，不可转交房主或修改房间设置。'],
+  ['观众', '加入房间的用户。可观看影片、发送评论与弹幕（未被禁言时）。无法管理房间或其他观众。'],
+]
+const ROLE_NOTES: [role: UserRole, text: string][] = [
+  ['root', '拥有最高权限，可创建房间、接管任意房间'],
+  ['admin', '可创建房间、管理自己创建的房间'],
+  ['user', '普通注册用户，可加入房间观看'],
+  ['guest', '游客，仅可观看，不能被转交为房主'],
+]
 
-function RoleBadge({ role }: { role?: string }) {
-  if (!role || !(role in ROLE_LABELS)) return null
-  const label = ROLE_LABELS[role as UserRole]
-  const color = ROLE_COLORS[role as UserRole]
-  return (
-    <span
-      className="shrink-0 rounded px-1 py-0.5 text-[10px] font-medium"
-      style={{
-        backgroundColor: 'color-mix(in srgb, ' + color + ' 15%, transparent)',
-        color,
-      }}
-    >
-      {label}
-    </span>
-  )
-}
+type Member = { socketId: string; userId?: number; guestId?: string; username?: string; role?: string; muted?: boolean }
+type Editing = 'name' | 'nickname' | 'password' | 'limit'
 
 export function RoomInfoPanel({
   roomId,
   isHost: isHostProp,
+  more,
 }: RoomInfoPanelProps) {
   const { connected, socket } = useSocket()
   const viewers = useRoomStore((state) => state.viewers)
@@ -113,32 +82,24 @@ export function RoomInfoPanel({
     string | null
   >(null)
 
-  const [showUsers, setShowUsers] = useState(false)
-  const [showSettings, setShowSettings] = useState(false)
-  const [settingsTab, setSettingsTab] = useState<SettingsTab>('info')
-  const [isEditingName, setIsEditingName] = useState(false)
-  const [editingNameValue, setEditingNameValue] = useState(roomName)
-  const [savingName, setSavingName] = useState(false)
+  // 同一时间只编辑一项；关闭后对话框收起途中仍显示原来的内容
+  const [editing, setEditing] = useState<Editing | null>(null)
+  const [permissionsOpen, setPermissionsOpen] = useState(false)
+  const menu = useMenu()
+  const [picked, setPicked] = useState<Member | null>(null)
+  const [kickTarget, setKickTarget] = useState<Member | null>(null)
   const [pendingShareLink, setPendingShareLink] = useState<string | null>(null)
 
   // 我的房间昵称（房间内显示名，随时可改）
   const { name: roomDisplayName, rename: renameDisplayName } =
     useRoomDisplayName(roomId)
-  const [nicknameOpen, setNicknameOpen] = useState(false)
-  const [nicknameDraft, setNicknameDraft] = useState('')
   const [nicknameError, setNicknameError] = useState('')
-
-  // 房间设置表单
-  const [passwordValue, setPasswordValue] = useState('')
-  const [maxViewersValue, setMaxViewersValue] = useState(10)
-  const [savingSettings, setSavingSettings] = useState(false)
 
   // 房主转交确认
   const [transferTarget, setTransferTarget] = useState<{
     socketId: string
     username?: string
   } | null>(null)
-  const [transferring, setTransferring] = useState(false)
 
   // 内部维护 isHost 状态：监听 host-transferred 事件后即时切换
   // 转交房主后，原房主按钮立即隐藏；新房主按钮立即显示
@@ -153,20 +114,6 @@ export function RoomInfoPanel({
   const isModerator =
     (currentUserId != null && moderators.includes(Number(currentUserId))) ||
     (!!socket?.id && guestModerators.includes(socket.id))
-
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- 同步 roomName 到编辑框
-    setEditingNameValue(roomName)
-  }, [roomName])
-
-  // 打开设置 Modal 时同步当前房间设置到表单
-  useEffect(() => {
-    if (showSettings) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect -- 打开设置时同步房间设置到表单
-      setPasswordValue(roomSettings.password ?? '')
-      setMaxViewersValue(roomSettings.maxViewers)
-    }
-  }, [showSettings, roomSettings])
 
   const shareUrl = buildRoomShareUrl(getLogicalApiUrl(), roomId)
 
@@ -253,40 +200,30 @@ export function RoomInfoPanel({
     void copyShareLink(shareUrl)
   }
 
-  const handleSaveName = async () => {
+  // 各项的保存函数返回 false 时对话框不关闭
+  const handleSaveName = (value: string) => {
     if (!canRename) return
-    const trimmed = editingNameValue.trim()
+    const trimmed = value.trim()
     if (!trimmed) {
       message.warning('房间名称不能为空')
-      return
+      return false
     }
-    if (trimmed === roomName) {
-      setIsEditingName(false)
-      return
-    }
+    if (trimmed === roomName) return
     if (!socket) {
       message.error('未连接到房间')
       return
     }
-    setSavingName(true)
     socket.emit(
       'update-room-name',
       { roomId, name: trimmed },
       (response: { success: boolean; message?: string }) => {
-        setSavingName(false)
         if (response.success) {
           message.success('房间名称已更新')
-          setIsEditingName(false)
         } else {
           message.error(response.message || '更新失败')
         }
       }
     )
-  }
-
-  const handleCancelEditName = () => {
-    setEditingNameValue(roomName)
-    setIsEditingName(false)
   }
 
   // --- 房主管理操作 ---
@@ -323,15 +260,12 @@ export function RoomInfoPanel({
 
   const handleTransferHost = () => {
     if (!socket || !transferTarget) return
-    setTransferring(true)
     socket.emit(
       'transfer-host',
       { roomId, viewerSocketId: transferTarget.socketId },
       (response: { success: boolean; message?: string }) => {
-        setTransferring(false)
         if (response.success) {
           message.success(`已将房主转交给 ${transferTarget.username || '观众'}`)
-          setTransferTarget(null)
         } else {
           message.error(response.message || '转交失败')
         }
@@ -375,33 +309,22 @@ export function RoomInfoPanel({
     )
   }
 
-  const handleSaveNickname = () => {
-    const name = nicknameDraft.trim()
+  const handleSaveNickname = (value: string) => {
+    const name = value.trim()
     if (!isValidDisplayName(name) || !renameDisplayName(name)) {
       setNicknameError('昵称需为 1~20 个字符')
-      return
+      return false
     }
-    setNicknameOpen(false)
     message.success('昵称已更新')
   }
 
-  const handleSaveSettings = () => {
+  // 只提交改动的那一项：客户端不知道现有密码，连着人数上限一起提交会把密码清空
+  const saveSettings = (change: { password: string } | { maxViewers: number }) => {
     if (!socket) return
-    const trimmedPwd = passwordValue.trim()
-    if (maxViewersValue < 1 || maxViewersValue > 100) {
-      message.warning('观众上限必须在 1-100 之间')
-      return
-    }
-    setSavingSettings(true)
     socket.emit(
       'update-room-settings',
-      {
-        roomId,
-        password: trimmedPwd,
-        maxViewers: maxViewersValue,
-      },
+      { roomId, ...change },
       (response: { success: boolean; message?: string }) => {
-        setSavingSettings(false)
         if (response.success) {
           message.success('房间设置已保存')
         } else {
@@ -409,6 +332,14 @@ export function RoomInfoPanel({
         }
       }
     )
+  }
+  const handleSaveLimit = (value: string) => {
+    const maxViewers = parseInt(value, 10)
+    if (!(maxViewers >= 1 && maxViewers <= 100)) {
+      message.warning('观众上限必须在 1-100 之间')
+      return false
+    }
+    saveSettings({ maxViewers })
   }
 
   const captureMoviePermissionSession = (reqRoomId: string) => {
@@ -499,935 +430,156 @@ export function RoomInfoPanel({
     )
   }
 
-  const renderHostViewerActions = (viewer: (typeof viewers)[number], compact = false) => {
+  /** 成员菜单。没有可用操作时返回空数组，那一行不显示菜单按钮。 */
+  const memberActions = (viewer: Member): PopupItem[] => {
     const userId = Number(viewer.userId) || 0
-    if (!isHost || viewer.socketId === socket?.id || (userId > 0 && userId === Number(currentUserId))) return null
-    const movieTarget = userId > 0 ? { userId } : viewer.guestId ? { guestId: viewer.guestId } : null
-    const movieAllowed = memberCanRequestMovie(moviePermission, userId, viewer.guestId)
+    // 不能操作自己
+    if (viewer.socketId === socket?.id || (userId > 0 && userId === Number(currentUserId))) return []
     const viewerIsModerator = (userId > 0 && moderators.includes(userId)) || guestModerators.includes(viewer.socketId)
-    const movieLabel = movieAllowed ? '禁止该成员添加影片' : '允许该成员添加影片'
-    const moderatorLabel = viewerIsModerator ? '撤销房管' : '任命房管'
-    const buttonClass = cn(
-      'flex shrink-0 items-center justify-center rounded-[var(--zv-r-chip,8px)] transition-colors hover:bg-[var(--md-sys-color-surface-container)] disabled:opacity-40',
-      compact ? 'h-6 w-6' : 'h-8 w-8'
-    )
-    const iconClass = compact ? 'h-3.5 w-3.5' : 'h-4 w-4'
-    return (
-      <>
-        {movieTarget && (
-          <button
-            type="button"
-            onClick={(event) => {
-              event.stopPropagation()
-              void handleToggleMemberMoviePermission(movieTarget, !movieAllowed)
-            }}
-            disabled={moviePermissionBusyKey !== null || moviePermissionBusy}
-            className={buttonClass}
-            title={movieLabel}
-            aria-label={movieLabel}
-          >
-            <Clapperboard className={cn(iconClass, 'text-[var(--md-sys-color-primary)]', movieAllowed ? 'opacity-100' : 'opacity-35')} />
-          </button>
-        )}
-        {viewer.role !== 'root' && (
-          <button
-            type="button"
-            onClick={(event) => {
-              event.stopPropagation()
-              handleToggleModerator(userId, viewer.username, viewer.socketId)
-            }}
-            className={buttonClass}
-            title={moderatorLabel}
-            aria-label={moderatorLabel}
-          >
-            <Shield className={cn(iconClass, 'text-[var(--md-sys-color-tertiary)]', viewerIsModerator ? 'opacity-100' : 'opacity-40')} />
-          </button>
-        )}
-      </>
-    )
-  }
-
-  const renderViewerItem = (
-    viewer: (typeof viewers)[number],
-    withActions: boolean
-  ) => {
-    const isMuted = !!viewer.muted
-    const viewerUserId = Number(viewer.userId) || 0
-    const isSelf = viewer.socketId === socket?.id || (viewerUserId > 0 && viewerUserId === Number(currentUserId))
-    const viewerIsModerator = (viewerUserId > 0 && moderators.includes(viewerUserId)) || guestModerators.includes(viewer.socketId)
-    // 管理权限（禁言/踢出/房管任命）：房主，或权限矩阵允许的观众
-    const canManage =
-      withActions &&
-      !isSelf && // 不能操作自己
-      viewer.role !== 'root' && // 不能对 root 操作
-      (isHost ||
-        canRoomViewerPerform(matrix, 'muteViewer', {
-          isHost,
-          isModerator,
-          role,
-        }) ||
-        canRoomViewerPerform(matrix, 'kickViewer', {
-          isHost,
-          isModerator,
-          role,
-        }))
-    // 禁言 / 踢出分别按矩阵判定（与后端 canViewerPerform 同语义）
-    const canMuteTarget =
-      (isHost ||
-        canRoomViewerPerform(matrix, 'muteViewer', {
-          isHost,
-          isModerator,
-          role,
-        })) &&
-      viewer.userId != null &&
-      viewer.userId > 0
-    const canKickTarget =
-      isHost ||
-      canRoomViewerPerform(matrix, 'kickViewer', {
-        isHost,
-        isModerator,
-        role,
+    const subject = { isHost, isModerator, role }
+    const items: PopupItem[] = []
+    if (isHost) {
+      const movieTarget = userId > 0 ? { userId } : viewer.guestId ? { guestId: viewer.guestId } : null
+      const movieAllowed = memberCanRequestMovie(moviePermission, userId, viewer.guestId)
+      if (movieTarget) items.push({
+        key: 'movie', title: movieAllowed ? '禁止添加影片' : '允许添加影片', disabled: moviePermissionBusyKey !== null || moviePermissionBusy,
+        onSelect: () => void handleToggleMemberMoviePermission(movieTarget, !movieAllowed),
       })
+      if (viewer.role !== 'root') items.push({
+        key: 'moderator', title: viewerIsModerator ? '撤销房管' : '任命房管',
+        onSelect: () => handleToggleModerator(userId, viewer.username, viewer.socketId),
+      })
+    }
+    // 不能对 root 操作；禁言和踢出分别按权限矩阵判定（与后端 canViewerPerform 同语义）
+    if (viewer.role === 'root') return items
     // 房管额外限制：不可操作房主或其他房管（与后端校验一致）
     const canActOnTarget = isHost || !viewerIsModerator
-    return (
-      <div
-        key={viewer.socketId}
-        className="glass flex w-full max-w-full items-center gap-2 rounded-lg px-3 py-2"
-      >
-        <MessageSquare
-          className="h-4 w-4 shrink-0"
-          style={{ color: 'var(--md-sys-color-primary)' }}
-        />
-        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <div className="flex items-center gap-1.5">
-            <Text className="truncate text-sm">
-              {viewer.username || viewer.socketId.slice(0, 8)}
-            </Text>
-            <RoleBadge role={viewer.role} />
-            {viewerIsModerator && (
-              <span
-                className="shrink-0 flex items-center gap-0.5 rounded px-1 py-0.5 text-[10px] font-medium"
-                style={{
-                  backgroundColor:
-                    'color-mix(in srgb, var(--md-sys-color-tertiary) 15%, transparent)',
-                  color: 'var(--md-sys-color-tertiary)',
-                }}
-              >
-                <Shield className="h-2.5 w-2.5" />
-                房管
-              </span>
-            )}
-            {isMuted && (
-              <span
-                className="shrink-0 rounded px-1 py-0.5 text-[10px] font-medium"
-                style={{
-                  backgroundColor:
-                    'color-mix(in srgb, var(--md-sys-color-error) 15%, transparent)',
-                  color: 'var(--md-sys-color-error)',
-                }}
-              >
-                已禁言
-              </span>
-            )}
-          </div>
-          {viewer.userId != null && (
-            <Text type="secondary" className="text-[10px]">
-              ID: {viewer.userId}
-            </Text>
-          )}
-        </div>
-        {withActions && (isHost || canManage) && (
-          <div className="flex shrink-0 items-center gap-1">
-            {renderHostViewerActions(viewer)}
-            {/* 禁言按 userId 存储，游客共享 userId=0 会误伤全体游客，
-                游客行不显示禁言按钮（引导使用踢出） */}
-            {canManage && canMuteTarget && (
-              <button
-                type="button"
-                onClick={() => handleToggleMute(viewer.userId, isMuted)}
-                disabled={!canActOnTarget}
-                className="flex h-8 w-8 items-center justify-center rounded-[var(--zv-r-chip,8px)] transition-colors hover:bg-[var(--md-sys-color-surface-container)] disabled:opacity-40 disabled:hover:bg-transparent"
-                style={{ color: 'var(--md-sys-color-on-surface-variant)' }}
-                title={isMuted ? '解除禁言' : '禁言'}
-                aria-label={isMuted ? '解除禁言' : '禁言'}
-              >
-                {isMuted ? (
-                  <Volume2 className="h-4 w-4" />
-                ) : (
-                  <VolumeX className="h-4 w-4" />
-                )}
-              </button>
-            )}
-            {/* 转交房主：仅房主可见 */}
-            {canManage && isHost && (
-              <button
-                type="button"
-                onClick={() =>
-                  setTransferTarget({
-                    socketId: viewer.socketId,
-                    username: viewer.username,
-                  })
-                }
-                className="flex h-8 w-8 items-center justify-center rounded-[var(--zv-r-chip,8px)] transition-colors hover:bg-[var(--md-sys-color-surface-container)]"
-                style={{ color: 'var(--md-sys-color-tertiary)' }}
-                title="转交房主"
-                aria-label="转交房主"
-              >
-                <Crown className="h-4 w-4" />
-              </button>
-            )}
-            {canKickTarget && canManage && (
-              <button
-                type="button"
-                onClick={() => handleKick(viewer.socketId)}
-                disabled={!canActOnTarget}
-                className="flex h-8 w-8 items-center justify-center rounded-[var(--zv-r-chip,8px)] transition-colors hover:bg-[var(--md-sys-color-surface-container)] disabled:opacity-40 disabled:hover:bg-transparent"
-                style={{ color: 'var(--md-sys-color-error)' }}
-                title="移出房间"
-                aria-label="移出房间"
-              >
-                <UserX className="h-4 w-4" />
-              </button>
-            )}
-          </div>
-        )}
-      </div>
-    )
+    // 禁言按 userId 存储，游客共享 userId=0 会误伤全体游客，所以游客没有这一项
+    if ((isHost || canRoomViewerPerform(matrix, 'muteViewer', subject)) && userId > 0) items.push({
+      key: 'mute', title: viewer.muted ? '解除禁言' : '禁言', disabled: !canActOnTarget,
+      onSelect: () => handleToggleMute(viewer.userId, viewer.muted),
+    })
+    if (isHost) items.push({
+      key: 'transfer', title: '转交房主',
+      onSelect: () => setTransferTarget({ socketId: viewer.socketId, username: viewer.username }),
+    })
+    if (isHost || canRoomViewerPerform(matrix, 'kickViewer', subject)) items.push({
+      key: 'kick', title: '移出房间', danger: true, disabled: !canActOnTarget,
+      onSelect: () => setKickTarget(viewer),
+    })
+    return items
   }
+
+  const isSelf = (viewer: Member) =>
+    viewer.socketId === socket?.id || (Number(viewer.userId) > 0 && Number(viewer.userId) === Number(currentUserId))
+  // 服务端的名单不含房主；自己是房主时把自己列在最前面
+  const members: Member[] = isHost && !viewers.some(isSelf)
+    ? [{ socketId: socket?.id ?? 'self', userId: Number(currentUserId) || undefined, username: roomDisplayName, role }, ...viewers]
+    : viewers
+  const describe = (viewer: Member) => {
+    const userId = Number(viewer.userId) || 0
+    const isMod = (userId > 0 && moderators.includes(userId)) || guestModerators.includes(viewer.socketId)
+    return [
+      isHost && isSelf(viewer) ? '房主' : isMod ? '房管' : '观众',
+      isSelf(viewer) && '我',
+      viewer.role && viewer.role !== 'user' && viewer.role in ROLE_LABELS && ROLE_LABELS[viewer.role as UserRole],
+      viewer.muted && '已禁言',
+      userId > 0 && `ID ${userId}`,
+    ].filter(Boolean).join('，')
+  }
+  const nameOf = (viewer: Member | null) => viewer?.username || viewer?.socketId.slice(0, 8) || ''
+  const close = () => setEditing(null)
 
   return (
     <>
-      <div className="glass-card zen-card flex h-full min-w-0 flex-col overflow-hidden rounded-[var(--md-sys-shape-corner)]">
-        {/* 卡片头部：图标 + 标题 + 连接状态 */}
-        <div className="flex items-center gap-2.5 border-b border-[var(--glass-border)] px-4 py-3">
-          <div
-            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[var(--md-sys-shape-corner)]"
-            style={{
-              backgroundColor: 'var(--md-sys-color-primary-container)',
-            }}
-          >
-            <Settings
-              className="h-4 w-4"
-              style={{ color: 'var(--md-sys-color-on-primary-container)' }}
+      <Card>
+        <Row title="名称" value={roomName || '未命名房间'} arrow={canRename} onClick={canRename ? () => setEditing('name') : undefined} />
+        <Row title="房间号" value={roomId} end={<IconBtn icon="content_copy" label="复制房间号" onClick={() => void handleCopyRoomId()} />} />
+        <Row title="分享链接" arrow onClick={handleCopyLink} />
+        <Row title="我的昵称" value={roomDisplayName || '未设置'} arrow onClick={() => { setNicknameError(''); setEditing('nickname') }} />
+        <Row title="连接状态" value={connected ? '已连接' : '未连接'} />
+      </Card>
+
+      <SmallTitle>成员 {members.length}</SmallTitle>
+      <Card>
+        {members.map((viewer) => (
+          <Row
+            key={viewer.socketId}
+            pre={<span className="mx-av" aria-hidden="true">{[...nameOf(viewer)][0]?.toUpperCase()}</span>}
+            title={nameOf(viewer)}
+            sub={describe(viewer)}
+            end={memberActions(viewer).length > 0
+              ? <IconBtn icon="more_vert" label={`管理 ${nameOf(viewer)}`} aria-haspopup="menu" onClick={(event) => { setPicked(viewer); menu.show(event) }} />
+              : undefined}
+          />
+        ))}
+        {members.length === 0 && <div className="mx-empty">暂无其他在线用户</div>}
+      </Card>
+
+      {isHost && (
+        <>
+          <SmallTitle>加入</SmallTitle>
+          <Card>
+            <SwitchRow title="入房需要审批" sub="观众加入前需要房主同意" checked={roomSettings.requireApproval} onChange={handleToggleRequireApproval} />
+            <Row title="房间密码" sub="设置后加入需要输入，root 账户除外" arrow onClick={() => setEditing('password')} />
+            <Row title="观众上限" sub="1 到 100 人" arrow onClick={() => setEditing('limit')} />
+          </Card>
+          <SmallTitle>播放</SmallTitle>
+          <Card>
+            <SwitchRow
+              title="自动同意播放控制申请"
+              sub="观众申请跳转、暂停、继续播放时直接通过"
+              checked={autoApproveRequests}
+              onChange={() => {
+                toggleAutoApproveRequests()
+                message.info(
+                  autoApproveRequests
+                    ? '已关闭自动同意播放控制申请'
+                    : '已开启自动同意播放控制申请'
+                )
+              }}
             />
-          </div>
-          <div className="flex min-w-0 flex-1 flex-col">
-            <Text className="text-sm font-semibold leading-tight">
-              房间状态
-            </Text>
-            <div className="flex items-center gap-1.5">
-              <span
-                className="inline-block h-1.5 w-1.5 rounded-full"
-                style={{
-                  backgroundColor: connected
-                    ? 'var(--md-sys-color-tertiary)'
-                    : 'var(--md-sys-color-error)',
-                  boxShadow: connected
-                    ? '0 0 6px var(--md-sys-color-tertiary)'
-                    : 'none',
-                }}
-              />
-              <Text
-                type="secondary"
-                className="text-[10px] uppercase tracking-wide"
-              >
-                {connected ? '已连接' : '未连接'}
-              </Text>
-            </div>
-          </div>
-          {isHost && (
-            <span
-              className="flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold"
-              style={{
-                background:
-                  'linear-gradient(135deg, var(--md-sys-color-primary), color-mix(in srgb, var(--md-sys-color-primary) 70%, var(--md-sys-color-tertiary)))',
-                color: 'var(--md-sys-color-on-primary)',
-              }}
-            >
-              <Crown className="h-2.5 w-2.5" />
-              房主
-            </span>
-          )}
-          {!isHost && isModerator && (
-            <span
-              className="flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold"
-              style={{
-                backgroundColor:
-                  'color-mix(in srgb, var(--md-sys-color-tertiary) 15%, transparent)',
-                color: 'var(--md-sys-color-tertiary)',
-              }}
-            >
-              <Shield className="h-2.5 w-2.5" />
-              房管
-            </span>
-          )}
-        </div>
+            <SwitchRow
+              title="允许成员添加影片"
+              sub="可在成员的菜单里单独允许或禁止"
+              checked={moviePermission.allowMembers}
+              disabled={moviePermissionBusy || moviePermissionBusyKey !== null}
+              onChange={() => void handleToggleMoviePermission()}
+            />
+          </Card>
+        </>
+      )}
 
-        {/* 卡片内容 */}
-        <div className="zen-scroll flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 py-3">
-          <div className="flex w-full flex-col gap-3">
-            {/* 房间名称 */}
-            <div className="flex flex-col gap-1">
-              <Text
-                type="secondary"
-                className="text-[10px] uppercase tracking-wide"
-              >
-                房间名称
-              </Text>
-              {isEditingName ? (
-                <div className="flex flex-1 items-center gap-1">
-                  <Input
-                    size="sm"
-                    value={editingNameValue}
-                    onChange={(e) => setEditingNameValue(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') {
-                        e.preventDefault()
-                        void handleSaveName()
-                      } else if (e.key === 'Escape') {
-                        handleCancelEditName()
-                      }
-                    }}
-                    disabled={savingName}
-                    className="min-w-0 flex-1"
-                  />
-                  <Button
-                    variant="primary"
-                    size="sm"
-                    className="h-7 w-7 shrink-0 p-0"
-                    loading={savingName}
-                    disabled={savingName}
-                    onClick={() => void handleSaveName()}
-                    icon={<Check className="h-3.5 w-3.5" />}
-                  />
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    className="h-7 w-7 shrink-0 p-0"
-                    disabled={savingName}
-                    onClick={handleCancelEditName}
-                    icon={<X className="h-3.5 w-3.5" />}
-                  />
-                </div>
-              ) : (
-                <div className="flex min-w-0 items-center gap-1">
-                  <span
-                    className="truncate text-sm font-medium"
-                    style={{ color: 'var(--md-sys-color-on-surface)' }}
-                    title={roomName || roomId}
-                  >
-                    {roomName || '未命名房间'}
-                  </span>
-                  {canRename && (
-                    <button
-                      onClick={() => setIsEditingName(true)}
-                      className="flex h-5 w-5 shrink-0 items-center justify-center rounded transition-colors hover:bg-[var(--md-sys-color-surface-container-high)]"
-                      style={{ color: 'var(--md-sys-color-primary)' }}
-                      title="修改房间名称"
-                    >
-                      <Pencil className="h-3 w-3" />
-                    </button>
-                  )}
-                </div>
-              )}
-            </div>
+      <SmallTitle>更多</SmallTitle>
+      <Card>
+        {more}
+        <Row title="权限说明" arrow onClick={() => setPermissionsOpen(true)} />
+      </Card>
 
-            {/* 房间 ID */}
-            <div className="flex flex-col gap-1">
-              <Text
-                type="secondary"
-                className="text-[10px] uppercase tracking-wide"
-              >
-                房间 ID
-              </Text>
-              <button
-                onClick={handleCopyRoomId}
-                className="flex items-center gap-1.5 self-start rounded-[var(--md-sys-shape-corner)] px-2 py-1 text-xs font-medium transition-all hover:translate-y-[-1px]"
-                style={{
-                  color: 'var(--md-sys-color-primary)',
-                  backgroundColor:
-                    'color-mix(in srgb, var(--md-sys-color-primary) 10%, transparent)',
-                }}
-                title="点击复制"
-              >
-                {roomId}
-                <Copy className="h-3 w-3" />
-              </button>
-            </div>
+      <Popup open={menu.open} anchor={menu.anchor} items={picked ? memberActions(viewers.find((viewer) => viewer.socketId === picked.socketId) ?? picked) : []} onClose={menu.hide} />
 
-            {/* 我的昵称（房间内显示名，随时可改） */}
-            <div className="flex flex-col gap-1">
-              <Text
-                type="secondary"
-                className="text-[10px] uppercase tracking-wide"
-              >
-                我的昵称
-              </Text>
-              <div className="room-nickname-row flex items-center gap-1.5">
-                <Text className="truncate text-xs font-medium">
-                  {roomDisplayName || '未设置'}
-                </Text>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setNicknameDraft(roomDisplayName)
-                    setNicknameError('')
-                    setNicknameOpen(true)
-                  }}
-                  className="flex h-6 w-6 shrink-0 items-center justify-center rounded-[var(--zv-r-chip,8px)] text-[var(--md-sys-color-on-surface-variant)] transition-colors hover:bg-[var(--md-sys-color-surface-container)] hover:text-[var(--md-sys-color-on-surface)]"
-                  title="修改昵称"
-                  aria-label="修改昵称"
-                >
-                  <Pencil className="h-3.5 w-3.5" />
-                </button>
-              </div>
-            </div>
+      <Sheet open={permissionsOpen} title="权限说明" onClose={() => setPermissionsOpen(false)}>
+        <Card>{PERMISSION_NOTES.map(([title, text]) => <Row key={title} title={title} sub={text} />)}</Card>
+        <SmallTitle>账号角色</SmallTitle>
+        <Card>{ROLE_NOTES.map(([key, text]) => <Row key={key} title={ROLE_LABELS[key]} sub={text} />)}</Card>
+      </Sheet>
 
-            {/* 操作按钮组 */}
-            <div className="flex flex-wrap items-center gap-1.5">
-              <Button
-                variant="secondary"
-                size="sm"
-                icon={<Share2 className="h-3.5 w-3.5" />}
-                onClick={handleCopyLink}
-              >
-                分享
-              </Button>
-              <Button
-                variant="secondary"
-                size="sm"
-                icon={<Users className="h-3.5 w-3.5" />}
-                onClick={() => setShowUsers(true)}
-              >
-                在线 ({viewers.length})
-              </Button>
-              {isHost && (
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  icon={<Settings className="h-3.5 w-3.5" />}
-                  onClick={() => setShowSettings(true)}
-                >
-                  设置
-                </Button>
-              )}
-            </div>
-            {isHost && (
-              <div className="zv-toggle-rows">
-                <Switch
-                  role="switch"
-                  className="zv-toggle-row"
-                  label="自动通过申请"
-                  title="开启后，seek / 暂停 / 继续播放 申请将自动通过"
-                  checked={autoApproveRequests}
-                  onChange={() => {
-                    toggleAutoApproveRequests()
-                    message.info(
-                      autoApproveRequests
-                        ? '已关闭自动通过申请'
-                        : '已开启自动通过申请'
-                    )
-                  }}
-                />
-                <Switch
-                  role="switch"
-                  className="zv-toggle-row"
-                  label="入房需要审批"
-                  title="开启后，观众加入需房主审批"
-                  checked={roomSettings.requireApproval}
-                  onChange={handleToggleRequireApproval}
-                />
-                <Switch
-                  role="switch"
-                  className="zv-toggle-row"
-                  label="允许成员添加影片"
-                  title="开启后，房间成员可以把影片添加到影片列表；房主与权限矩阵放行的人始终可以添加"
-                  checked={moviePermission.allowMembers}
-                  disabled={moviePermissionBusy || moviePermissionBusyKey !== null}
-                  onChange={() => void handleToggleMoviePermission()}
-                />
-              </div>
-            )}
-          </div>
-
-          {/* 房主端在线观众列表 */}
-          {isHost && (
-            <div className="flex min-w-0 flex-col gap-1.5">
-              <div className="flex items-center gap-1.5">
-                <Users
-                  className="h-3.5 w-3.5"
-                  style={{ color: 'var(--md-sys-color-primary)' }}
-                />
-                <Text
-                  type="secondary"
-                  className="text-[10px] uppercase tracking-wide"
-                >
-                  在线观众（{viewers.length}）
-                </Text>
-              </div>
-              {viewers.length === 0 ? (
-                <div
-                  className="flex min-h-8 flex-1 items-center justify-center rounded-[var(--md-sys-radius-small)]"
-                  style={{
-                    backgroundColor: 'var(--glass-bg)',
-                  }}
-                >
-                  <Text type="secondary" className="text-xs">
-                    暂无在线观众
-                  </Text>
-                </div>
-              ) : (
-                <div className="flex min-h-8 flex-1 flex-row flex-wrap content-start gap-1.5 overflow-y-auto">
-                  {viewers.map((viewer) => (
-                    <div
-                      key={viewer.socketId}
-                      className="flex max-w-full items-center gap-1 rounded-[var(--md-sys-shape-corner)] px-2 py-1 transition-colors hover:bg-[var(--md-sys-color-surface-container-highest)]"
-                      style={{
-                        backgroundColor: 'var(--glass-bg)',
-                      }}
-                      title={viewer.username || viewer.socketId.slice(0, 8)}
-                    >
-                      <MessageSquare
-                        className="h-3 w-3 shrink-0"
-                        style={{ color: 'var(--md-sys-color-primary)' }}
-                      />
-                      <Text className="truncate text-xs">
-                        {viewer.username || viewer.socketId.slice(0, 8)}
-                      </Text>
-                      <RoleBadge role={viewer.role} />
-                      {renderHostViewerActions(viewer, true)}
-                      {viewer.muted && (
-                        <VolumeX
-                          className="h-3 w-3 shrink-0"
-                          style={{ color: 'var(--md-sys-color-error)' }}
-                        />
-                      )}
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
-        </div>
-      </div>
-
-      <Modal
-        open={showUsers}
-        onClose={() => setShowUsers(false)}
-        title="在线用户"
-      >
-        <Space direction="vertical" align="start" className="w-full" size="sm">
-          {isHost && (
-            <Text type="secondary" className="text-[11px]">
-              {moviePermission.allowMembers
-                ? '当前已允许成员添加影片，点灭图标可单独禁止某人'
-                : '当前未允许成员添加影片，点亮图标可单独允许某人'}
-            </Text>
-          )}
-          {viewers.length === 0 ? (
-            <Paragraph type="secondary" className="text-sm">
-              暂无其他在线用户
-            </Paragraph>
-          ) : (
-            viewers.map((viewer) => renderViewerItem(viewer, true))
-          )}
-        </Space>
-      </Modal>
-
-      <Modal
-        open={showSettings}
-        onClose={() => setShowSettings(false)}
-        title="房间设置"
-        className="max-w-2xl"
-      >
-        <div className="flex flex-col gap-4">
-          {/* Tab 切换 */}
-          <SegmentedToggle
-            options={[
-              { value: 'info', label: '房间信息' },
-              { value: 'viewers', label: '观众管理' },
-              { value: 'permissions', label: '权限说明' },
-            ]}
-            value={settingsTab}
-            onChange={(v) => setSettingsTab(v as SettingsTab)}
-          />
-
-          {/* 房间信息 Tab */}
-          {settingsTab === 'info' && (
-            <div className="flex flex-col gap-3">
-              {/* 房间密码 */}
-              <div className="glass rounded-[var(--md-sys-shape-corner)] p-3">
-                <div className="flex items-center gap-2.5">
-                  <div
-                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[var(--md-sys-shape-corner)]"
-                    style={{
-                      backgroundColor: 'var(--md-sys-color-primary-container)',
-                      color: 'var(--md-sys-color-on-primary-container)',
-                    }}
-                  >
-                    <Lock className="h-4 w-4" />
-                  </div>
-                  <div className="flex min-w-0 flex-col">
-                    <Text className="text-sm font-medium">房间密码</Text>
-                    <Text
-                      type="secondary"
-                      className="text-[10px] uppercase tracking-wide"
-                    >
-                      PASSWORD
-                    </Text>
-                  </div>
-                </div>
-                <div className="mt-2.5 flex flex-col gap-1">
-                  <Input
-                    size="sm"
-                    value={passwordValue}
-                    onChange={(e) => setPasswordValue(e.target.value)}
-                    placeholder="留空表示无密码"
-                    disabled={!isHost || savingSettings}
-                  />
-                  <Text type="secondary" className="text-[10px]">
-                    设置后，观众加入需输入密码。root 账户无需密码。
-                  </Text>
-                </div>
-              </div>
-
-              {/* 观众上限 */}
-              <div className="glass rounded-[var(--md-sys-shape-corner)] p-3">
-                <div className="flex items-center gap-2.5">
-                  <div
-                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[var(--md-sys-shape-corner)]"
-                    style={{
-                      backgroundColor: 'var(--md-sys-color-tertiary-container)',
-                      color: 'var(--md-sys-color-on-tertiary-container)',
-                    }}
-                  >
-                    <Users className="h-4 w-4" />
-                  </div>
-                  <div className="flex min-w-0 flex-col">
-                    <Text className="text-sm font-medium">观众上限</Text>
-                    <Text
-                      type="secondary"
-                      className="text-[10px] uppercase tracking-wide"
-                    >
-                      MAX VIEWERS
-                    </Text>
-                  </div>
-                </div>
-                <div className="mt-2.5">
-                  <Input
-                    size="sm"
-                    type="number"
-                    min={1}
-                    max={100}
-                    value={maxViewersValue}
-                    onChange={(e) =>
-                      setMaxViewersValue(parseInt(e.target.value, 10) || 1)
-                    }
-                    disabled={!isHost || savingSettings}
-                  />
-                </div>
-              </div>
-
-              {/* 保存按钮 */}
-              {isHost && (
-                <Button
-                  variant="primary"
-                  block
-                  loading={savingSettings}
-                  disabled={savingSettings}
-                  onClick={handleSaveSettings}
-                >
-                  保存设置
-                </Button>
-              )}
-            </div>
-          )}
-
-          {/* 观众管理 Tab */}
-          {settingsTab === 'viewers' && (
-            <div className="flex flex-col gap-2">
-              <div className="flex items-center justify-between">
-                <Text
-                  type="secondary"
-                  className="text-[10px] uppercase tracking-wide"
-                >
-                  在线观众（{viewers.length}）
-                </Text>
-                <Text type="secondary" className="text-[10px]">
-                  {isHost ? '可踢出 / 禁言 / 转交房主' : '仅查看'}
-                </Text>
-              </div>
-              {viewers.length === 0 ? (
-                <div
-                  className="flex h-32 items-center justify-center rounded-[var(--md-sys-shape-corner)] border"
-                  style={{
-                    backgroundColor: 'var(--glass-bg)',
-                    borderColor: 'var(--md-sys-color-outline-variant)',
-                  }}
-                >
-                  <Text type="secondary" className="text-xs">
-                    暂无在线观众
-                  </Text>
-                </div>
-              ) : (
-                <div className="flex flex-row flex-wrap content-start gap-2 overflow-y-auto">
-                  {viewers.map((viewer) => renderViewerItem(viewer, true))}
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* 权限说明 Tab */}
-          {settingsTab === 'permissions' && (
-            <div className="flex flex-col gap-3">
-              {/* 房主 */}
-              <div className="glass rounded-[var(--md-sys-shape-corner)] p-3">
-                <div className="flex items-center gap-2.5">
-                  <div
-                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[var(--md-sys-shape-corner)]"
-                    style={{
-                      backgroundColor: 'var(--md-sys-color-primary-container)',
-                      color: 'var(--md-sys-color-on-primary-container)',
-                    }}
-                  >
-                    <Crown className="h-4 w-4" />
-                  </div>
-                  <div className="flex min-w-0 flex-col">
-                    <Text className="text-sm font-medium">房主（分享端）</Text>
-                    <Text
-                      type="secondary"
-                      className="text-[10px] uppercase tracking-wide"
-                    >
-                      HOST
-                    </Text>
-                  </div>
-                </div>
-                <Text
-                  type="secondary"
-                  className="mt-2 text-[11px] leading-relaxed"
-                >
-                  创建房间或被转交房主身份的用户。可踢出 /
-                  禁言观众、任命房管、转交房主、修改房间设置与名称、控制播放。
-                </Text>
-              </div>
-
-              {/* 房管 */}
-              <div className="glass rounded-[var(--md-sys-shape-corner)] p-3">
-                <div className="flex items-center gap-2.5">
-                  <div
-                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[var(--md-sys-shape-corner)]"
-                    style={{
-                      backgroundColor: 'var(--md-sys-color-tertiary-container)',
-                      color: 'var(--md-sys-color-on-tertiary-container)',
-                    }}
-                  >
-                    <Shield className="h-4 w-4" />
-                  </div>
-                  <div className="flex min-w-0 flex-col">
-                    <Text className="text-sm font-medium">房管（协管员）</Text>
-                    <Text
-                      type="secondary"
-                      className="text-[10px] uppercase tracking-wide"
-                    >
-                      MODERATOR
-                    </Text>
-                  </div>
-                </div>
-                <Text
-                  type="secondary"
-                  className="mt-2 text-[11px] leading-relaxed"
-                >
-                  由房主任命的登录用户（上限 10 名）。可协助管理影片（切换 /
-                  删除）、踢出与禁言观众、管理语音（语音禁言 /
-                  移出语音）；不可操作房主、其他房管与管理员，不可转交房主或修改房间设置。
-                </Text>
-              </div>
-
-              {/* 观众 */}
-              <div className="glass rounded-[var(--md-sys-shape-corner)] p-3">
-                <div className="flex items-center gap-2.5">
-                  <div
-                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[var(--md-sys-shape-corner)]"
-                    style={{
-                      backgroundColor: 'var(--md-sys-color-tertiary-container)',
-                      color: 'var(--md-sys-color-on-tertiary-container)',
-                    }}
-                  >
-                    <UserCheck className="h-4 w-4" />
-                  </div>
-                  <div className="flex min-w-0 flex-col">
-                    <Text className="text-sm font-medium">观众</Text>
-                    <Text
-                      type="secondary"
-                      className="text-[10px] uppercase tracking-wide"
-                    >
-                      VIEWER
-                    </Text>
-                  </div>
-                </div>
-                <Text
-                  type="secondary"
-                  className="mt-2 text-[11px] leading-relaxed"
-                >
-                  加入房间的用户。可观看影片、发送评论与弹幕（未被禁言时）。无法管理房间或其他观众。
-                </Text>
-              </div>
-
-              {/* 角色权限层级 */}
-              <div className="glass rounded-[var(--md-sys-shape-corner)] p-3">
-                <div className="flex items-center gap-2.5">
-                  <div
-                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[var(--md-sys-shape-corner)]"
-                    style={{
-                      backgroundColor: 'var(--md-sys-color-error-container)',
-                      color: 'var(--md-sys-color-on-error-container)',
-                    }}
-                  >
-                    <Shield className="h-4 w-4" />
-                  </div>
-                  <div className="flex min-w-0 flex-col">
-                    <Text className="text-sm font-medium">角色权限层级</Text>
-                    <Text
-                      type="secondary"
-                      className="text-[10px] uppercase tracking-wide"
-                    >
-                      ROLE HIERARCHY
-                    </Text>
-                  </div>
-                </div>
-                <div className="mt-2.5 flex flex-col gap-1.5">
-                  <div className="flex items-center gap-2 text-[11px]">
-                    <RoleBadge role="root" />
-                    <Text type="secondary">
-                      拥有最高权限，可创建房间、接管任意房间
-                    </Text>
-                  </div>
-                  <div className="flex items-center gap-2 text-[11px]">
-                    <RoleBadge role="admin" />
-                    <Text type="secondary">可创建房间、管理自己创建的房间</Text>
-                  </div>
-                  <div className="flex items-center gap-2 text-[11px]">
-                    <RoleBadge role="user" />
-                    <Text type="secondary">普通注册用户，可加入房间观看</Text>
-                  </div>
-                  <div className="flex items-center gap-2 text-[11px]">
-                    <RoleBadge role="guest" />
-                    <Text type="secondary">
-                      游客，仅可观看，不能被转交为房主
-                    </Text>
-                  </div>
-                </div>
-              </div>
-            </div>
-          )}
-        </div>
-      </Modal>
-
-      <Modal open={pendingShareLink !== null} onClose={() => setPendingShareLink(null)}
-        title="当前链接使用本机或内网地址"
-        footer={<>
-          <Button variant="secondary" onClick={() => setPendingShareLink(null)}>取消</Button>
-          <Button variant="primary" onClick={() => {
-            const url = pendingShareLink
-            setPendingShareLink(null)
-            if (url) void copyShareLink(url)
-          }}>仍然复制</Button>
-        </>}>
-        <Paragraph className="text-sm break-words">
-          {pendingShareLink && getAddressScope(new URL(pendingShareLink).hostname) === 'loopback'
-            ? '该链接使用本机回环地址，其他设备无法打开。'
-            : '该链接使用内网地址，通常只有同一网络中的设备能打开。'}
-          跨网络分享时，请改用可访问的公网地址或已配置的内网穿透入口。
-        </Paragraph>
-      </Modal>
-
-      {/* 修改房间昵称 Modal */}
-      <Modal
-        open={nicknameOpen}
-        onClose={() => setNicknameOpen(false)}
-        title="修改昵称"
-        footer={
-          <>
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={() => setNicknameOpen(false)}
-            >
-              取消
-            </Button>
-            <Button
-              variant="primary"
-              size="sm"
-              onClick={handleSaveNickname}
-            >
-              保存
-            </Button>
-          </>
-        }
-      >
-        <div className="space-y-3">
-          <Paragraph className="text-sm">
-            昵称会显示在成员列表、评论区与语音中，仅对当前房间生效。
-          </Paragraph>
-          <Input
-            value={nicknameDraft}
-            autoFocus
-            placeholder="请输入昵称"
-            error={nicknameError}
-            onChange={(event) => {
-              setNicknameDraft(event.target.value)
-              if (nicknameError) setNicknameError('')
-            }}
-            onKeyDown={(event) => {
-              if (event.key !== 'Enter' || event.nativeEvent.isComposing) return
-              event.preventDefault()
-              handleSaveNickname()
-            }}
-          />
-        </div>
-      </Modal>
-
-      {/* 房主转交确认 Modal */}
-      <Modal
-        open={!!transferTarget}
-        onClose={() => {
-          if (!transferring) setTransferTarget(null)
-        }}
-        title="转交房主确认"
-        footer={
-          <>
-            <Button
-              variant="secondary"
-              size="sm"
-              disabled={transferring}
-              onClick={() => setTransferTarget(null)}
-            >
-              取消
-            </Button>
-            <Button
-              variant="primary"
-              size="sm"
-              loading={transferring}
-              disabled={transferring}
-              onClick={handleTransferHost}
-            >
-              确认转交
-            </Button>
-          </>
-        }
-      >
-        <Paragraph className="text-sm">
-          确定要将房主转交给{' '}
-          <span
-            className="font-medium"
-            style={{ color: 'var(--md-sys-color-primary)' }}
-          >
-            {transferTarget?.username || '该观众'}
-          </span>{' '}
-          吗？转交后您将变为观众身份，无法再管理房间。
-        </Paragraph>
-      </Modal>
+      <Dialog open={editing === 'name'} title="房间名称" ok="保存" field={{ label: '房间名称', value: roomName }} onOk={handleSaveName} onClose={close} />
+      <Dialog open={editing === 'nickname'} title="我的昵称" text="显示在成员列表、评论区与语音中，仅对当前房间生效" ok="保存"
+        field={{ label: '昵称', value: roomDisplayName }} error={nicknameError} onOk={handleSaveNickname} onClose={close} />
+      <Dialog open={editing === 'password'} title="房间密码" text="留空保存会取消密码" ok="保存"
+        field={{ label: '房间密码', placeholder: '新的密码' }} onOk={(value) => saveSettings({ password: value.trim() })} onClose={close} />
+      <Dialog open={editing === 'limit'} title="观众上限" ok="保存"
+        field={{ label: '观众上限', type: 'number', value: String(roomSettings.maxViewers) }} onOk={handleSaveLimit} onClose={close} />
+      <Dialog open={pendingShareLink !== null} title="当前链接使用本机或内网地址"
+        text={`${pendingShareLink && getAddressScope(new URL(pendingShareLink).hostname) === 'loopback'
+          ? '该链接使用本机回环地址，其他设备无法打开。'
+          : '该链接使用内网地址，通常只有同一网络中的设备能打开。'}跨网络分享时，请改用可访问的公网地址或已配置的内网穿透入口。`}
+        ok="仍然复制" onOk={() => { if (pendingShareLink) void copyShareLink(pendingShareLink) }} onClose={() => setPendingShareLink(null)} />
+      <Dialog open={transferTarget !== null} title={`把房主转交给 ${transferTarget?.username || '该观众'}？`} text="转交后你会变为观众，无法再管理房间"
+        ok="转交" onOk={handleTransferHost} onClose={() => setTransferTarget(null)} />
+      <Dialog open={kickTarget !== null} title={`把 ${nameOf(kickTarget)} 移出房间？`} ok="移出" danger
+        onOk={() => { if (kickTarget) handleKick(kickTarget.socketId) }} onClose={() => setKickTarget(null)} />
     </>
   )
 }

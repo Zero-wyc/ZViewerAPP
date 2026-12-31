@@ -2,7 +2,7 @@ import { readSubtitleLoadResponse } from './subtitleResponse'
 /**
  * 字幕目录浏览器组件。
  *
- * 在设置面板左侧展开的侧面板，列出当前影片所在目录的文件列表。
+ * 播放设置里的下一级页面，列出当前影片所在目录的文件列表。
  * 支持目录导航（进入子目录 / 返回上级），点击字幕文件即加载。
  *
  * 内部调用：
@@ -10,15 +10,8 @@ import { readSubtitleLoadResponse } from './subtitleResponse'
  *   GET /api/subtitles/load?movieId=&path=    读取字幕内容
  */
 import { useCallback, useEffect, useState } from 'react'
-import {
-  ChevronLeft,
-  Folder,
-  FileText,
-  Loader2,
-  FileQuestion,
-} from 'lucide-react'
+import { Card, Icon, Row, SmallTitle, Spinner } from '../../../mobile/miuix/ui'
 import { apiFetch } from '@/lib/api'
-import { cn } from '@/lib/utils'
 
 interface BrowseEntry {
   name: string
@@ -125,91 +118,30 @@ export function SubtitleBrowser({ movieId, onSelect }: SubtitleBrowserProps) {
   })()
 
   return (
-    <div className="flex h-full flex-col">
-      {/* 标题栏 */}
-      <div className="mb-2 flex items-center gap-1.5">
-        <button
-          type="button"
-          onClick={handleBack}
-          disabled={!parentPath || loading}
-          className={cn(
-            'flex h-5 w-5 shrink-0 items-center justify-center rounded transition-colors',
-            parentPath && !loading
-              ? 'text-[var(--md-sys-color-on-surface)] hover:bg-[var(--md-sys-color-surface-container-highest)]'
-              : 'text-[var(--md-sys-color-on-surface)] opacity-30'
-          )}
-        >
-          <ChevronLeft className="h-4 w-4" />
-        </button>
-        <span
-          className="truncate text-xs font-semibold"
-          style={{ color: 'var(--md-sys-color-on-surface)' }}
-          title={currentPath}
-        >
-          {shortPath || '根目录'}
-        </span>
-      </div>
-
-      {/* 内容区 */}
-      <div className="min-h-0 flex-1 overflow-y-auto">
-        {loading ? (
-          <div className="flex items-center justify-center py-6">
-            <Loader2 className="h-4 w-4 animate-spin text-[var(--md-sys-color-on-surface-variant)]" />
-          </div>
-        ) : error ? (
-          <div
-            className="py-4 text-center text-[11px]"
-            style={{ color: 'var(--md-sys-color-error)' }}
-          >
-            {error}
-          </div>
-        ) : entries.length === 0 ? (
-          <div
-            className="py-4 text-center text-[11px]"
-            style={{ color: 'var(--md-sys-color-on-surface-variant)' }}
-          >
-            目录为空
-          </div>
-        ) : (
-          <div className="flex flex-col gap-0.5">
-            {entries.map((entry) => {
-              const isLoadingThis = loadingFile === entry.path
-              const clickable = entry.type === 'directory' || entry.isSubtitle
-              return (
-                <button
-                  key={entry.path}
-                  type="button"
-                  disabled={!clickable || isLoadingThis}
-                  onClick={() => handleEntryClick(entry)}
-                  className={cn(
-                    'flex items-center gap-1.5 rounded-md px-2 py-1.5 text-left text-xs transition-colors',
-                    clickable &&
-                      'hover:bg-[var(--md-sys-color-surface-container-highest)]',
-                    !clickable && 'cursor-default opacity-40',
-                    entry.isSubtitle &&
-                      'bg-[var(--md-sys-color-primary-container)] text-[var(--md-sys-color-on-primary-container)] hover:bg-[var(--md-sys-color-primary-container)]',
-                    isLoadingThis && 'opacity-60'
-                  )}
-                  style={!entry.isSubtitle ? { color: '#000' } : undefined}
-                >
-                  {isLoadingThis ? (
-                    <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
-                  ) : entry.type === 'directory' ? (
-                    <Folder className="h-3.5 w-3.5 shrink-0 text-[var(--md-sys-color-primary)]" />
-                  ) : entry.isSubtitle ? (
-                    <FileText className="h-3.5 w-3.5 shrink-0" />
-                  ) : (
-                    <FileQuestion className="h-3.5 w-3.5 shrink-0" />
-                  )}
-                  <span className="truncate" title={entry.name}>
-                    {entry.name}
-                  </span>
-                </button>
-              )
-            })}
-          </div>
-        )}
-      </div>
-    </div>
+    <>
+      <SmallTitle>{shortPath || '根目录'}</SmallTitle>
+      {(parentPath || loadingFile || loading) && (
+        <Card>
+          <Row title="返回上一级目录" pre={<Icon name="arrow_back" />} end={loading ? <Spinner /> : undefined} disabled={!parentPath || loading} onClick={handleBack} />
+        </Card>
+      )}
+      {error && <Card><Row role="alert" pre={<Icon name="error_f" className="mx-st-bad" />} title={error} /></Card>}
+      {!loading && !error && entries.length === 0 && <div className="mx-empty">目录为空</div>}
+      {entries.length > 0 && (
+        <Card>
+          {entries.map((entry) => (
+            <Row
+              key={entry.path}
+              title={entry.name}
+              pre={<Icon name={entry.type === 'directory' ? 'folder_f' : 'subtitles_f'} className={entry.isSubtitle ? 'mx-st-ok' : undefined} />}
+              end={loadingFile === entry.path ? <Spinner /> : undefined}
+              arrow={entry.type === 'directory'}
+              disabled={!(entry.type === 'directory' || entry.isSubtitle) || loadingFile === entry.path}
+              onClick={() => void handleEntryClick(entry)}
+            />
+          ))}
+        </Card>
+      )}
+    </>
   )
 }

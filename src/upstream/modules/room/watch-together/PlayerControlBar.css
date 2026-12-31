@@ -1,5 +1,5 @@
 /* Landscape exposes room actions directly. Orientation comes from the viewport,
-   while container width only decides wrapping; portrait keeps its existing CSS. */
+   while container width only decides wrapping; portrait lives in src/mobile/miuix/room.css. */
 .player-controlbar[data-landscape="true"] .player-controls-row {
   display: flex;
   flex-wrap: wrap;
@@ -43,13 +43,6 @@
 
 .player-controlbar[data-landscape="true"] .player-tool[aria-pressed="true"],
 .player-controlbar[data-landscape="true"] .player-tool[aria-expanded="true"] {
-  background: var(--md-sys-color-primary);
-  color: var(--md-sys-color-on-primary);
-}
-
-/* Keep the portrait overflow menu's arrangement, but follow the selected theme
-   instead of the legacy fixed green rate highlight. */
-.player-more-menu .player-rate-options button[aria-pressed="true"] {
   background: var(--md-sys-color-primary);
   color: var(--md-sys-color-on-primary);
 }

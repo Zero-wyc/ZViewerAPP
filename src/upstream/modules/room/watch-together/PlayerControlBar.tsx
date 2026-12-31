@@ -6,6 +6,7 @@ import { usePointerVolumeDrag } from '@/modules/music/hooks/useVolumeSliderDrag'
  * - 完全替代 ArtPlayer 原生控制栏（进度条、播放、音量、倍速、全屏等）。
  * - 复用 WatchTogetherCore 的业务回调：播放/暂停、seek、音量、倍速、弹幕、同步、重载、设置、全屏。
  * - 房主端可直接操作；观众端进度条只读并触发申请跳转，倍速下拉禁用。
+ * - 竖屏是叠在视频底部的渐变条，低频操作收进“更多”；横屏保持原来的面板样式。
  */
 import { forwardRef, useCallback, useEffect, useRef, useState } from 'react'
 import {
@@ -19,9 +20,11 @@ import {
   RotateCcw,
   RotateCw,
   Check,
-  MoreHorizontal,
   MessageSquare,
 } from 'lucide-react'
+import { Popup, type PopupItem } from '../../../../mobile/miuix/layers'
+import type { PlayerSettingsTab } from '../../../../mobile/miuix/room/playerSettings'
+import { Icon } from '../../../../mobile/miuix/ui'
 import { PlayerDisplayControls } from '../../../../mobile/PlayerDisplayControls'
 import { PlayerMoreMenu } from './PlayerMoreMenu'
 import { cn, formatDuration } from '@/lib/utils'
@@ -239,6 +242,8 @@ interface PlayerControlBarProps {
   onReload: () => void
   settingsOpen: boolean
   onToggleSettings: () => void
+  /** 竖屏“更多”菜单直接打开字幕或弹幕设置 */
+  onOpenSettings: (tab: PlayerSettingsTab) => void
   settingsButtonRef?: React.Ref<HTMLButtonElement>
   onRequestSeek?: (time: number) => void
   onRequestPause?: () => void
@@ -269,6 +274,7 @@ export function PlayerControlBar({
   onReload,
   settingsOpen,
   onToggleSettings,
+  onOpenSettings,
   settingsButtonRef,
   onRequestSeek,
   onRequestPause,
@@ -348,7 +354,6 @@ export function PlayerControlBar({
   }, [volumeOpen])
 
   const [rateOpen, setRateOpen] = useState(false)
-  const rateContainerRef = useRef<HTMLDivElement>(null)
   const rateButtonRef = useRef<HTMLButtonElement>(null)
 
   // 移动端“更多”菜单：收纳使用频率较低的房间/视频操作
@@ -361,6 +366,9 @@ export function PlayerControlBar({
     setRateOpen(false)
     setComposerOpen(false)
   }, [landscape])
+  const fullscreen = isFullscreen || isWebFullscreen
+  // 竖屏不全屏时下面就有聊天输入框，发弹幕只在全屏时放进控制栏
+  useEffect(() => { if (!fullscreen && !landscape) setComposerOpen(false) }, [fullscreen, landscape])
 
   // 初始化时从 localStorage 恢复音量
   useEffect(() => {
@@ -380,23 +388,6 @@ export function PlayerControlBar({
   useEffect(() => {
     localStorage.setItem(VOLUME_STORAGE_KEY, String(volume))
   }, [volume])
-
-  // 点击外部关闭倍速下拉
-  useEffect(() => {
-    // The landscape portal owns its outside-pointer / Escape / back handling.
-    if (!rateOpen || landscape) return
-    const handleMouseDown = (e: MouseEvent) => {
-      const target = e.target as Node
-      if (
-        rateContainerRef.current &&
-        !rateContainerRef.current.contains(target)
-      ) {
-        setRateOpen(false)
-      }
-    }
-    document.addEventListener('mousedown', handleMouseDown)
-    return () => document.removeEventListener('mousedown', handleMouseDown)
-  }, [rateOpen, landscape])
 
   const computeTimeFromClientX = useCallback(
     (clientX: number): number => {
@@ -512,7 +503,7 @@ export function PlayerControlBar({
 
   const VolumeIcon =
     muted || volume === 0 ? VolumeX : volume < 0.5 ? Volume1 : Volume2
-  const keepControlsVisible = moreOpen || (landscape && (rateOpen || composerOpen))
+  const keepControlsVisible = moreOpen || rateOpen || composerOpen
   const rateOptions = RATES.map((rate) => {
     const active = Math.abs(playbackRate - rate) < 0.01
     return (
@@ -524,31 +515,41 @@ export function PlayerControlBar({
         onClick={() => handleRateSelect(rate)}
         className={cn(
           'flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-xs transition-colors',
-          landscape && 'player-playback-rate-option gap-3',
+          'player-playback-rate-option gap-3',
           active
-            ? landscape
-              ? 'bg-[var(--md-sys-color-primary)] text-[var(--md-sys-color-on-primary)]'
-              : 'bg-[var(--md-sys-color-primary-container)] text-[var(--md-sys-color-on-primary-container)]'
+            ? 'bg-[var(--md-sys-color-primary)] text-[var(--md-sys-color-on-primary)]'
             : 'text-[var(--md-sys-color-on-surface)] hover:bg-[var(--md-sys-color-surface-container-highest)]'
         )}
       >
         <span>{rate}x</span>
-        {active && <Check size={landscape ? 14 : 12} />}
+        {active && <Check size={14} />}
       </button>
     )
   })
+  const moreItems: PopupItem[] = [
+    { key: 'mute', title: muted || volume === 0 ? '取消静音' : '静音', onSelect: toggleMute },
+    ...(isHost && !isLive ? [{ key: 'sync', title: '同步进度', onSelect: onSync }] : []),
+    { key: 'reload', title: '重新加载视频', onSelect: onReload },
+    ...(fullscreen ? [{ key: 'send', title: composerOpen ? '收起弹幕输入' : '发送弹幕', onSelect: () => setComposerOpen(value => !value) }] : []),
+    { key: 'danmaku', title: '弹幕显示设置', onSelect: () => onOpenSettings('danmaku') },
+    { key: 'subtitle', title: '字幕', onSelect: () => onOpenSettings('subtitle') },
+    // 播放信息由视频的右键（长按）菜单打开，这里触发同一个入口
+    { key: 'info', title: '播放信息', onSelect: () => videoRef.current?.dispatchEvent(new MouseEvent('contextmenu', { cancelable: true })) },
+  ]
 
   return (
     <div
       data-landscape={landscape}
       className={cn(
-        'player-controlbar absolute bottom-0 left-0 right-0 z-[80] p-2 md:p-3',
+        'player-controlbar absolute bottom-0 left-0 right-0 z-[80]', landscape && 'p-2 md:p-3',
         !controlBarVisible && !keepControlsVisible && 'pointer-events-none'
       )}
     >
       <div
         className={cn(
-          'glass-strong flex flex-col gap-1.5 md:gap-2 rounded-lg border border-[var(--glass-border)] p-1.5 md:p-2 shadow-lg',
+          landscape
+            ? 'glass-strong flex flex-col gap-1.5 md:gap-2 rounded-lg border border-[var(--glass-border)] p-1.5 md:p-2 shadow-lg'
+            : 'rm-ctl',
           controlBarVisible || keepControlsVisible ? 'zart-controlbar-enter' : 'zart-controlbar-exit'
         )}
       >
@@ -567,7 +568,7 @@ export function PlayerControlBar({
             aria-valuenow={currentTime}
             aria-disabled={!canControl}
             className={cn(
-              'group relative h-1.5 md:h-2 w-full cursor-pointer overflow-visible rounded-full transition-all',
+              'player-seek group relative h-1.5 md:h-2 w-full cursor-pointer overflow-visible rounded-full transition-all',
               canControl && 'hover:h-2 md:hover:h-2.5'
             )}
             style={{ backgroundColor: 'rgba(128, 128, 128, 0.4)' }}
@@ -583,7 +584,7 @@ export function PlayerControlBar({
             />
             {/* 已播放进度 */}
             <div
-              className="absolute top-0 h-full rounded-full bg-[var(--md-sys-color-primary)] transition-[width] duration-100"
+              className="player-seek-played absolute top-0 h-full rounded-full bg-[var(--md-sys-color-primary)] transition-[width] duration-100"
               style={{ width: `${progress * 100}%` }}
             />
             {/* 服务器/房主进度同步线：始终显示，差异越大越明显，带平滑位移动画 */}
@@ -623,7 +624,7 @@ export function PlayerControlBar({
             {/* 拖动/悬停指示器（缩小尺寸） */}
             <div
               className={cn(
-                'absolute top-1/2 h-2.5 w-2.5 -translate-y-1/2 rounded-full border-2 border-[var(--md-sys-color-primary)] bg-[var(--md-sys-color-on-primary)] shadow transition-opacity duration-150',
+                'player-seek-knob absolute top-1/2 h-2.5 w-2.5 -translate-y-1/2 rounded-full border-2 border-[var(--md-sys-color-primary)] bg-[var(--md-sys-color-on-primary)] shadow transition-opacity duration-150',
                 dragging || canControl
                   ? 'opacity-100'
                   : 'opacity-0 group-hover:opacity-100'
@@ -633,8 +634,43 @@ export function PlayerControlBar({
           </div>
         )}
 
+        {!landscape && <>
+          {composerOpen && <div className="rm-ctl-composer"><DanmakuInput onSend={onSendDanmaku} placeholder="发弹幕" /></div>}
+          <div className="rm-ctl-row">
+            <ControlButton
+              label={
+                canControl
+                  ? isPlaying
+                    ? '暂停'
+                    : '播放'
+                  : isPlaying
+                    ? '申请暂停'
+                    : '申请继续播放'
+              }
+              disabled={!canControl && (isPlaying ? pausePending : playPending)}
+              onClick={handlePlayPauseClick}
+            >
+              <Icon name={isPlaying ? 'pause_f' : 'play_arrow_f'} />
+            </ControlButton>
+            {onNextMovie && <ControlButton label="下一个影片" disabled={!nextMovieAvailable || nextMoviePending} onClick={onNextMovie}><Icon name="skip_next_f" /></ControlButton>}
+            <span className="rm-ctl-time mx-tnum">
+              {isLive ? <><b>直播</b>{watchTogether.duration > 0 && formatDuration(currentTime)}</> : `${formatDuration(currentTime)} / ${formatDuration(duration)}`}
+            </span>
+            <ControlButton label={danmakuEnabled ? '关闭弹幕' : '开启弹幕'} onClick={onToggleDanmaku}><Icon name={danmakuEnabled ? 'comment_f' : 'comments_disabled_f'} /></ControlButton>
+            {!isLive && <ControlButton ref={rateButtonRef} label="播放倍速" disabled={!canControl} expanded={rateOpen} onClick={() => setRateOpen(true)}>
+              <span className="rm-ctl-rate mx-tnum">{formatPlaybackRate(playbackRate)}x</span>
+            </ControlButton>}
+            <ControlButton ref={moreButtonRef} label="更多" expanded={moreOpen} onClick={() => setMoreOpen(true)}><Icon name="more_vert" /></ControlButton>
+            <PlayerDisplayControls fullscreen={fullscreen} videoRef={videoRef} onFullscreen={onToggleWebFullscreen ?? onToggleFullscreen} />
+          </div>
+          <Popup open={rateOpen && canControl} anchor={rateButtonRef} onClose={() => setRateOpen(false)}
+            items={RATES.map(rate => ({ key: String(rate), title: `${rate}x`, checked: Math.abs(playbackRate - rate) < 0.01, onSelect: () => handleRateSelect(rate) }))} />
+          <Popup open={moreOpen} anchor={moreButtonRef} items={moreItems} onClose={() => setMoreOpen(false)} />
+        </>}
+
+        {landscape && <>
         {/* 移动端弹幕输入行：放在进度条与按钮行之间，避免与按钮竞争空间 */}
-        <div className={`player-mobile-composer ${composerOpen ? 'is-open' : ''} flex items-center gap-1 md:hidden`}>
+        <div className={`player-mobile-composer ${composerOpen ? 'is-open' : ''} items-center gap-1 md:hidden`}>
           <DanmakuInput onSend={onSendDanmaku} placeholder="发弹幕" />
         </div>
 
@@ -697,16 +733,14 @@ export function PlayerControlBar({
             <DanmakuIcon off={!danmakuEnabled} />
           </ControlButton>
 
-          {landscape && (
-            <ControlButton
-              label={composerOpen ? '收起弹幕输入' : '发送弹幕'}
-              active={composerOpen}
-              expanded={composerOpen}
-              onClick={() => setComposerOpen(value => !value)}
-            >
-              <MessageSquare size={18} />
-            </ControlButton>
-          )}
+          <ControlButton
+            label={composerOpen ? '收起弹幕输入' : '发送弹幕'}
+            active={composerOpen}
+            expanded={composerOpen}
+            onClick={() => setComposerOpen(value => !value)}
+          >
+            <MessageSquare size={18} />
+          </ControlButton>
 
           {/* 弹幕输入框（桌面端显示） */}
           <div className="player-desktop-composer ml-auto hidden min-w-0 flex-1 items-center gap-1 md:flex md:max-w-[640px]">
@@ -715,12 +749,12 @@ export function PlayerControlBar({
 
           {/* 倍速 */}
           {!isLive && (
-          <div ref={rateContainerRef} className="player-secondary relative">
+          <div className="player-secondary relative">
             <ControlButton
               ref={rateButtonRef}
               label="播放倍速"
               disabled={!canControl}
-              active={rateOpen || (landscape && Math.abs(playbackRate - 1) >= 0.01)}
+              active={rateOpen || Math.abs(playbackRate - 1) >= 0.01}
               expanded={rateOpen}
               onClick={() => canControl && setRateOpen((v) => !v)}
             >
@@ -728,16 +762,12 @@ export function PlayerControlBar({
                 {formatPlaybackRate(playbackRate)}x
               </span>
             </ControlButton>
-            {rateOpen && canControl && (landscape ? (
+            {rateOpen && canControl && (
               <PlayerMoreMenu anchor={rateButtonRef} onClose={() => setRateOpen(false)}
                 placement="above" label="播放倍速" width={128} themed>
                 {rateOptions}
               </PlayerMoreMenu>
-            ) : (
-              <div className="glass absolute bottom-full left-1/2 z-30 mb-2 -translate-x-1/2 overflow-hidden rounded-xl p-1 shadow-lg">
-                {rateOptions}
-              </div>
-            ))}
+            )}
           </div>
           )}
 
@@ -804,58 +834,10 @@ export function PlayerControlBar({
             <Settings size={18} />
           </ControlButton>
 
-          {!landscape && <div className="player-more relative md:hidden">
-            <ControlButton
-              ref={moreButtonRef}
-              label="更多"
-              active={moreOpen}
-              expanded={moreOpen}
-              onClick={() => setMoreOpen((v) => !v)}
-            >
-              <MoreHorizontal size={18} />
-            </ControlButton>
-            {moreOpen && (
-              <PlayerMoreMenu anchor={moreButtonRef} onClose={() => setMoreOpen(false)}>
-                <button type="button" onClick={() => { setComposerOpen(v => !v); setMoreOpen(false) }}
-                  className="flex w-full items-center gap-2 p-2 text-xs">
-                  <MessageSquare size={16} />{composerOpen ? '收起弹幕输入' : '发送弹幕'}
-                </button>
-                {!isLive && <div className="player-rate-options" aria-label="播放倍速">
-                  {RATES.map(rate => <button key={rate} type="button" disabled={!canControl}
-                    aria-label={`${rate}倍速`} aria-pressed={Math.abs(playbackRate - rate) < 0.01}
-                    onClick={() => { handleRateSelect(rate); setMoreOpen(false) }}>{rate}x</button>)}
-                </div>}
-                {isHost && !isLive && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onSync()
-                      setMoreOpen(false)
-                    }}
-                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs text-[var(--md-sys-color-on-surface)] transition-colors hover:bg-[var(--md-sys-color-surface-container-highest)]"
-                  >
-                    <RotateCcw size={14} />
-                    同步进度
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => {
-                    onReload()
-                    setMoreOpen(false)
-                  }}
-                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs text-[var(--md-sys-color-on-surface)] transition-colors hover:bg-[var(--md-sys-color-surface-container-highest)]"
-                >
-                  <RotateCw size={14} />
-                  重载视频
-                </button>
-              </PlayerMoreMenu>
-            )}
-          </div>}
-
-          <PlayerDisplayControls fullscreen={isFullscreen || isWebFullscreen} videoRef={videoRef}
+          <PlayerDisplayControls fullscreen={fullscreen} videoRef={videoRef}
             onFullscreen={onToggleWebFullscreen ?? onToggleFullscreen} />
         </div>
+        </>}
       </div>
     </div>
   )
