@@ -60,8 +60,8 @@ test('Android mesh private config is excluded from backup and destroy cleanup is
     assert.match(source, /<exclude domain="file" path="easytier/)
   }
   const source = await fs.readFile(new URL('java/com/zviewer/mobile/EasyTierPlugin.java', base), 'utf8')
-  assert.match(source, /REFRESH_INTERVAL_MS = 5000L/)
+  assert.match(source, /REFRESH_INTERVAL_MS = 10000L/)
   assert.match(source, /easytier-destroy-cleanup/)
   assert.match(source, /cleanup\.start\(\)/)
-  assert.match(source, /cleanupStaleProcess\(appContext\(\), coreBinary\(\)\)/)
+  assert.match(source, /cleanupStaleProcess\(context, core\)/)
 })

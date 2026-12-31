@@ -219,6 +219,69 @@ func ProbeServerWithPolicy(raw string, allow bool) (string, error) {
 	return probeServer(raw, allow)
 }
 
+// RequestServer performs one short-lived request against the original server
+// origin. It deliberately does not touch the active reverse-proxy channel, its
+// cookies, or its sockets. Authentication callers pass bearer credentials in
+// the request headers or body and receive only the bounded response body.
+func RequestServer(base, path string, allow bool, method, headersJSON, body string) (string, error) {
+	target, err := serverURL(base)
+	if err != nil {
+		return "", err
+	}
+	if path == "" {
+		path = "/"
+	}
+	if !strings.HasPrefix(path, "/") {
+		path = "/" + path
+	}
+	target.Path = strings.TrimRight(target.Path, "/") + path
+	if method == "" {
+		method = http.MethodGet
+	}
+	requestCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	request, err := http.NewRequestWithContext(requestCtx, method, target.String(), strings.NewReader(body))
+	if err != nil {
+		return "", err
+	}
+	var headers map[string]string
+	if headersJSON != "" {
+		if err := json.Unmarshal([]byte(headersJSON), &headers); err != nil {
+			return "", fmt.Errorf("请求头无效")
+		}
+	}
+	for name, value := range headers {
+		if name == "Cookie" || strings.EqualFold(name, "Host") {
+			continue
+		}
+		request.Header.Set(name, value)
+	}
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.Proxy = nil
+	transport.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12, InsecureSkipVerify: allow}
+	defer transport.CloseIdleConnections()
+	client := &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
+	}}
+	response, err := client.Do(request)
+	if err != nil {
+		return "", err
+	}
+	defer response.Body.Close()
+	data, err := io.ReadAll(io.LimitReader(response.Body, 1024*1024))
+	if err != nil {
+		return "", err
+	}
+	resultHeaders := map[string]string{}
+	if contentType := response.Header.Get("Content-Type"); contentType != "" {
+		resultHeaders["Content-Type"] = contentType
+	}
+	return asJSON(map[string]any{
+		"status":  response.StatusCode,
+		"body":    string(data),
+		"headers": resultHeaders,
+	}), nil
+}
 func probeServer(raw string, allow bool) (string, error) {
 	target, err := serverURL(raw)
 	if err != nil {

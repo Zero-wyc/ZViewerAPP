@@ -4,6 +4,7 @@ import { create } from 'zustand'
 import { useAuthStore } from '@/store/authStore'
 import { getSocketUrl, refreshAccessToken, hasExpiredSession, cancelAuthRefresh } from '@/lib/api'
 import { buildSocketAuth, isAccessTokenExpired } from '@/lib/authTransport'
+import { isMeshConnectionTransport } from '../../platform/connectionTransport'
 import { dispatchRoomMediaTeardown } from '@/lib/mediaTeardown'
 import { clearAuthTokens } from '@/lib/authTransport'
 import { createSocketRecovery } from './socketRecovery'
@@ -42,7 +43,7 @@ function ensureSocket() {
     autoConnect: false,
     transports: ['websocket', 'polling'],
     withCredentials: true,
-    auth: callback => callback(buildSocketAuth()),
+    auth: callback => callback(buildSocketAuth({ includeRefreshToken: !isMeshConnectionTransport() })),
   })
   connection.setState({ socket })
   const server = getSocketUrl()

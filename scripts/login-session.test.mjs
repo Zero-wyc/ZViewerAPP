@@ -39,7 +39,7 @@ function createFakeEasyTier(options = {}) {
 async function appHost(storedSession, options = {}) {
   const storage = new Map(storedSession ? [['zviewer-mobile-session', JSON.stringify(storedSession)]] : [])
   const states = []
-  const checked = [], applied = [], remembered = [], removed = [], logins = [], redirects = [], fetchLog = []
+  const checked = [], applied = [], remembered = [], removed = [], logins = [], guestLogins = [], redirects = [], fetchLog = [], requestLog = []
   const timers = new Set()
   let saved = options.saved ?? []
   let cursor = 0
@@ -56,6 +56,7 @@ async function appHost(storedSession, options = {}) {
   let channelId = 0
   let refreshCalls = 0
   const nativeRequests = []
+  let requestOriginalFetch = async () => { throw new Error('requestOriginalServer mock is not initialized') }
   const nativeUrl = value => {
     if (!binding) return String(value)
     for (const base of [binding.logical, binding.target]) {
@@ -109,7 +110,7 @@ async function appHost(storedSession, options = {}) {
     lazy: () => 'Lazy', Suspense: 'Suspense',
     jsx: (type, props) => ({ type, props: props || {} }),
     jsxs: (type, props) => ({ type, props: props || {} }), Fragment: 'Fragment',
-    useLocation: () => ({ pathname: '/' }), useNavigate: () => () => {},
+    useLocation: () => ({ pathname: options.pathname ?? '/' }), useNavigate: () => () => {},
     useAuthStore: auth, useSocket: () => ({ socket: null, connected: false }),
     resetSocket: () => {}, recreateSocket: () => {},
     useSystemSettingsStore: { getState: () => ({ invalidate() {}, fetchSettings() {} }) },
@@ -125,6 +126,10 @@ async function appHost(storedSession, options = {}) {
     },
     applyServerPolicy: applyPolicy,
     connectionUrl: options.connectionUrl ?? nativeUrl,
+    requestOriginalServer: (base, path, _allow, init = {}) => {
+      const headers = init.headers ? { ...init.headers, Authorization: init.headers.authorization ?? init.headers.Authorization } : init.headers
+      return requestOriginalFetch(String(base).replace(/\/$/, '') + path, { ...init, headers, redirect: init.redirect ?? 'error' })
+    },
     listSavedServers: () => saved,
     rememberServer: (entry, password) => { remembered.push([entry, password]); return options.remember?.(entry, password) ?? Promise.resolve(saved) },
     readSavedPassword: entry => options.readPassword?.(entry) ?? Promise.resolve('fixture-password'),
@@ -179,16 +184,10 @@ async function appHost(storedSession, options = {}) {
     dispatchEvent: () => true, addEventListener: () => {}, removeEventListener: () => {},
   }
 
-  const context = createContext({
-    localStorage: {
-      getItem: key => storage.get(key) ?? null,
-      setItem: (key, value) => storage.set(key, value),
-      removeItem: key => storage.delete(key),
-    },
-    console,
-    fetch: async (url, init = {}) => {
+  const fetchImplementation = async (url, init = {}) => {
       const text = resolveNative(url)
       fetchLog.push(text)
+      requestLog.push({ url: text, body: typeof init.body === 'string' ? init.body : '', authorization: init.headers?.Authorization || init.headers?.authorization || '' })
       if (text.endsWith('/api/auth/me')) {
         if (options.apiFetch) return options.apiFetch(text, init)
         return Response.json({ success: true, user: fixtureUser })
@@ -209,10 +208,20 @@ async function appHost(storedSession, options = {}) {
       }
       if (text.endsWith('/api/auth/guest')) {
         guestAuthCalls += 1
+        guestLogins.push([text, typeof init.body === 'string' ? init.body : '', init.headers?.Authorization || init.headers?.authorization || ''])
         return Response.json({ success: true, accessToken: 'guest-token', refreshToken: 'guest-refresh' })
       }
       return new Response('{}', { status: 404 })
+    }
+  requestOriginalFetch = fetchImplementation
+  const context = createContext({
+    localStorage: {
+      getItem: key => storage.get(key) ?? null,
+      setItem: (key, value) => storage.set(key, value),
+      removeItem: key => storage.delete(key),
     },
+    console,
+    fetch: fetchImplementation,
     Headers, Response, AbortController, AbortSignal, URL, TypeError,
     Event: globalThis.Event, window: windowShim,
   })
@@ -296,6 +305,7 @@ async function appHost(storedSession, options = {}) {
       for (const id of timers) { clearTimeout(id); clearInterval(id) }
       timers.clear()
     },
+    setPath: pathname => { options.pathname = pathname },
     field: id => find(n => n.props.id === id)?.props,
     change: (id, value) => find(n => n.props.id === id).props.onChange({ target: { value } }),
     submit: () => find(n => n.type === 'form').props.onSubmit({ preventDefault() {} }),
@@ -309,7 +319,7 @@ async function appHost(storedSession, options = {}) {
     message: () => find(n => n.props.className === 'error-banner')?.props.children,
     submitButton: () => find(n => n.type === 'button' && n.props.type === 'submit')?.props,
     badge: () => find(n => typeof n.props?.className === 'string' && n.props.className.includes('mesh-badge')),
-    checked, applied, remembered, removed, logins, redirects, fetchLog, storage,
+    checked, applied, remembered, removed, logins, guestLogins, redirects, fetchLog, requestLog, storage,
     nativeRequests, nativeUrl,
     get refreshCalls() { return refreshCalls },
     get user() { return user }, get tokens() { return tokens }, get calls() { return loginCalls },
@@ -417,7 +427,7 @@ test('a candidate is auto-detected and submits to its resolved address after a r
   assert.ok(app.user)
 })
 
-test('a candidate login through the native channel reports an empty 502 and can be retried', async t => {
+test('a candidate login uses the isolated original transport and can be retried', async t => {
   let fail = true
   const app = await appHost(undefined, {
     saved: [candidate], resolvedUrl: candidate.resolvedUrl, policy: () => true,
@@ -429,7 +439,7 @@ test('a candidate login through the native channel reports an empty 502 and can 
   app.selectCandidate(candidate.resolvedUrl)
   await app.settle(650)
   await app.submit()
-  assert.equal(app.message(), '本地服务器连接通道不可用')
+   assert.equal(app.message(), '原地址不可达，认证请求未通过组网通道发送')
   assert.equal(app.user, null)
   const blocked = app.submitButton()
   assert.equal(blocked.disabled, false)
@@ -676,7 +686,37 @@ test('auto mesh runs before login: 组网中 keeps a direct-login entry, 组网�
   app.change('password', 'fixture-password')
   await app.submit()
   assert.equal(app.calls, 1)
-  assert.equal(app.logins[0][0], 'http://127.0.0.1:19333/api/auth/login')
+   assert.equal(app.logins[0][0], 'https://fixture.invalid/api/auth/login')
+   assert.equal(app.requestLog.some(entry => entry.url.includes('127.0.0.1:19333') && (entry.body.includes('fixture-password') || entry.body.includes('fixture-refresh') || entry.authorization.includes('fixture'))), false)
+})
+
+test('mesh completion inside a room defers the channel switch until leaving the room', async t => {
+  let releaseStart
+  const gate = new Promise(resolve => { releaseStart = resolve })
+  const fake = createFakeEasyTier({ gate })
+  const app = await appHost(undefined, {
+    easyTier: fake.fake,
+    autoMesh: true,
+    fetch: async url => {
+      if (url.includes('/api/easytier/hint')) return Response.json({ success: true, hint: meshHintFixture })
+      if (url.includes('/api/auth/public-settings')) return Response.json({ success: true, settings: { roomCreationMode: 'admin-only', easytierAutoMesh: true } })
+      return undefined
+    },
+  })
+  t.after(() => app.cleanup())
+  app.change('server-url', 'https://fixture.invalid')
+  app.change('username', 'fixture')
+  app.change('password', 'fixture-password')
+  await app.settle(650)
+  await app.submit()
+  await app.settle(0)
+  app.setPath('/room/fixture-room')
+  releaseStart()
+  await app.settle(0)
+  assert.equal(app.applied.some(entry => entry[0].startsWith('http://127.0.0.1:')), false)
+  app.setPath('/rooms')
+  await app.settle(0)
+  assert.equal(app.applied.some(entry => entry[0].startsWith('http://127.0.0.1:')), true)
 })
 
 test('server advertising mesh without native support shows no badge and logs in directly', async t => {
@@ -941,6 +981,8 @@ test('after logout the connect page re-meshes and the login button becomes usabl
   assert.equal(button.disabled, false, 'stays usable after logging out and re-meshing')
   assert.ok(button.children.includes('游客登录'))
   assert.equal(app.message(), undefined)
+  assert.equal(app.guestLogins.some(([url]) => url.includes('127.0.0.1:19333')), false)
+  assert.equal(app.requestLog.some(entry => entry.url.includes('127.0.0.1:19333') && (entry.body.includes('guest-refresh') || entry.authorization.includes('guest'))), false)
 })
 
 test('a 401 mesh hint renews the account and never requests a guest cookie', async t => {

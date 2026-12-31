@@ -6,6 +6,15 @@ import { BusinessError } from '@kit.BasicServicesKit';
 export interface ConnectionPolicy { url: string; allowUntrustedCertificate: boolean; }
 export interface ConnectionResult { url: string; }
 export interface ProbeResult { ok: boolean; code: string; status?: number; }
+export interface OriginalServerRequest {
+  baseUrl: string;
+  path: string;
+  allowUntrustedCertificate: boolean;
+  method?: string;
+  headers?: Record<string, string>;
+  body?: string;
+}
+export interface OriginalServerResponse { status: number; body: string; headers?: Record<string, string>; }
 interface PublicSettings { roomCreationMode?: string; registrationMode?: string; }
 interface PublicResponse { success?: boolean; settings?: PublicSettings; }
 interface CookieEntry { name: string; value: string; path: string; expires: number; secure: boolean; }
@@ -297,6 +306,35 @@ export class ServerConnection {
     } finally {
       request.destroy();
       if (isolated) await isolated.configure({ url: '', allowUntrustedCertificate: false });
+    }
+  }
+
+  /** One isolated request for authentication while the main tunnel serves media and sockets. */
+  async requestOriginalServer(options: OriginalServerRequest): Promise<OriginalServerResponse> {
+    const isolated = new ServerConnection();
+    const request = http.createHttp();
+    try {
+      const configured = await isolated.configure({
+        url: options.baseUrl,
+        allowUntrustedCertificate: options.allowUntrustedCertificate,
+      });
+      const path = options.path.startsWith('/') ? options.path : '/' + options.path;
+      const method = (options.method || http.RequestMethod.GET) as http.RequestMethod;
+      const requestOptions: http.HttpRequestOptions = {
+        method,
+        usingCache: false,
+        connectTimeout: 15000,
+        readTimeout: 15000,
+        maxRedirects: 0,
+      };
+      if (options.headers) requestOptions.header = options.headers as Object;
+      if (options.body) requestOptions.extraData = options.body;
+      const response = await request.request(configured.url.replace(/\/$/, '') + path, requestOptions);
+      const body = typeof response.result === 'string' ? response.result : JSON.stringify(response.result);
+      return { status: response.responseCode, body, headers: {} };
+    } finally {
+      request.destroy();
+      await isolated.configure({ url: '', allowUntrustedCertificate: false }).catch(() => {});
     }
   }
 }

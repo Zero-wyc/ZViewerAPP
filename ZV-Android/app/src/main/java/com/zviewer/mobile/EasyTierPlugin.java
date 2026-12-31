@@ -62,7 +62,7 @@ public class EasyTierPlugin extends Plugin {
     private static final long READY_TIMEOUT_MS = 15000L;
     private static final long CLI_TIMEOUT_MS = 2000L;
     private static final long POLL_INTERVAL_MS = 300L;
-    private static final long REFRESH_INTERVAL_MS = 5000L;
+    private static final long REFRESH_INTERVAL_MS = 10000L;
     private static final int OUTPUT_LIMIT = 30;
     private static final int OUTPUT_LINE_LIMIT = 512;
     private static final int CLI_OUTPUT_LIMIT = 256 * 1024;
@@ -101,11 +101,13 @@ public class EasyTierPlugin extends Plugin {
     @Override
     protected void handleOnDestroy() {
         Process proc;
+        int cleanupPid;
         File config;
         Context context = null;
         synchronized (lock) {
             destroyed = true;
             proc = process;
+            cleanupPid = pid > 0 ? pid : processPid(proc);
             process = null;
             config = configFile;
             configFile = null;
@@ -124,12 +126,8 @@ public class EasyTierPlugin extends Plugin {
         final File cleanupConfig = config;
         Thread cleanup = new Thread(() -> {
             if (cleanupProcess != null) terminate(cleanupProcess);
-            if (cleanupContext != null) {
-                int cleanupPid = processPid(cleanupProcess);
-                if (cleanupPid > 0) clearStoredProcessPid(cleanupContext, cleanupPid);
-                cleanupStaleProcess(cleanupContext, coreBinary());
-            }
-            deleteConfigFile(cleanupConfig != null ? cleanupConfig : defaultConfigFile(cleanupContext));
+            if (cleanupContext != null && cleanupPid > 0) clearStoredProcessPid(cleanupContext, cleanupPid);
+            deleteConfigFile(cleanupConfig);
         }, "easytier-destroy-cleanup");
         cleanup.setDaemon(true);
         cleanup.start();
@@ -188,8 +186,7 @@ public class EasyTierPlugin extends Plugin {
             }
             if (proc != null) terminate(proc);
             if (stoppedPid > 0) clearStoredProcessPid(appContext(), stoppedPid);
-            cleanupStaleProcess(appContext(), coreBinary());
-            deleteConfigFile(stoppedConfig != null ? stoppedConfig : defaultConfigFile(appContext()));
+            deleteConfigFile(stoppedConfig);
             call.resolve(snapshot());
         });
     }
@@ -212,8 +209,6 @@ public class EasyTierPlugin extends Plugin {
             }
         }
         cleanupStaleProcess(context, core);
-        deleteConfigFile(defaultConfigFile(context));
-
         String networkName = data.optString("networkName", "").trim().toLowerCase(Locale.ROOT);
         String networkSecret = data.optString("networkSecret", "").trim();
         String hostVirtualIP = data.optString("hostVirtualIP", "").trim();
@@ -259,7 +254,7 @@ public class EasyTierPlugin extends Plugin {
             failStart(call, "无法创建组网目录");
             return;
         }
-        File configPath = new File(dir, "config.toml");
+        File configPath = new File(dir, "config-" + UUID.randomUUID() + ".toml");
         String config = buildToml(
             instanceId(context), hostName(), networkName, networkSecret, peers,
             hostVirtualIP, hostPort, listenPort, forward
@@ -282,6 +277,7 @@ public class EasyTierPlugin extends Plugin {
             builder.directory(dir);
             proc = builder.start();
         } catch (Exception error) {
+            deleteConfigFile(configPath);
             failStart(call, "启动 EasyTier 失败：" + safeText(error.getMessage()));
             return;
         }
@@ -293,6 +289,7 @@ public class EasyTierPlugin extends Plugin {
             if (destroyed) {
                 terminate(proc);
                 clearStoredProcessPid(context, processPid);
+                deleteConfigFile(configPath);
                 return;
             }
             generation++;
@@ -311,7 +308,7 @@ public class EasyTierPlugin extends Plugin {
         }
 
         startOutputReader(proc, networkSecret);
-        startExitWatcher(proc, gen);
+        startExitWatcher(proc, gen, configPath);
         startReadinessWatcher(proc, gen, cli, rpc);
         call.resolve(snapshot());
     }
@@ -325,7 +322,6 @@ public class EasyTierPlugin extends Plugin {
             pid = 0;
             rpcPort = 0;
         }
-        deleteConfigFile(defaultConfigFile(appContext()));
         call.reject(text);
     }
 
@@ -400,7 +396,7 @@ public class EasyTierPlugin extends Plugin {
         thread.start();
     }
 
-    private void startExitWatcher(Process proc, long gen) {
+    private void startExitWatcher(Process proc, long gen, File ownedConfig) {
         Thread thread = new Thread(() -> {
             int exitCode;
             try {
@@ -431,7 +427,7 @@ public class EasyTierPlugin extends Plugin {
             }
             if (current) {
                 clearStoredProcessPid(appContext(), processPid(proc));
-                deleteConfigFile(defaultConfigFile(appContext()));
+                deleteConfigFile(ownedConfig);
             }
         }, "easytier-exit");
         thread.setDaemon(true);
@@ -477,7 +473,9 @@ public class EasyTierPlugin extends Plugin {
                 if (timedOut) {
                     terminate(proc);
                     clearStoredProcessPid(appContext(), processPid(proc));
-                    deleteConfigFile(defaultConfigFile(appContext()));
+                    File ownedConfig;
+                    synchronized (lock) { ownedConfig = configFile; configFile = null; }
+                    deleteConfigFile(ownedConfig);
                 }
                 return;
             }
@@ -854,10 +852,6 @@ public class EasyTierPlugin extends Plugin {
         } catch (SecurityException ignored) { /* owner-only is best effort */ }
     }
 
-    private static File defaultConfigFile(Context context) {
-        return context == null ? null : new File(context.getFilesDir(), "easytier/config.toml");
-    }
-
     private static void deleteConfigFile(File file) {
         if (file != null && file.isFile()) {
             try { file.delete(); } catch (SecurityException ignored) { /* best effort */ }
@@ -909,7 +903,7 @@ public class EasyTierPlugin extends Plugin {
         if (context == null) return;
         SharedPreferences prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
         int stored = prefs.getInt(PREF_PROCESS_PID, 0);
-        if (processId <= 0 || stored == processId) {
+        if (processId > 0 && stored == processId) {
             prefs.edit().remove(PREF_PROCESS_PID).apply();
         }
     }

@@ -130,6 +130,14 @@ export interface HarmonyNativeBridge {
   openExternalUrl?(url: string): Promise<void>
   configureServerConnection?(policy: { url: string; allowUntrustedCertificate: boolean }): Promise<{ url: string }>
   probeServerConnection?(options: { url: string; allowUntrustedCertificate: boolean }): Promise<{ ok: boolean; code: string; status?: number }>
+  requestOriginalServer?(options: {
+    baseUrl: string
+    path: string
+    allowUntrustedCertificate: boolean
+    method?: string
+    headers?: Record<string, string>
+    body?: string
+  }): Promise<{ status: number; body: string; headers?: Record<string, string> }>
   saveServerCredential?(options: { id: string; secret: string }): Promise<void>
   readServerCredential?(options: { id: string }): Promise<{ secret: string }>
   removeServerCredential?(options: { id: string }): Promise<void>

@@ -1,10 +1,10 @@
 import { FormEvent, useEffect, useMemo, useRef, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
 import { apiFetch, clearAuthTokens, getAccessToken, getLogicalApiUrl, getRefreshToken, refreshAccessToken, resetSessionExpired, saveAuthTokens, setCustomApiUrl, setCustomSocketUrl } from '@/lib/api'
 import { useAuthStore } from '@/store/authStore'
 import { useSocket, resetSocket, recreateSocket } from '@/hooks/useSocket'
 import { useSystemSettingsStore } from '@/store/systemSettingsStore'
-import { applyServerPolicy, probeServerAddress, selectServer, connectionUrl, readServerPolicy, saveServerPolicy, revokeServerConnection } from '../platform/serverConnection'
+import { applyServerPolicy, probeServerAddress, requestOriginalServer, selectServer, connectionUrl, readServerPolicy, saveServerPolicy, revokeServerConnection } from '../platform/serverConnection'
 import { normalizeServerUrl } from './serverUrl'
 import { listSavedServers, readSavedPassword, rememberServer, removeSavedServer, retryPendingCredentialRemovals, type SavedServer } from './savedServers'
 import { easyTier } from '../platform/easytier'
@@ -77,7 +77,7 @@ export function readSession(): Session | null {
 }
 
 export function statusMessage(error: unknown): string {
-  if (error instanceof TypeError) return '无法连接服务器，请检查地址、网络或跨域设置'
+  if (error instanceof TypeError) return error.message?.startsWith('原地址不可达') ? error.message : '无法连接服务器，请检查地址、网络或跨域设置'
   if (error instanceof Error) return error.message
   return '发生未知错误'
 }
@@ -170,6 +170,9 @@ export interface ConnectionFlow {
 
 export function useConnectionFlow(): ConnectionFlow {
   const navigate = useNavigate()
+  const location = useLocation()
+  const pathnameRef = useRef(location.pathname)
+  pathnameRef.current = location.pathname
   const { socket, connected } = useSocket()
   const authUser = useAuthStore(s => s.user)
   const previousSession = useMemo(readSession, [])
@@ -217,6 +220,7 @@ export function useConnectionFlow(): ConnectionFlow {
   const resumeOwner = useRef<symbol | null>(null)
   const directLoginReleased = useRef(false)
   const pendingResume = useRef<Session | null>(null)
+  const pendingMesh = useRef<{ url: string; allow: boolean; generation: number } | null>(null)
   const guestHintAbort = useRef<AbortController | null>(null)
 
   const request = async (path: string, init: RequestInit = {}, activeSession = session) => {
@@ -226,6 +230,26 @@ export function useConnectionFlow(): ConnectionFlow {
     if (init.body) headers.set('Content-Type', 'application/json')
     return apiFetch(`${activeServer}${path}`, { ...init, headers: Object.fromEntries(headers.entries()) })
   }
+
+  const originalBase = (fallback?: string, activeSession = session): string => {
+    const candidate = logicalBase.current || fallback || activeSession?.serverUrl || serverUrl
+    if (isMeshLoopbackUrl(candidate)) return normalizeTunnel(readTunnelLink()) || candidate
+    return candidate.replace(/\/$/, '')
+  }
+
+  const requestOriginal = async (base: string, path: string, init: RequestInit = {}) => {
+    const headers = new Headers(init.headers)
+    headers.set('Accept', 'application/json')
+    if (init.body) headers.set('Content-Type', 'application/json')
+    return requestOriginalServer(base, path, readServerPolicy(base), {
+      method: init.method,
+      headers: Object.fromEntries(headers.entries()),
+      body: typeof init.body === 'string' ? init.body : undefined,
+      signal: init.signal ?? undefined,
+    })
+  }
+
+  const inRoom = () => pathnameRef.current.startsWith('/room/')
 
   const loadRooms = async (activeSession = session) => {
     if (!activeSession) return
@@ -272,6 +296,7 @@ export function useConnectionFlow(): ConnectionFlow {
 
   const resetMeshRun = (stopProcess: boolean) => {
     meshRun.current += 1
+    pendingMesh.current = null
     stopMeshWatch()
     if (stopProcess && easyTier.supported()) void easyTier.stop().catch(() => {})
   }
@@ -321,12 +346,18 @@ export function useConnectionFlow(): ConnectionFlow {
     return true
   }
 
+  const activateReadyMesh = async (generation = meshRun.current): Promise<boolean> => {
+    const pending = pendingMesh.current
+    if (!pending || pending.generation !== generation || !sessionRef.current || inRoom()) return false
+    pendingMesh.current = null
+    return activateBase(pending.url, pending.allow, generation)
+  }
+
   const readMeshHint = async (base: string): Promise<EasytierHint | null> => {
     const epoch = resumeEpoch.current
     const generation = meshRun.current
     const current = () => epoch === resumeEpoch.current && generation === meshRun.current
-    const requestHint = (token?: string) => fetch(connectionUrl(`${base}/api/easytier/hint`), {
-      cache: 'no-store', credentials: 'include', redirect: 'error',
+    const requestHint = (token?: string) => requestOriginal(originalBase(base), '/api/easytier/hint', {
       headers: token ? { Authorization: `Bearer ${token}` } : undefined,
       signal: AbortSignal.timeout(8000),
     })
@@ -374,7 +405,7 @@ export function useConnectionFlow(): ConnectionFlow {
         if (loginInFlight.current.size > 0 || (signedIn && signedIn.user.role !== 'guest')) return null
         const guestAbort = new AbortController()
         guestHintAbort.current = guestAbort
-        const guest = await fetch(connectionUrl(`${base}/api/auth/guest`), {
+        const guest = await requestOriginal(originalBase(base), '/api/auth/guest', {
           method: 'POST', credentials: 'include', redirect: 'error',
           headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: '{}',
           signal: AbortSignal.any([guestAbort.signal, AbortSignal.timeout(8000)]),
@@ -401,7 +432,7 @@ export function useConnectionFlow(): ConnectionFlow {
     }
   }
 
-  const watchMesh = (generation: number): Promise<void> => new Promise(resolve => {
+  const watchMesh = (generation: number, meshUrl: string): Promise<void> => new Promise(resolve => {
     let failures = 0
     let ticks = 0
     let done = false
@@ -421,10 +452,9 @@ export function useConnectionFlow(): ConnectionFlow {
         if (done || meshRun.current !== generation) { finish(); return }
         if (!status || status.state !== 'running' || status.forwardPort <= 0) { finish(); return }
         if (ticks % 3 !== 0) return
-        const base = activeBase.current
-        if (!isMeshLoopbackUrl(base)) { finish(); return }
+        if (!isMeshLoopbackUrl(meshUrl)) { finish(); return }
         try {
-          const response = await fetch(connectionUrl(`${base}/api/auth/public-settings`), { cache: 'no-store', credentials: 'omit', signal: AbortSignal.timeout(5000) })
+          const response = await fetch(connectionUrl(`${meshUrl}/api/auth/public-settings`), { cache: 'no-store', credentials: 'omit', signal: AbortSignal.timeout(5000) })
           failures = response.ok ? 0 : failures + 1
         } catch {
           failures += 1
@@ -443,6 +473,7 @@ export function useConnectionFlow(): ConnectionFlow {
     logicalBase.current = tunnel
     setSelectedAddress(tunnel)
     const generation = ++meshRun.current
+    pendingMesh.current = null
     setConnectPhase('meshing')
     stopMeshWatch()
     const startedAt = Date.now()
@@ -463,10 +494,6 @@ export function useConnectionFlow(): ConnectionFlow {
       while (meshRun.current === generation) {
         attempt += 1
         try {
-          if (activeBase.current !== tunnel) {
-            if (!await activateBase(tunnel, readServerPolicy(tunnel), generation)) break
-            if (meshRun.current !== generation) break
-          }
           const hint = await readMeshHint(tunnel)
           if (meshRun.current !== generation) break
           if (!hintIsUsable(hint)) throw new Error('EasyTier 组网信息尚未就绪')
@@ -491,20 +518,21 @@ export function useConnectionFlow(): ConnectionFlow {
           }
           if (meshRun.current !== generation) break
           if (!reachable) throw new Error('组网已启动，但暂时无法通过虚拟局域网访问服务器')
-          if (!await activateBase(meshUrl, hint.scheme === 'https', generation)) break
-          if (meshRun.current !== generation) break
+          pendingMesh.current = { url: meshUrl, allow: hint.scheme === 'https', generation }
           attempt = 0
           setMeshCompleted(true)
           const resume = pendingResume.current
           if (resume) {
             pendingResume.current = null
             setConnectPhase('ready') // 已进入验证，收起加载页的“直接恢复”入口
-            void resumeSessionAtBase(generation, resume, meshUrl)
+            void resumeSessionAtBase(generation, resume, tunnel, meshUrl)
           } else if (!sessionRef.current) {
             setConnectPhase('ready')
+          } else if (!inRoom()) {
+            void activateReadyMesh(generation)
           }
           if (!resume && sessionRef.current) void Promise.all([loadRooms(sessionRef.current), loadPublicSettings(sessionRef.current)])
-          await watchMesh(generation)
+          await watchMesh(generation, meshUrl)
           if (meshRun.current !== generation) break
           throw new Error('组网连接已断开')
         } catch {
@@ -544,17 +572,17 @@ export function useConnectionFlow(): ConnectionFlow {
   }
 
   const verifyOrRefreshSession = async (storedSession: Session, signal?: AbortSignal): Promise<Session> => {
-    const requestBase = activeBase.current || storedSession.serverUrl
+    const requestBase = originalBase(storedSession.serverUrl, storedSession)
     let activeSession = storedSession
     const requestSignal = signal ? AbortSignal.any([signal, AbortSignal.timeout(15000)]) : AbortSignal.timeout(15000)
-    const me = () => fetch(connectionUrl(`${requestBase}/api/auth/me`), {
-      credentials: 'include', redirect: 'error', cache: 'no-store', signal: requestSignal,
+    const me = () => requestOriginal(requestBase, '/api/auth/me', {
       headers: { Accept: 'application/json', Authorization: `Bearer ${activeSession.accessToken}` },
+      signal: requestSignal,
     })
     let response = await me()
     signal?.throwIfAborted()
     if ((response.status === 401 || response.status === 403) && activeSession.refreshToken) {
-      const refreshResponse = await fetch(connectionUrl(`${requestBase}/api/auth/refresh`), {
+      const refreshResponse = await requestOriginal(requestBase, '/api/auth/refresh', {
         method: 'POST', credentials: 'include', redirect: 'error', signal: requestSignal, headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
         body: JSON.stringify({ refreshToken: activeSession.refreshToken }),
       })
@@ -570,7 +598,7 @@ export function useConnectionFlow(): ConnectionFlow {
     return { ...activeSession, user: data.user }
   }
 
-  const loginAgainAfterMesh = async (previous: Session, meshUrl: string, tunnelBase: string, signal: AbortSignal): Promise<Session> => {
+  const loginAgainAfterMesh = async (previous: Session, tunnelBase: string, signal: AbortSignal): Promise<Session> => {
     const guest = previous.user.role === 'guest'
     const saved = listSavedServers().find(server => server.resolvedUrl === tunnelBase && (guest ? server.loginMode === 'guest' : server.loginMode === 'account' && server.username === previous.user.username))
     const guestLogin = guest || saved?.loginMode === 'guest'
@@ -582,7 +610,7 @@ export function useConnectionFlow(): ConnectionFlow {
       credentials = { username, password }
     }
     signal.throwIfAborted()
-    const response = await fetch(connectionUrl(`${meshUrl}${guestLogin ? '/api/auth/guest' : '/api/auth/login'}`), {
+    const response = await requestOriginal(tunnelBase, guestLogin ? '/api/auth/guest' : '/api/auth/login', {
       method: 'POST', credentials: 'include', redirect: 'error', headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
       body: guestLogin ? '{}' : JSON.stringify(credentials), signal: AbortSignal.any([signal, AbortSignal.timeout(15000)]),
     })
@@ -592,8 +620,8 @@ export function useConnectionFlow(): ConnectionFlow {
     return { serverUrl: tunnelBase, accessToken: data.accessToken, refreshToken: data.refreshToken || '', user: data.user }
   }
 
-  const resumeSessionAtBase = async (generation: number, previous: Session, baseUrl: string) => {
-    const tunnelBase = normalizeTunnel(previous.serverUrl)
+  const resumeSessionAtBase = async (generation: number, previous: Session, baseUrl: string, meshUrl?: string) => {
+    const tunnelBase = normalizeTunnel(baseUrl) || normalizeTunnel(previous.serverUrl)
     const ownerEpoch = ++resumeEpoch.current
     const owner = Symbol('resume')
     const controller = new AbortController()
@@ -601,17 +629,20 @@ export function useConnectionFlow(): ConnectionFlow {
     resumeAbort.current = controller
     resumeOwner.current = owner
     loginInFlight.current.add(owner)
-    activeBase.current = baseUrl
+    activeBase.current = tunnelBase
     logicalBase.current = tunnelBase
     try {
       let restored: Session
       try { restored = await verifyOrRefreshSession(previous, controller.signal) } catch {
         controller.signal.throwIfAborted()
-        restored = await loginAgainAfterMesh(previous, baseUrl, tunnelBase, controller.signal)
+        restored = await loginAgainAfterMesh(previous, tunnelBase, controller.signal)
       }
       if (meshRun.current !== generation || ownerEpoch !== resumeEpoch.current) return
       persistSession(restored)
-      recreateSocket()
+      loginInFlight.current.delete(owner)
+      if (resumeOwner.current === owner) resumeOwner.current = null
+      if (meshUrl && isMeshLoopbackUrl(meshUrl)) await activateBase(meshUrl, meshUrl.startsWith('https:'), generation)
+      else recreateSocket()
       setScreen('rooms')
       setRestoring(false)
       await Promise.all([loadRooms(restored), loadPublicSettings(restored)])
@@ -766,6 +797,11 @@ export function useConnectionFlow(): ConnectionFlow {
     return () => { window.clearTimeout(timer); controller.abort() }
   }, [serverUrl, addressMode, allowUntrusted, screen, detectNonce, restoring])
 
+  useEffect(() => {
+    if (inRoom() || !sessionRef.current || !pendingMesh.current) return
+    void activateReadyMesh(meshRun.current).catch(() => {})
+  }, [location.pathname, meshCompleted, session])
+
   useEffect(() => () => {
     meshRun.current += 1
     if (meshTimer.current !== null) window.clearInterval(meshTimer.current)
@@ -900,16 +936,14 @@ export function useConnectionFlow(): ConnectionFlow {
     cancelResume()
     guestHintAbort.current?.abort()
     const tunnelBase = selectedAddress
-    const candidate = savedServers.find(server => server.id === selectedCandidateId && server.resolvedUrl === tunnelBase)
-    let fetchingCandidate = false
     const owner = Symbol('manual')
     loginInFlight.current.add(owner)
     try {
       resetSocket()
-      const normalizedServer = activeBase.current || tunnelBase
+      const normalizedServer = originalBase(tunnelBase)
       if (!normalizedServer) throw new Error('请输入服务端地址')
       if (!tunnelBase) throw new Error('请先检测服务器地址')
-      const logicalServer = isMeshLoopbackUrl(normalizedServer) ? (logicalBase.current || normalizeTunnel(readTunnelLink()) || tunnelBase) : normalizedServer
+      const logicalServer = normalizedServer
       clearAuthTokens()
       setCustomApiUrl(logicalServer)
       setCustomSocketUrl(logicalServer)
@@ -921,21 +955,17 @@ export function useConnectionFlow(): ConnectionFlow {
       }
       if (mode === 'account' && (!username.trim() || !password)) throw new Error('请输入用户名和密码')
       const endpoint = mode === 'guest' ? '/api/auth/guest' : '/api/auth/login'
-      const loginUrl = `${normalizedServer}${endpoint}`
-      const transportUrl = connectionUrl(loginUrl)
-      fetchingCandidate = Boolean(candidate)
-      const response = await fetch(transportUrl, {
+      const response = await requestOriginal(normalizedServer, endpoint, {
         method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
         body: mode === 'guest' ? '{}' : JSON.stringify({ username: username.trim(), password }),
         redirect: mode === 'guest' ? 'follow' : 'error', signal: AbortSignal.any([attempt.signal, AbortSignal.timeout(15000)]),
       })
-      if (candidate && transportUrl !== loginUrl && response.status === 502) {
+      if (response.status === 502) {
         const body = (await response.clone().text()).trim()
-        if (!body || body === '服务器连接失败') throw new Error('本地服务器连接通道不可用')
+        if (!body || body === '服务器连接失败') throw new TypeError('原地址不可达，认证请求未通过组网通道发送')
       }
       const data = (await response.json().catch(() => ({}))) as AuthResponse
       attempt.signal.throwIfAborted()
-      fetchingCandidate = false
       if (!response.ok || !data.success || !data.user || !data.accessToken) throw new Error(data.message || `登录失败 (${response.status})`)
       attempt.signal.throwIfAborted()
       const nextSession: Session = { serverUrl: logicalServer, accessToken: data.accessToken, refreshToken: data.refreshToken || '', user: data.user }
@@ -951,16 +981,21 @@ export function useConnectionFlow(): ConnectionFlow {
         if (saved && mode === 'account' && passwordCandidateId.current === null && savedPasswordUrl.current === entry.resolvedUrl) passwordCandidateId.current = saved.id
         if (!attempt.signal.aborted) setSelectedCandidateId(saved?.id ?? null)
       }).catch(() => console.warn('候选服务器保存失败'))
-      setScreen('rooms')
       await Promise.all([loadRooms(nextSession), loadPublicSettings(nextSession)])
+      loginInFlight.current.delete(owner)
+      const readyMesh = pendingMesh.current
+      if (readyMesh && !inRoom()) {
+        await activateBase(readyMesh.url, readyMesh.allow, readyMesh.generation)
+        pendingMesh.current = null
+      }
+      setScreen('rooms')
     } catch (requestError) {
-      if (!attempt.signal.aborted && (requestError instanceof TypeError || (requestError instanceof Error && (requestError.name === 'TimeoutError' || requestError.message === '本地服务器连接通道不可用')))) setConnectPhase('failed')
+      if (!attempt.signal.aborted && (requestError instanceof TypeError || (requestError instanceof Error && requestError.name === 'TimeoutError'))) setConnectPhase('failed')
       setError(statusMessage(requestError))
     } finally {
       setLoading(false)
       loginInFlight.current.delete(owner)
     }
-    void fetchingCandidate
   }
 
   const handleDirectMeshLogin = () => {

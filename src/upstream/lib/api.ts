@@ -1,4 +1,5 @@
 import { connectionUrl } from '../../platform/connectionTransport'
+import { readServerPolicy, requestOriginalServer } from '../../platform/serverConnection'
 /**
  * 统一 fetch 封装与后端地址配置中心。
  *
@@ -293,10 +294,9 @@ export async function refreshAccessToken(): Promise<boolean> {
   const task = (async () => {
     try {
       const refreshToken = getRefreshToken()
-      const server = getApiUrl()
-      const res = await fetch(`${server}/api/auth/refresh`, {
+      const server = getLogicalApiUrl()
+      const res = await requestOriginalServer(server, '/api/auth/refresh', readServerPolicy(server), {
         method: 'POST',
-        credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
         // 跨站 HTTP 场景 cookie 不可用，通过 body 携带 refresh token
         body: refreshToken ? JSON.stringify({ refreshToken }) : undefined,
@@ -313,7 +313,7 @@ export async function refreshAccessToken(): Promise<boolean> {
         }
         if (data.success) {
           // 保存返回的 access token（跨站 HTTP fallback 用）
-          if (getApiUrl() !== server || generation !== authGeneration) return false
+          if (getLogicalApiUrl() !== server || generation !== authGeneration) return false
           if (data.accessToken) saveAuthTokens(data.accessToken, data.refreshToken)
           return true
         }
@@ -321,7 +321,7 @@ export async function refreshAccessToken(): Promise<boolean> {
 
       // refresh 接口明确拒绝（401/403）→ refresh token 也过期
       // 标记 session 已过期，阻止后续请求反复尝试 refresh
-      if (generation === authGeneration && getApiUrl() === server && (res.status === 401 || res.status === 403)) sessionExpired = true
+      if (generation === authGeneration && getLogicalApiUrl() === server && (res.status === 401 || res.status === 403)) sessionExpired = true
       return false
     } catch {
       // 网络错误（服务器重启中）→ 不登出，让上层重试

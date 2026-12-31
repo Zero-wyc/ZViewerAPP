@@ -85,10 +85,10 @@ export function buildAuthHeaders(): Record<string, string> {
  * - HTTPS：返回空（cookie 自动携带，后端从 handshake.headers.cookie 读取）
  * - 原生客户端附加 token / refreshToken，支持服务端在原 Socket 内续期。
  */
-export function buildSocketAuth(): Record<string, string> {
+export function buildSocketAuth(options: { includeRefreshToken?: boolean } = {}): Record<string, string> {
   const token = getAccessToken()
   const refreshToken = getRefreshToken()
-  return token ? { token, ...(refreshToken ? { refreshToken } : {}) } : {}
+  return token ? { token, ...(options.includeRefreshToken !== false && refreshToken ? { refreshToken } : {}) } : {}
 }
 
 /** Stored JWT expiry is a hint only; server-scoped 401/403 remains authoritative. */

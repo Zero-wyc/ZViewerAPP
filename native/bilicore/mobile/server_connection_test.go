@@ -150,6 +150,67 @@ func TestIsolatedProbePreservesActiveChannelAndRequest(t *testing.T) {
 	}
 }
 
+func TestOriginalRequestPreservesActiveChannelAndDoesNotForwardCookies(t *testing.T) {
+	started, release := make(chan struct{}), make(chan struct{})
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/slow" {
+			close(started)
+			<-release
+			io.WriteString(w, "active-request-completed")
+			return
+		}
+		if r.URL.Path != "/api/auth/refresh" || r.Header.Get("Authorization") != "Bearer fixture-access" || r.Header.Get("Cookie") != "" {
+			http.Error(w, "request isolation failed", http.StatusBadRequest)
+			return
+		}
+		io.WriteString(w, `{"success":true}`)
+	}))
+	defer upstream.Close()
+	raw, err := ConfigureServer(upstream.URL, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ConfigureServer("", false)
+	var configured struct{ URL string `json:"url"` }
+	if err := json.Unmarshal([]byte(raw), &configured); err != nil {
+		t.Fatal(err)
+	}
+	active := make(chan error, 1)
+	go func() {
+		response, requestErr := http.Get(configured.URL + "/slow")
+		if requestErr != nil {
+			active <- requestErr
+			return
+		}
+		defer response.Body.Close()
+		body, readErr := io.ReadAll(response.Body)
+		if readErr == nil && string(body) != "active-request-completed" {
+			readErr = fmt.Errorf("active response = %q", body)
+		}
+		active <- readErr
+	}()
+	<-started
+	result, err := RequestServer(upstream.URL, "/api/auth/refresh", false, http.MethodPost,
+		`{"Authorization":"Bearer fixture-access","Cookie":"must-not-forward"}`, `{"refreshToken":"fixture-refresh"}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var response struct {
+		Status int    `json:"status"`
+		Body   string `json:"body"`
+	}
+	if err := json.Unmarshal([]byte(result), &response); err != nil {
+		t.Fatal(err)
+	}
+	if response.Status != http.StatusOK || response.Body != `{"success":true}` {
+		t.Fatalf("original request response = %s", result)
+	}
+	close(release)
+	if err := <-active; err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestIPv6ServerConnection(t *testing.T) {
 	for _, secure := range []bool{false, true} {
 		name := "HTTP"

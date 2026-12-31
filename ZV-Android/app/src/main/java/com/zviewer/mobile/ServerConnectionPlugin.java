@@ -24,4 +24,19 @@ public class ServerConnectionPlugin extends Plugin {
             catch (Exception error) { call.reject("服务器探测失败", error); }
         });
     }
+    @PluginMethod public void requestOriginalServer(PluginCall call) {
+        worker.execute(() -> {
+            try {
+                String headers = call.getObject("headers") == null ? "" : call.getObject("headers").toString();
+                call.resolve(new JSObject(Mobile.requestServer(
+                    call.getString("baseUrl", ""),
+                    call.getString("path", "/"),
+                    call.getBoolean("allowUntrustedCertificate", false),
+                    call.getString("method", "GET"),
+                    headers,
+                    call.getString("body", "")
+                )));
+            } catch (Exception error) { call.reject("原地址认证请求失败", error); }
+        });
+    }
 }

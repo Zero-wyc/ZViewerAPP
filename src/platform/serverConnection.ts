@@ -5,9 +5,24 @@ import { normalizeServerUrl, serverCandidates, type ServerAddressMode } from '..
 
 export interface ServerProbe { ok: boolean; code: string; status?: number }
 export interface ServerConnectionPolicy { url: string; allowUntrustedCertificate: boolean }
+export interface OriginalServerRequest {
+  baseUrl: string
+  path: string
+  allowUntrustedCertificate: boolean
+  method?: string
+  headers?: Record<string, string>
+  body?: string
+  signal?: AbortSignal
+}
+export interface OriginalServerResponse {
+  status: number
+  body: string
+  headers?: Record<string, string>
+}
 interface NativeConnection {
   configure(options: ServerConnectionPolicy): Promise<{ url: string }>
   probe(options: ServerConnectionPolicy): Promise<ServerProbe>
+  request?(options: Omit<OriginalServerRequest, 'signal'>): Promise<OriginalServerResponse>
 }
 const native = registerPlugin<NativeConnection>('ServerConnection')
 const POLICY_KEY = 'zviewer-server-connection-policies'
@@ -77,6 +92,64 @@ async function probeNative(url: string, signal: AbortSignal, allow: boolean): Pr
 }
 export async function probeServerAddress(url: string, allow: boolean, signal: AbortSignal): Promise<ServerProbe> {
   return probe(url, signal, allow)
+}
+
+/**
+ * Run one authentication request against the logical server address. Native
+ * runtimes own a short-lived isolated transport, so an active mesh channel and
+ * its media or socket connections remain untouched.
+ */
+export async function requestOriginalServer(
+  baseUrl: string,
+  path: string,
+  allowUntrustedCertificate: boolean,
+  init: { method?: string; headers?: Record<string, string>; body?: string; signal?: AbortSignal } = {},
+): Promise<Response> {
+  const platform = getRuntimePlatform()
+  const options: OriginalServerRequest = {
+    baseUrl: baseUrl.replace(/\/$/, ''),
+    path: path.startsWith('/') ? path : `/${path}`,
+    allowUntrustedCertificate,
+    method: init.method,
+    headers: init.headers,
+    body: init.body,
+    signal: init.signal,
+  }
+  const nativeRequest = platform === 'android' ? native.request
+    : platform === 'harmony' ? getHarmonyBridge()?.requestOriginalServer
+    : undefined
+  if (nativeRequest) {
+    options.signal?.throwIfAborted()
+    try {
+      const { signal: _signal, ...nativeOptions } = options
+      const task = nativeRequest(nativeOptions)
+      const result = options.signal
+        ? await Promise.race([task, new Promise<OriginalServerResponse>((_, reject) => {
+          if (options.signal!.aborted) reject(options.signal!.reason || new DOMException('请求已取消', 'AbortError'))
+          else options.signal!.addEventListener('abort', () => reject(options.signal!.reason || new DOMException('请求已取消', 'AbortError')), { once: true })
+        })])
+        : await task
+      options.signal?.throwIfAborted()
+      return new Response(result.body, { status: result.status, headers: result.headers })
+    } catch (error) {
+      if (error instanceof DOMException && error.name === 'AbortError') throw error
+      throw new TypeError('原地址不可达，认证请求未通过组网通道发送')
+    }
+  }
+  const endpoint = `${options.baseUrl}${options.path}`
+  try {
+    return await fetch(endpoint, {
+      method: options.method,
+      headers: options.headers,
+      body: options.body,
+      credentials: 'include',
+      redirect: 'error',
+      signal: options.signal,
+    })
+  } catch (error) {
+    if (error instanceof DOMException && error.name === 'AbortError') throw error
+    throw new TypeError('原地址不可达，认证请求未通过组网通道发送')
+  }
 }
 export async function selectServer(raw: string, mode: ServerAddressMode, allow: boolean, signal: AbortSignal): Promise<string> {
   const candidates = serverCandidates(raw, mode)

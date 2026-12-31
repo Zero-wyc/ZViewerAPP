@@ -254,7 +254,8 @@ test('connect errors share one refresh and cannot spin after an unsuccessful att
 })
 
 function refreshFixture(...responses) {
-  const requests = [], tokens = [], storage = new Map()
+  const connectionUrl = typeof responses.at(-1) === 'function' ? responses.pop() : (url => url)
+  const requests = [], originalRequests = [], tokens = [], storage = new Map()
   const fetch = async (url, options) => {
     requests.push({ url, options })
     const response = responses.shift()
@@ -266,15 +267,21 @@ function refreshFixture(...responses) {
   }
   const api = new Function(
     'fetch', 'getRefreshToken', 'saveAuthTokens', 'buildAuthHeaders', 'localStorage',
-    'window', 'viteEnv', 'connectionUrl',
+    'window', 'viteEnv', 'connectionUrl', 'readServerPolicy', 'requestOriginalServer',
     `${source('../src/upstream/lib/api.ts').replaceAll('import.meta.env', 'viteEnv')}
      return { refreshAccessToken, resetSessionExpired, cancelAuthRefresh, hasExpiredSession, setCustomApiUrl }`
   )(
     fetch, () => '', token => tokens.push(token), () => ({}),
     { getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value), removeItem: key => storage.delete(key) },
-    { location: { origin: 'http://fixture.invalid', hostname: 'fixture.invalid' } }, {}, url => url
+    { location: { origin: 'http://fixture.invalid', hostname: 'fixture.invalid' } }, {},
+    connectionUrl,
+    () => false,
+    async (base, path, allow, init) => {
+      originalRequests.push({ base, path, allow, init })
+      return fetch(`${base}${path}`, init)
+    },
   )
-  return { ...api, requests, tokens }
+  return { ...api, requests, originalRequests, tokens }
 }
 
 for (const status of [429, 502, 503]) {
@@ -321,6 +328,32 @@ test('actual HTTP refresh shares one in-flight request across concurrent callers
   complete(Response.json({ success: true, accessToken: 'renewed-fixture-token' }))
   assert.deepEqual(await Promise.all([first, second]), [true, true])
   assert.deepEqual(f.tokens, ['renewed-fixture-token'])
+})
+
+test('refresh uses the logical original server while the active API URL is a mesh loopback', async () => {
+  const fixture = refreshFixture(200, url => url.replace('https://original.example', 'http://127.0.0.1:19333'))
+  fixture.setCustomApiUrl('https://original.example')
+  assert.equal(await fixture.refreshAccessToken(), true)
+  assert.equal(fixture.originalRequests.length, 1)
+  assert.equal(fixture.originalRequests[0].base, 'https://original.example')
+  assert.equal(fixture.originalRequests[0].path, '/api/auth/refresh')
+})
+
+test('mesh Socket handshakes omit the refresh token while original handshakes retain it', () => {
+  const storage = new Map([
+    ['zviewer-access-token', 'fixture-access'],
+    ['zviewer-refresh-token', 'fixture-refresh'],
+  ])
+  const build = new Function(
+    'localStorage',
+    `${source('../src/upstream/lib/authTransport.ts')}\nreturn buildSocketAuth`,
+  )({
+    getItem: key => storage.get(key) ?? null,
+    setItem: (key, value) => storage.set(key, value),
+    removeItem: key => storage.delete(key),
+  })
+  assert.deepEqual(build(), { token: 'fixture-access', refreshToken: 'fixture-refresh' })
+  assert.deepEqual(build({ includeRefreshToken: false }), { token: 'fixture-access' })
 })
 
 test('socket expiry retries the actual HTTP refresh after a 503', async () => {

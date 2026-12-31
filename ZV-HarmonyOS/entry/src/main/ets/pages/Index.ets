@@ -114,6 +114,9 @@ class HarmonyHost {
       const probe = JSON.parse(argument) as ProbeArgument;
       return JSON.stringify(await serverConnection.probe(probe.url, probe.allowUntrustedCertificate === true));
     }
+    if (action === 'requestOriginalServer') {
+      return JSON.stringify(await serverConnection.requestOriginalServer(JSON.parse(argument)));
+    }
     if (action === 'saveServerCredential' || action === 'readServerCredential' || action === 'removeServerCredential') {
       let options: ServerCredentialArgument;
       try {

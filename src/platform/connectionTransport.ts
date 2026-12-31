@@ -18,6 +18,19 @@ export function clearConnectionTransport() {
   binding = null
   notifyTransportChanged()
 }
+/** True when the selected requests are currently served by an installed native channel. */
+export function hasConnectionTransport(): boolean {
+  return binding !== null
+}
+/** Mesh channels use the reserved EasyTier loopback port range. */
+export function isMeshConnectionTransport(): boolean {
+  if (!binding) return false
+  try {
+    const target = new URL(binding.targetOrigin)
+    const port = Number(target.port)
+    return (target.hostname === '127.0.0.1' || target.hostname === 'localhost') && port >= 19333 && port <= 19400
+  } catch { return false }
+}
 /** Strip the private connection channel before persisting or broadcasting URLs. */
 export function logicalConnectionUrl(raw: string): string {
   if (!binding) return raw
