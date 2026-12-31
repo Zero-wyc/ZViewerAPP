@@ -110,6 +110,17 @@ html[data-mobile-appearance-theme="light"] {
 .app-shell .field-label,
 .app-shell .room-title-line strong,
 .app-shell .empty-state strong { color: var(--appearance-text); }
+
+/* 连接页「服务端地址」标签旁的自动组网微标 */
+.field-label-row { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.field-label-row .field-label { margin-bottom: 0; }
+.mesh-badge {
+  display: inline-flex; align-items: center; min-height: 20px; padding: 1px 8px;
+  border: 1px solid var(--appearance-accent, #65d59b); border-radius: 4px;
+  color: var(--appearance-accent, #65d59b); font-size: 11px; font-weight: 700;
+  line-height: 1.35; white-space: nowrap;
+}
+.mesh-badge.is-done { background: var(--appearance-accent, #65d59b); color: var(--appearance-accent-text, #082919); }
 .app-shell .input-shell,
 .app-shell .mode-switch,
 .app-shell .room-mode-grid button,

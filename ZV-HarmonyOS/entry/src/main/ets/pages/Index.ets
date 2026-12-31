@@ -18,7 +18,7 @@ const LOCAL_PAGE = `${LOCAL_ORIGIN}/index.html`;
 interface PollQrArgument { key: string; }
 const bilibiliProxy = new BilibiliLocalProxy();
 const serverConnection = new ServerConnection();
-interface ProbeArgument { url: string; }
+interface ProbeArgument { url: string; allowUntrustedCertificate?: boolean; }
 interface ServerCredentialArgument { id: string; secret?: string; }
 interface ScreenShareArgument { sessionId: string; }
 interface CaptureTaskState { id: number; modes: string[]; submodes: string[]; suspended: boolean; }
@@ -110,7 +110,10 @@ class HarmonyHost {
       return null;
     }
     if (action === 'configureServerConnection') return JSON.stringify(await serverConnection.configure(JSON.parse(argument) as ConnectionPolicy));
-    if (action === 'probeServerConnection') return JSON.stringify(await serverConnection.probe((JSON.parse(argument) as ProbeArgument).url));
+    if (action === 'probeServerConnection') {
+      const probe = JSON.parse(argument) as ProbeArgument;
+      return JSON.stringify(await serverConnection.probe(probe.url, probe.allowUntrustedCertificate === true));
+    }
     if (action === 'saveServerCredential' || action === 'readServerCredential' || action === 'removeServerCredential') {
       let options: ServerCredentialArgument;
       try {

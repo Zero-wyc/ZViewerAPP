@@ -28,6 +28,12 @@ export function reconnectSocket() {
   void recovery?.retry()
 }
 
+/** 切换服务器地址（例如切换到 EasyTier 组网转发地址）后重建连接。 */
+export function recreateSocket() {
+  resetSocket()
+  if (useAuthStore.getState().user) ensureSocket()
+}
+
 function ensureSocket() {
   if (connection.getState().socket) return
   const base = new URL(getSocketUrl())

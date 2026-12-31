@@ -168,7 +168,7 @@ export function RoomInfoPanel({
     }
   }, [showSettings, roomSettings])
 
-  const shareUrl = buildRoomShareUrl(getApiUrl(), roomId)
+  const shareUrl = buildRoomShareUrl(getLogicalApiUrl(), roomId)
 
   // 监听权限相关事件
   useEffect(() => {
