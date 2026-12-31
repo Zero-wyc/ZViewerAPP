@@ -1,4 +1,5 @@
 import { resolvePortalHost } from '@/lib/portal-host'
+import { snack, snackReady } from '../../../mobile/miuix/snack'
 type MessageType = 'success' | 'info' | 'warning' | 'error'
 
 /** 确认类提示的操作按钮（点击后提示窗关闭并执行回调） */
@@ -97,6 +98,8 @@ function show(
   type: MessageType,
   options: MessageOptions = {}
 ) {
+  // 客户端外壳里统一用底部提示条；没有外壳时（如浏览器预览房间）保留下面的旧样式
+  if (snackReady()) { snack(content, { tone: type, ...options }); return }
   const container = createContainer()
   const duration = options.duration ?? 3000
   const staggerDelay = getStaggerDelay()

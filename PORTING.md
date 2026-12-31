@@ -60,6 +60,7 @@ the new tokens so pages that are not redesigned yet stay readable.
 The Miuix interface is the default. Build with `VITE_ZVIEWER_UI=classic` to get the
 previous lobby (`src/mobile/ClassicHome.tsx`, `AboutApp.tsx`); remove the switch and
 those files once every page is redesigned. Rooms still use the original structure.
+The shared controls below do not return to the old look with that switch.
 
 `scripts/login-session.test.mjs` runs `App.tsx`, `useConnectionFlow.ts` and
 `src/mobile/miuix/` for real and expands those components when it looks for elements.
@@ -73,6 +74,18 @@ Client-only edits inside `src/upstream/` must be kept when syncing upstream:
 | `store/themeStore.ts` | `glassEffect` and `backgroundMode` fields, their setters and `partialize` entries; `setBackgroundImage` also returns to image mode; first-run defaults `glassStrength` 0.75 and `glassBlur` 20 |
 | `store/danmakuStore.ts` | Default font HarmonyOS Sans; storage version 3 moves only the old default font |
 | `modules/room/watch-together/danmakuEngine.ts` | Same default font |
+| `components/ui/Button.tsx` | Inline colours read `--zv-btn-*` first; `data-zv-btn`, `data-size` hooks; `md`/`lg` use a minimum height |
+| `components/ui/Input.tsx`, `InputNumber.tsx`, `InputPassword.tsx` | `data-zv-input` hook, `aria-invalid`, `zv-label` |
+| `components/ui/Switch.tsx`, `Slider.tsx`, `SegmentedToggle.tsx`, `Spinner.tsx` | Drawn with the Miuix markup (`mx-switch`, `mx-slider`, `Seg`, `mx-spin`) |
+| `components/ui/Select.tsx`, `Dropdown.tsx` | Menu is the shared `Popup`; `Dropdown` wraps `Select` |
+| `components/ui/Modal.tsx` | Back, Escape, scroll lock, focus and the solid style come from `miuix/layers.tsx`; header, scrim and padding hooks; closing keeps the last content |
+| `components/ui/Tag.tsx` | `data-zv-tag` hook, `--zv-tag-bg` |
+| `components/ui/message.ts` | Uses the client snackbar when its container is mounted, otherwise the original toast |
+
+Props of these components are unchanged; `scripts/miuix-foundation.test.mjs` checks
+the contract. Their look lives in the last section of `miuix/bridge.css`. `Card.tsx`
+is untouched and styled there through `.glass-card`. When upstream changes one of
+these files, take its new props or behaviour and keep the hooks above.
 
 HarmonyOS Sans must stay unmodified. `public/fonts/harmonyos-sans.css` declares it
 for Android; `ZV-HarmonyOS/scripts/web-assets.mjs` removes the font, that stylesheet

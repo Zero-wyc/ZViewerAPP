@@ -32,13 +32,15 @@ export const InputNumber = forwardRef<HTMLInputElement, InputNumberProps>(
     return (
       <div className={cn('w-full text-left', className)}>
         {label && (
-          <label className="mb-1.5 block text-sm font-medium text-[var(--md-sys-color-on-surface-variant)]">
+          <label className="zv-label mb-1.5 block text-sm font-medium text-[var(--md-sys-color-on-surface-variant)]">
             {label}
           </label>
         )}
         <input
           ref={ref}
           type="number"
+          data-zv-input="md"
+          aria-invalid={error ? true : undefined}
           min={min}
           max={max}
           className={cn(

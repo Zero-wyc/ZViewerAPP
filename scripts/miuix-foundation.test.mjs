@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { existsSync } from 'node:fs'
 import { readFile, readdir } from 'node:fs/promises'
+import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
 import { dirname, resolve } from 'node:path'
 import { createContext, SourceTextModule, SyntheticModule } from 'node:vm'
@@ -209,4 +210,107 @@ test('snacks have exactly one container and it outlives the lobby', async () => 
     if (name.endsWith('.tsx') && (await readFile(resolve(root, 'mobile', name), 'utf8')).includes('<Snacks')) hosts.push(name.replaceAll('\\', '/'))
   }
   assert.deepEqual(hosts, ['miuix/MiuixAppearance.tsx'], 'rooms unmount the lobby but keep the appearance shell')
+})
+
+/* ---------- 上游共用件：外观换成 miuix，对外用法不变 ---------- */
+const uiRoot = resolve(root, 'upstream/components/ui')
+/** 打包真实组件并在服务端渲染；下拉、分段和提示换成记录参数的替身。 */
+async function loadUi() {
+  const { rolldown } = await import('rolldown')
+  const stubs = {
+    '/miuix/layers': `export const Popup = props => { globalThis.__ui.popups.push(props); return null }; export const useOverlay = () => {}; export const useLayerSolid = () => ''`,
+    '/miuix/snack': `export const snackReady = () => globalThis.__ui.ready; export const snack = (...args) => globalThis.__ui.snacks.push(args)`,
+  }
+  const entry = ['Button', 'Input', 'InputNumber', 'Switch', 'Slider', 'Select', 'Dropdown', 'SegmentedToggle', 'Tag', 'Spinner'].map(name => `export { ${name} } from ${JSON.stringify(resolve(uiRoot, name))}`)
+    .concat(`export { message } from ${JSON.stringify(resolve(uiRoot, 'message'))}`, `export { createElement } from 'react'`, `export { renderToStaticMarkup } from 'react-dom/server'`).join('\n')
+  const bundle = await rolldown({
+    input: 'virtual:ui', platform: 'node', external: [/^react(-dom)?(\/|$)/], logLevel: 'silent',
+    transform: { define: { 'process.env.NODE_ENV': '"production"' }, jsx: { runtime: 'automatic' } },
+    resolve: { alias: { '@': resolve(root, 'upstream') } },
+    plugins: [{
+      name: 'ui-stubs',
+      resolveId: id => id === 'virtual:ui' ? id : Object.keys(stubs).find(key => id.endsWith(key)) ?? null,
+      load: id => id === 'virtual:ui' ? entry : stubs[id] ?? null,
+    }],
+  })
+  const { output } = await bundle.generate({ format: 'cjs', codeSplitting: false })
+  globalThis.__ui = { popups: [], snacks: [], ready: true }
+  const module = { exports: {} }
+  new Function('module', 'exports', 'require', output[0].code)(module, module.exports, createRequire(import.meta.url))
+  return module.exports
+}
+
+test('shared controls keep their public contract after the restyle', async t => {
+  const ui = await loadUi()
+  t.after(() => { delete globalThis.__ui })
+  const { createElement: h, renderToStaticMarkup: html } = ui
+  const find = (node, match) => {
+    if (!node || typeof node !== 'object') return
+    if (Array.isArray(node)) { for (const item of node) { const found = find(item, match); if (found) return found } return }
+    return match(node) ? node : find(node.props?.children, match)
+  }
+
+  let event
+  const box = find(ui.Switch({ checked: false, label: '直连', onChange: value => { event = value } }), node => node.type === 'input')
+  assert.equal(box.props.type, 'checkbox')
+  box.props.onChange({ target: { checked: true } })
+  assert.equal(event.target.checked, true, 'Switch still passes the native event')
+  assert.match(html(h(ui.Switch, { checked: true, disabled: true, onChange() {} })), /<input(?=[^>]*disabled)(?=[^>]*checked)/)
+
+  let numbers = []
+  const number = ui.InputNumber.render({ min: 1, max: 65535, onChange: value => numbers.push(value) }, null)
+  const change = find(number, node => node.type === 'input').props.onChange
+  for (const value of ['70000', '0', '', '80']) change({ target: { value } })
+  assert.deepEqual(numbers, [65535, 1, undefined, 80])
+
+  assert.match(html(h(ui.Slider, { value: 500, min: 0, max: 100, valueFormatter: value => value + '%' })), /100%.*--p:1.*value="100"/)
+  assert.match(html(h(ui.Slider, { value: 5, min: 5, max: 5 })), /--p:0/, 'an empty range does not produce NaN')
+
+  const styled = html(h(ui.Button, { variant: 'primary', style: { backgroundColor: 'red' }, loading: true }, '保存'))
+  assert.match(styled, /background-color:red/, 'a caller style still wins')
+  assert.match(styled, /disabled=""/); assert.match(styled, /mx-spin/)
+  assert.match(html(h(ui.Input, { label: '名称', error: '必填' })), /aria-invalid="true".*必填/)
+  assert.match(html(h(ui.Tag, { color: 'cyan', style: { backgroundColor: 'blue' } }, '标签')), /background-color:blue/)
+  assert.match(html(h(ui.Spinner, { size: 36, tip: '加载中' })), /--sp:36px.*加载中/)
+
+  const picked = []
+  const options = [{ value: 1, label: '第一集' }, { value: 2, label: '第二集', disabled: true }]
+  const select = html(h(ui.Select, { options, value: '1', 'aria-label': '分集', onChange: value => picked.push(value) }))
+  assert.match(select, /aria-label="分集"[^>]*>.*第一集/, 'a string value matches a numeric option')
+  assert.match(html(h(ui.Select, { options, placeholder: '请选择类型' })), /请选择类型/)
+  html(h(ui.Dropdown, { options, value: 1 }))
+  html(h(ui.Select, { options, value: 1, menuWidth: 'content' }))
+  const [menu, , dropdown, wide] = globalThis.__ui.popups
+  menu.items[0].onSelect()
+  assert.deepEqual(picked, ['1'], 'values are reported as strings')
+  assert.equal(menu.items[0].checked, true)
+  assert.equal(dropdown.items[1].disabled, true)
+  assert.deepEqual([menu.fit, wide.fit], ['field', 'content'])
+
+  const segments = []
+  const toggle = find(ui.SegmentedToggle({ options: [{ value: 'a', label: '甲' }, { value: 'b', label: '乙' }], value: 'a', onChange: value => segments.push(value) }), node => node.props?.options)
+  toggle.props.onChange('a'); toggle.props.onChange('b')
+  assert.deepEqual(segments, ['b'], 'the active segment does not fire again')
+
+  const actions = [{ label: '添加', onClick() {} }]
+  ui.message.error('失败'); ui.message.warning('静音', { duration: 9000 }); ui.message.confirm('仍要添加吗？', actions)
+  assert.deepEqual(globalThis.__ui.snacks, [['失败', { tone: 'error' }], ['静音', { tone: 'warning', duration: 9000 }], ['仍要添加吗？', { tone: 'info', duration: 8000, actions }]])
+})
+
+test('every upstream dialog and menu takes back, Escape and the solid style from the shared base', async () => {
+  const callers = []
+  for (const name of await readdir(root, { recursive: true })) {
+    if (/\.tsx?$/.test(name) && (await readFile(resolve(root, name), 'utf8')).includes('isOverVideo(')) callers.push(name.replaceAll('\\', '/'))
+  }
+  assert.deepEqual(callers.sort(), ['mobile/miuix/glass.ts', 'mobile/miuix/layers.tsx'], 'only the base decides')
+  const read = name => readFile(resolve(uiRoot, name), 'utf8')
+  const modal = await read('Modal.tsx')
+  assert.match(modal, /useOverlay\(open, /)
+  assert.match(modal, /mx-glass is-popup\$\{solid\}/)
+  assert.match(modal, /aria-label="关闭面板"/, 'a visible close button for platforms without a back key')
+  assert.doesNotMatch(modal, /registerOverlayBack|addEventListener\('keydown'/, 'one stack, one Escape handler')
+  for (const name of ['Select.tsx', 'Dropdown.tsx']) assert.doesNotMatch(await read(name), /createPortal|position: fixed/, name)
+  const bridge = await readFile(resolve(root, 'mobile/miuix/bridge.css'), 'utf8')
+  assert.doesNotMatch(bridge.replace(/\/\*[\s\S]*?\*\//g, ''), /color-mix\(/, 'WebView 109 drops color-mix()')
+  assert.match(bridge, /--zv-scrim-filter: none/)
 })

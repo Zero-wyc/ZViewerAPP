@@ -23,9 +23,8 @@ html[data-ui="miuix"] .app-shell-room { background: var(--mx-surface); }
 html[data-ui="miuix"] .app-shell-room > .mx-wall { position: fixed; z-index: -1; }
 
 /* 盖在内容上的面板用不透明底，文字不受下面内容影响；也避免对视频做实时模糊。
-   .zv-sheet 等原来用 color-mix()，安卓 109 不支持，会变成透明。 */
-html[data-ui="miuix"] :is(.zv-sheet, .mobile-voice-panel, .player-settings-dialog-card, .music-widget-bar),
-html[data-ui="miuix"] .secondary-panel > .glass-strong,
+   这些面板原来用 color-mix()，安卓 109 不支持，会变成透明。 */
+html[data-ui="miuix"] :is(.mobile-voice-panel, .player-settings-dialog-card, .music-widget-bar),
 html[data-ui="miuix"] .music-app-shell .music-widget-bar {
   background: var(--appearance-surface) !important; -webkit-backdrop-filter: none; backdrop-filter: none;
 }
@@ -36,3 +35,150 @@ html[data-ui="miuix"] .mobile-status { background: var(--appearance-warning-cont
 /* 原来写死的西文展示字体换成统一字体；用户自选的弹幕和字幕字体不动 */
 html[data-ui="miuix"] .music-quality-label { font-family: var(--mx-font) !important; font-weight: 700; }
 html[data-ui="miuix"] .arknights-comments { font-family: var(--mx-font); }
+
+/* =====================================================================
+   上游共用件（src/upstream/components/ui）。组件里只加了 data-zv-* 和 zv-* 钩子，外观都在这里。
+   底色一律用半透明黑白，放在卡片、弹层、壁纸上都看得见；不用 color-mix()。
+   ===================================================================== */
+html[data-ui="miuix"][data-mobile-appearance-theme="light"] {
+  --zv-field: rgba(0,0,0,.06); --zv-hint: #6B6B6B;
+  --zv-btn2-bg: rgba(0,0,0,.07); --zv-btn2-fg: #303030;
+  --zv-seg-on: #fff; --zv-track: rgba(0,0,0,.13);
+  --zv-tint-blue: rgba(52,130,255,.13); --zv-ink-blue: #1C5FCB; --zv-tint-warn: rgba(224,138,0,.16); --zv-ink-warn: #8A5200;
+  --zv-tint-bad: rgba(233,70,52,.13); --zv-ink-bad: #B92C1C; --zv-tint-violet: rgba(122,96,214,.14); --zv-ink-violet: #5B43B5;
+}
+/* 播放器始终是深色底，里面的组件跟着用深色的一套 */
+html[data-ui="miuix"][data-mobile-appearance-theme="dark"],
+html[data-ui="miuix"] .app-shell-room .mobile-player:not(:has(.mobile-screen-share-host)) {
+  --zv-field: rgba(255,255,255,.1); --zv-hint: #9A9A9A;
+  --zv-btn2-bg: rgba(255,255,255,.14); --zv-btn2-fg: rgba(255,255,255,.88);
+  --zv-seg-on: #5a5a5a; --zv-track: rgba(255,255,255,.24);
+  --zv-tint-blue: rgba(71,136,255,.22); --zv-ink-blue: #8DB8FF; --zv-tint-warn: rgba(240,165,48,.2); --zv-ink-warn: #F3B758;
+  --zv-tint-bad: rgba(241,70,52,.24); --zv-ink-bad: #FF9A8F; --zv-tint-violet: rgba(150,125,240,.24); --zv-ink-violet: #C3B4FF;
+}
+html[data-ui="miuix"] .app-shell-room .mobile-player:not(:has(.mobile-screen-share-host)) {
+  --mx-press: rgba(255,255,255,.141); --mx-slider-bg: rgba(255,255,255,.2); --mx-secondary: #505050; --mx-disabled-text: #8a8a8a;
+}
+
+/* 按钮。颜色经变量传给组件，调用方自己写的 style 仍然优先 */
+html[data-ui="miuix"] [data-zv-btn] {
+  --zv-btn-border: 0; --zv-btn-shadow: none;
+  position: relative; overflow: visible; border-radius: var(--mx-r-ctl); font-weight: var(--mx-fw-medium); transition: none; will-change: auto;
+}
+html[data-ui="miuix"] [data-zv-btn="primary"] { --zv-btn-bg: var(--mx-primary); --zv-btn-fg: var(--mx-on-primary); }
+html[data-ui="miuix"] [data-zv-btn="secondary"] { --zv-btn-bg: var(--zv-btn2-bg); --zv-btn-fg: var(--zv-btn2-fg); }
+html[data-ui="miuix"] [data-zv-btn="danger"] { --zv-btn-bg: var(--mx-error); --zv-btn-fg: #fff; }
+html[data-ui="miuix"] [data-zv-btn]:is([data-size="md"], [data-size="lg"]) { font-size: var(--mx-fs-body1); }
+html[data-ui="miuix"] [data-zv-btn]:is(:hover, :active) { transform: none; filter: none; animation: none; }
+html[data-ui="miuix"] [data-zv-btn]::before { content: ""; position: absolute; inset: 0; border-radius: inherit; background: var(--mx-press); opacity: 0; transition: opacity .3s .2s; pointer-events: none; }
+html[data-ui="miuix"] [data-zv-btn]:not(:disabled):active::before { opacity: 1; transition: opacity .1s; }
+html[data-ui="miuix"] [data-zv-btn][data-size="sm"]::after { content: ""; position: absolute; inset: -6px 0; } /* 视觉 32 高，点击区补到 44 */
+html[data-ui="miuix"] [data-zv-btn]:disabled { opacity: 1; }
+html[data-ui="miuix"] [data-zv-btn="primary"]:disabled { --zv-btn-bg: var(--mx-disabled-primary); --zv-btn-fg: var(--mx-on-disabled-primary); }
+html[data-ui="miuix"] [data-zv-btn]:is([data-zv-btn="secondary"], [data-zv-btn="ghost"]):disabled { --zv-btn-fg: var(--mx-disabled-text); }
+html[data-ui="miuix"] [data-zv-btn="danger"]:disabled { opacity: .45; }
+html[data-ui="miuix"] .zen-ripple-effect { display: none; }
+
+/* 输入框、数字框、选择框 */
+html[data-ui="miuix"] [data-zv-input] { border: 0; border-radius: var(--mx-r-ctl); background: var(--zv-field); color: var(--appearance-text); caret-color: var(--mx-primary); box-shadow: inset 0 0 0 0 var(--mx-primary); transition: box-shadow .15s; }
+html[data-ui="miuix"] [data-zv-input="sm"] { font-size: var(--mx-fs-summary); border-radius: calc(10px * var(--mx-rk)); }
+html[data-ui="miuix"] [data-zv-input="md"] { min-height: 44px; padding-block: 10px; padding-left: 14px; font-size: var(--mx-fs-body1); }
+html[data-ui="miuix"] [data-zv-input="lg"] { min-height: 50px; padding-block: 12px; padding-left: 16px; font-size: var(--mx-fs-body1); }
+html[data-ui="miuix"] input[data-zv-input]:focus { outline: none; box-shadow: inset 0 0 0 2px var(--mx-primary); }
+html[data-ui="miuix"] [data-zv-input][aria-invalid="true"] { box-shadow: inset 0 0 0 1.5px var(--mx-error); }
+html[data-ui="miuix"] [data-zv-input]::placeholder, html[data-ui="miuix"] [data-zv-input] [data-placeholder] { color: var(--zv-hint); opacity: 1; }
+html[data-ui="miuix"] .zv-label { font-weight: 400; }
+html[data-ui="miuix"] [data-zv-input][aria-invalid="true"] ~ p { color: var(--zv-ink-bad); }
+html[data-ui="miuix"] button[data-zv-input] { position: relative; }
+html[data-ui="miuix"] button[data-zv-input="sm"] { min-height: 34px; }
+html[data-ui="miuix"] button[data-zv-input="sm"]::after { content: ""; position: absolute; inset: -5px 0; }
+html[data-ui="miuix"] button[data-zv-input]:not(:disabled):active, html[data-ui="miuix"] button[data-zv-input][aria-expanded="true"] { transform: none; background: var(--zv-btn2-bg); box-shadow: inset 0 0 0 99px var(--mx-press); }
+.zv-select-mark { width: 20px; height: 20px; margin-right: -4px; opacity: .5; }
+
+/* 开关、滑块、分段 */
+html[data-ui="miuix"] .zv-switch input:not(:checked) + .mx-switch { background: var(--zv-track); }
+.zv-switch:not([data-off]):active .mx-switch::after { scale: 1.127; }
+.zv-switch[data-off] { cursor: not-allowed; }
+.zv-switch input:focus-visible + .mx-switch { outline: 2px solid var(--mx-primary); outline-offset: 2px; }
+.zv-slider .mx-slider[data-off] { pointer-events: none; }
+.zv-slider .mx-slider[data-off] i { background: var(--mx-disabled-primary); }
+.zv-slider .mx-slider:has(input:focus-visible) { outline: 2px solid var(--mx-primary); outline-offset: 2px; }
+.zv-segbox .mx-seg { margin: 0; background: var(--zv-field, rgba(128,128,128,.16)); }
+.zv-segbox .mx-seg i { background: var(--zv-seg-on, #fff); }
+.zv-segbox .mx-seg button { padding-inline: 4px; }
+html[data-ui="miuix"] .mx-seg button:active { transform: none; }
+
+/* 卡片：实色、无描边、无模糊、不随指针浮起 */
+html[data-ui="miuix"] .glass-card { border-color: transparent; border-radius: var(--mx-r-card); box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
+html[data-ui="miuix"] .zen-card:hover { transform: none; box-shadow: none; }
+html[data-ui="miuix"] .zen-card::after { display: none; }
+
+/* 标签 */
+html[data-ui="miuix"] [data-zv-tag] { --zv-tag-bg: var(--zv-field); border-color: transparent; background: var(--zv-tag-bg); color: var(--appearance-text); font-weight: var(--mx-fw-medium); transition: none; }
+html[data-ui="miuix"] [data-zv-tag]:hover { transform: none; }
+html[data-ui="miuix"] [data-zv-tag]:is([data-zv-tag="primary"], [data-zv-tag="success"], [data-zv-tag="cyan"]) { --zv-tag-bg: var(--zv-tint-blue); color: var(--zv-ink-blue); }
+html[data-ui="miuix"] [data-zv-tag][data-zv-tag="warning"] { --zv-tag-bg: var(--zv-tint-warn); color: var(--zv-ink-warn); }
+html[data-ui="miuix"] [data-zv-tag][data-zv-tag="danger"] { --zv-tag-bg: var(--zv-tint-bad); color: var(--zv-ink-bad); }
+html[data-ui="miuix"] [data-zv-tag][data-zv-tag="purple"] { --zv-tag-bg: var(--zv-tint-violet); color: var(--zv-ink-violet); }
+
+/* 弹窗和底部弹层（Modal）。材质与 miuix 弹层相同，压在视频上时底座会加 is-solid */
+html[data-ui="miuix"] .secondary-panel {
+  --zv-scrim-filter: none; --zv-dialog-shadow: var(--mx-shadow);
+  --zv-sheet-pad: calc(var(--safe-top) + 12px) var(--safe-right) 0 var(--safe-left);
+  --zv-dialog-pad: calc(var(--safe-top) + 12px) calc(var(--safe-right) + 12px) calc(var(--safe-bottom) + 12px) calc(var(--safe-left) + 12px);
+}
+html[data-ui="miuix"][data-keyboard="1"] .secondary-panel { --zv-dialog-pad: calc(var(--safe-top) + 8px) calc(var(--safe-right) + 12px) 8px calc(var(--safe-left) + 12px); } /* 键盘已经盖住底部手势区 */
+html[data-ui="miuix"] .secondary-panel .zv-modal-scrim { background: var(--mx-dim-glass); }
+html[data-ui="miuix"] .secondary-panel > .mx-glass { --glass-bg: rgba(255,255,255,.72); border: 0; color: var(--appearance-text); }
+html[data-ui="miuix"][data-mobile-appearance-theme="dark"] .secondary-panel > .mx-glass { --glass-bg: rgba(255,255,255,.08); }
+html[data-ui="miuix"][data-mobile-appearance-theme="light"] .secondary-panel > .mx-glass.is-popup { background: rgba(240,240,240,.86); }
+html[data-ui="miuix"][data-mobile-appearance-theme="dark"] .secondary-panel > .mx-glass.is-popup { background: rgba(32,32,32,.86); }
+html[data-ui="miuix"][data-mobile-appearance-theme="light"] .secondary-panel > .mx-glass.is-popup.is-solid, html[data-ui="miuix"][data-mobile-appearance-theme="light"][data-glass="solid"] .secondary-panel > .mx-glass.is-popup { background: #F2F2F2 !important; }
+html[data-ui="miuix"][data-mobile-appearance-theme="dark"] .secondary-panel > .mx-glass.is-popup.is-solid, html[data-ui="miuix"][data-mobile-appearance-theme="dark"][data-glass="solid"] .secondary-panel > .mx-glass.is-popup { background: #1C1C1C !important; }
+/* 弹层里的内容不再各自模糊 */
+html[data-ui="miuix"] .secondary-panel > .mx-glass :is(.glass, .glass-strong, .glass-card, [class*="backdrop-blur"]) { border-color: transparent; -webkit-backdrop-filter: none; backdrop-filter: none; }
+html[data-ui="miuix"] .secondary-panel > .zv-dialog { padding: 16px; border-radius: var(--mx-r-dialog); }
+html[data-ui="miuix"] .secondary-panel > .zv-sheet { border-radius: var(--mx-r-sheet) var(--mx-r-sheet) 0 0; max-height: 88%; }
+html[data-ui="miuix"] .zv-sheet-drag { padding: 0 12px; }
+html[data-ui="miuix"] .zv-sheet-grab { width: 45px; margin: 10px auto; border-radius: 2px; opacity: .2; }
+html[data-ui="miuix"] .zv-sheet-body { padding: 4px 16px calc(var(--safe-bottom) + 20px); }
+html[data-ui="miuix"] .zv-sheet-body:not(:last-child) { padding-bottom: 4px; }
+/* 标题栏：左边关闭，标题居中，右边是面板全屏；附加操作在窄屏放到第二行 */
+html[data-ui="miuix"] .zv-modal-header { display: grid; grid-template-columns: 44px minmax(0, 1fr) minmax(44px, auto); align-items: center; gap: 4px 8px; }
+html[data-ui="miuix"] .zv-modal-tools { display: contents; }
+html[data-ui="miuix"] .zv-modal-header > :first-child { grid-area: 1 / 2; min-width: 0; }
+html[data-ui="miuix"] .zv-modal-header h3 { text-align: center; font-size: var(--mx-fs-title4); font-weight: var(--mx-fw-medium); line-height: 1.32; color: var(--appearance-text); overflow-wrap: anywhere; }
+html[data-ui="miuix"] .zv-modal-header h3 > * { justify-content: center; }
+html[data-ui="miuix"] .zv-modal-tools > :is(.zv-modal-close, .zv-modal-expand) { display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border-radius: 50%; background: var(--zv-btn2-bg); color: var(--appearance-text); transition: none; }
+html[data-ui="miuix"] .zv-modal-tools > .zv-modal-close { grid-area: 1 / 1; }
+html[data-ui="miuix"] .zv-modal-tools > .zv-modal-expand { grid-area: 1 / 3; justify-self: end; }
+html[data-ui="miuix"] .zv-modal-tools > :is(.zv-modal-close, .zv-modal-expand):active { transform: scale(.9); }
+html[data-ui="miuix"] .zv-modal-tools :is(.zv-modal-close, .zv-modal-expand) svg { width: 20px; height: 20px; }
+html[data-ui="miuix"] .zv-modal-extra { grid-area: 2 / 1 / 3 / -1; justify-content: flex-end; }
+html[data-ui="miuix"] .zv-modal-body { scrollbar-width: none; overscroll-behavior: contain; }
+html[data-ui="miuix"] .zv-modal-body::-webkit-scrollbar { display: none; }
+/* 底部按钮等宽、高 50；三个按钮放不下时换行 */
+html[data-ui="miuix"] .zv-modal-foot { flex-wrap: wrap; gap: 12px; margin-top: 16px; }
+html[data-ui="miuix"] .zv-modal-foot > [data-zv-btn] { flex: 1 1 86px; min-width: 0; height: auto; min-height: 50px; padding: 8px 6px; font-size: var(--mx-fs-row); }
+html[data-ui="miuix"] .zv-modal-foot > .mobile-dialog-actions { flex: 1; }
+/* 文件浏览类弹窗：左边是说明，右边是按钮组；放不下时按钮组独占一行 */
+html[data-ui="miuix"] .zv-modal-foot > .w-full { flex-wrap: wrap; gap: 10px 12px; }
+html[data-ui="miuix"] .zv-modal-foot > .w-full > div:last-child { flex: 1 1 auto; justify-content: flex-end; }
+html[data-ui="miuix"] .zv-modal-foot > .w-full > div:last-child > [data-zv-btn] { flex: 1 1 auto; max-width: 260px; min-height: 50px; }
+html[data-ui="miuix"] .zv-modal-foot .mobile-text-button { flex: 1; min-height: 50px; justify-content: center; border-radius: var(--mx-r-ctl); background: var(--zv-btn2-bg); color: var(--zv-btn2-fg); font-size: var(--mx-fs-row); font-weight: var(--mx-fw-medium); }
+html[data-ui="miuix"] .zv-modal-foot .mobile-text-button:last-child:not(:only-child) { background: var(--mx-primary); color: var(--mx-on-primary); }
+/* 手机上对话框贴底升起；平板和横屏仍居中 */
+@media (max-width: 767.98px) {
+  html[data-ui="miuix"] .zv-dialog-layer { align-items: flex-end; }
+  html[data-ui="miuix"] .zv-dialog-layer > .zen-modal-content-enter { animation: zv-dialog-in var(--mx-t-dialog-in) var(--mx-e-dialog-in) backwards; }
+  html[data-ui="miuix"] .zv-dialog-layer > .zen-modal-content-exit { animation: zv-dialog-out .22s cubic-bezier(.3,0,1,1) forwards; }
+}
+@media (min-width: 600px) {
+  html[data-ui="miuix"] .zv-modal-header:has(.zv-modal-extra) { grid-template-columns: 44px minmax(0, 1fr) auto auto; }
+  html[data-ui="miuix"] .zv-modal-extra { grid-area: 1 / 3; }
+  html[data-ui="miuix"] .zv-modal-header:has(.zv-modal-extra) .zv-modal-expand { grid-area: 1 / 4; }
+}
+@keyframes zv-dialog-in { from { transform: translateY(calc(100% + 40px)); } }
+@keyframes zv-dialog-out { to { transform: translateY(calc(100% + 40px)); } }
+/* 精简动画会把循环动画压到 0.01 毫秒，转圈图标会乱闪；这里保持正常转速 */
+html[data-mobile-reduced-motion="true"] .animate-spin { animation-duration: 1s !important; }

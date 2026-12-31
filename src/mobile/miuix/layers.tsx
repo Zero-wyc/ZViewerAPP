@@ -3,12 +3,13 @@ import type { ReactNode, RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import { consumeOverlayBack, registerOverlayBack } from '@/components/ui/overlayBack'
 import { lockBodyScroll } from '@/components/ui/bodyScrollLock'
+import { usePortalHost } from '@/lib/portal-host'
 import { isOverVideo } from './glass'
 import { ICONS } from './icons'
 import { placePopup } from './placement'
 
 const EXIT_MS = 420
-const POPUP_MARGIN = 12, POPUP_MAX_HEIGHT = 416
+const POPUP_MARGIN = 12, POPUP_MAX_HEIGHT = 416, POPUP_MIN_WIDTH = 200, POPUP_MAX_WIDTH = 288, POPUP_CONTENT_WIDTH = 420
 
 /** 打开期间接管返回键和 Esc、锁住底层滚动、移入焦点；关闭后全部归还。叠了几层时只关最上面一层。 */
 export function useOverlay(open: boolean, onClose: () => void, root: RefObject<HTMLElement | null>) {
@@ -27,15 +28,24 @@ export function useOverlay(open: boolean, onClose: () => void, root: RefObject<H
     }
     document.addEventListener('keydown', onKeyDown, true)
     const node = root.current
+    if (node?.contains(document.activeElement)) return release // 内容里的输入框已经自动获得焦点
     const focus = node?.querySelector<HTMLElement>('[data-autofocus]') ?? (node?.matches('[role]') ? node : node?.querySelector<HTMLElement>('[role]'))
     focus?.focus({ preventScroll: true })
-    return () => {
+    return release
+    function release() {
       remove()
       unlock()
       document.removeEventListener('keydown', onKeyDown, true)
-      if (opener?.isConnected) opener.focus({ preventScroll: true })
+      if (opener?.isConnected && !root.current?.contains(opener)) opener.focus({ preventScroll: true })
     }
   }, [open])
+}
+
+/** 弹层的材质：压在视频上时用纯色档。下拉、底部弹层、对话框和上游的 Modal 都从这里取，各自不再判断。 */
+export function useLayerSolid(open: boolean): string {
+  const [solid, setSolid] = useState('')
+  useLayoutEffect(() => { if (open) setSolid(isOverVideo() ? ' is-solid' : '') }, [open])
+  return solid
 }
 
 /** 弹层底座：进出场、返回键、Esc、滚动锁定、焦点归还，以及压在视频上时统一降为纯色。
@@ -43,12 +53,13 @@ export function useOverlay(open: boolean, onClose: () => void, root: RefObject<H
 export function Layer({ open, onClose, children }: { open: boolean; onClose: () => void; children: (solid: string) => ReactNode }) {
   const [mounted, setMounted] = useState(open)
   const [shown, setShown] = useState(false)
-  const [solid, setSolid] = useState('')
+  const solid = useLayerSolid(open)
+  const host = usePortalHost() // 系统全屏时只显示全屏元素里的内容，弹层要跟着挂进去
   const root = useRef<HTMLDivElement>(null)
   const view = useRef(children)
   if (open) view.current = children
   useLayoutEffect(() => {
-    if (open) { setSolid(isOverVideo() ? ' is-solid' : ''); setMounted(true); return }
+    if (open) { setMounted(true); return }
     setShown(false)
     const timer = window.setTimeout(() => setMounted(false), EXIT_MS)
     return () => window.clearTimeout(timer)
@@ -60,13 +71,15 @@ export function Layer({ open, onClose, children }: { open: boolean; onClose: () 
   }, [open, mounted])
   useOverlay(open, onClose, root)
   if (!mounted && !open) return null
-  return createPortal(<div ref={root} className="mx-root mx-layer" data-open={shown ? '1' : undefined} style={open ? undefined : { pointerEvents: 'none' }}>{view.current(solid)}</div>, document.body)
+  return createPortal(<div ref={root} className="mx-root mx-layer" data-open={shown ? '1' : undefined} style={open ? undefined : { pointerEvents: 'none' }}
+    onClick={event => event.stopPropagation()}>{view.current(solid)}</div>, host ?? document.body) // 点击会沿 React 树冒泡，不能触发弹层所在那一行的点击
 }
 
 export interface PopupItem { key: string; title: string; sub?: string; checked?: boolean; danger?: boolean; disabled?: boolean; onSelect: () => void }
 
-/** 下拉菜单：锚定在行右侧的“当前值”上，空间不够时向上开。 */
-export function Popup({ open, anchor, items, onClose }: { open: boolean; anchor: RefObject<HTMLElement | null>; items: PopupItem[]; onClose: () => void }) {
+/** 下拉菜单：锚定在行右侧的“当前值”上，空间不够时向上开。
+    fit：field 至少与锚点同宽，用于整行的选择框；content 按最长的选项加宽，用于很长的名称。 */
+export function Popup({ open, anchor, items, fit, onClose }: { open: boolean; anchor: RefObject<HTMLElement | null>; items: PopupItem[]; fit?: 'field' | 'content'; onClose: () => void }) {
   const panel = useRef<HTMLDivElement>(null)
   // 每次打开都重新定位，包括退场途中再次打开；旋转屏幕或键盘收起后跟着移动
   useLayoutEffect(() => {
@@ -76,6 +89,11 @@ export function Popup({ open, anchor, items, onClose }: { open: boolean; anchor:
       if (!node?.parentElement || !from) return
       const safe = getComputedStyle(node.parentElement), inset = (value: string) => (parseFloat(value) || 0) + POPUP_MARGIN // .mx-layer 的内边距就是安全区
       const area = { left: inset(safe.paddingLeft), right: window.innerWidth - inset(safe.paddingRight), top: inset(safe.paddingTop), bottom: window.innerHeight - inset(safe.paddingBottom) }
+      if (fit) {
+        const room = area.right - area.left, own = Math.min(room, Math.max(POPUP_MIN_WIDTH, from.width))
+        node.style.minWidth = `${own}px`
+        node.style.maxWidth = `${fit === 'content' ? Math.min(room, Math.max(own, POPUP_CONTENT_WIDTH)) : Math.max(own, Math.min(room, POPUP_MAX_WIDTH))}px`
+      }
       node.style.maxHeight = `${Math.min(POPUP_MAX_HEIGHT, area.bottom - area.top)}px`
       const { x, y, origin } = placePopup(from, node.offsetWidth, node.offsetHeight, area)
       node.style.left = `${x}px`
@@ -83,9 +101,12 @@ export function Popup({ open, anchor, items, onClose }: { open: boolean; anchor:
       node.style.transformOrigin = origin
     }
     place()
+    // 选项很多时直接看到当前选中的一项
+    const list = panel.current?.firstElementChild as HTMLElement | null, current = list?.querySelector<HTMLElement>('[aria-checked="true"]')
+    if (list && current) list.scrollTop = current.offsetTop - (list.clientHeight - current.offsetHeight) / 2
     window.addEventListener('resize', place)
     return () => window.removeEventListener('resize', place)
-  }, [open])
+  }, [open, items.length])
   return <Layer open={open} onClose={onClose}>{solid => <>
     <div className="mx-popup-close" onClick={onClose} />
     <div ref={panel} className={`mx-glass is-popup mx-popup${solid}`} role="menu" tabIndex={-1}><div className="mx-popup-in">
