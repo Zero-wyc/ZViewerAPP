@@ -50,7 +50,7 @@ function responseHeaders(raw: Object): Record<string, string> {
   const headers = raw as Record<string, string>;
   for (const key of Object.keys(headers)) {
     const lower = key.toLowerCase();
-    if (lower === 'set-cookie' || lower === 'set-cookie2') continue;
+    if (lower !== 'content-type') continue;
     result[key] = String(headers[key]);
   }
   return result;

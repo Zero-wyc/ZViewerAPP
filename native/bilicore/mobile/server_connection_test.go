@@ -216,7 +216,7 @@ func TestOriginalRequestPreservesActiveChannelAndDoesNotForwardCookies(t *testin
 func TestOriginalRequestPreservesResponseContract(t *testing.T) {
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/headers" {
-			if r.Method != http.MethodPost || r.Header.Get("X-Request-Id") != "fixture-request" {
+			if r.Method != http.MethodPost || r.Header.Get("X-Request-Id") != "fixture-request" || r.Header.Get("Cookie") != "" {
 				http.Error(w, "request parameters lost", http.StatusBadRequest)
 				return
 			}
@@ -246,7 +246,7 @@ func TestOriginalRequestPreservesResponseContract(t *testing.T) {
 	defer upstream.Close()
 
 	result, err := RequestServer(upstream.URL, "/headers", false, http.MethodPost,
-		`{"X-Request-Id":"fixture-request","Cookie":"must-not-forward"}`, `{"body":"中文"}`)
+		`{"X-Request-Id":"fixture-request","cOoKiE":"must-not-forward","HOST":"spoofed","Content-Length":"999","CONNECTION":"close"}`, `{"body":"中文"}`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -258,7 +258,7 @@ func TestOriginalRequestPreservesResponseContract(t *testing.T) {
 	if err := json.Unmarshal([]byte(result), &response); err != nil {
 		t.Fatal(err)
 	}
-	if response.Status != http.StatusOK || response.Body != `{"message":"中文响应"}` || response.Headers["X-Trace"] != "fixture-trace" || response.Headers["Set-Cookie"] != "" {
+	if response.Status != http.StatusOK || response.Body != `{"message":"中文响应"}` || response.Headers["Content-Type"] != "application/json; charset=utf-8" || response.Headers["X-Trace"] != "" || response.Headers["Set-Cookie"] != "" || len(response.Headers) != 1 {
 		t.Fatalf("response contract = %s", result)
 	}
 
@@ -282,6 +282,41 @@ func TestOriginalRequestPreservesResponseContract(t *testing.T) {
 		if response.Status != expected || response.Body != "" {
 			t.Fatalf("%s response contract = %s", path, result)
 		}
+	}
+}
+
+func TestOriginalRequestDoesNotForwardCredentialsAcrossRedirect(t *testing.T) {
+	reached := make(chan struct{}, 1)
+	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		reached <- struct{}{}
+		http.Error(w, "redirect target was reached", http.StatusBadRequest)
+	}))
+	defer target.Close()
+	redirector := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer test-token" {
+			t.Error("initial request lost its authorization header")
+		}
+		w.Header().Set("Location", target.URL+"/sink")
+		w.WriteHeader(http.StatusFound)
+	}))
+	defer redirector.Close()
+
+	result, err := RequestServer(redirector.URL, "/login", false, http.MethodPost,
+		`{"Authorization":"Bearer test-token","Cookie":"must-not-forward"}`, `{"login":"fixture"}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var response struct{ Status int `json:"status"` }
+	if err := json.Unmarshal([]byte(result), &response); err != nil {
+		t.Fatal(err)
+	}
+	if response.Status != http.StatusFound {
+		t.Fatalf("redirect response = %s", result)
+	}
+	select {
+	case <-reached:
+		t.Fatal("redirect target received credentials")
+	default:
 	}
 }
 

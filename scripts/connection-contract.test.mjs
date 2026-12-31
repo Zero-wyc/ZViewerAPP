@@ -118,6 +118,34 @@ test('native contracts match web calls, Android methods, and Harmony bridge acti
   assert.deepEqual([...requestedActions].sort(), [...handledActions].sort(), 'Harmony bridge request actions and Index.ets handlers differ')
 })
 
+test('ServerConnection request and response fields stay aligned across web, Android, Harmony, and Go', async () => {
+  const web = await source('src/platform/serverConnection.ts')
+  const harmony = await source('ZV-HarmonyOS/entry/src/main/ets/services/ServerConnection.ets')
+  const android = await source('ZV-Android/app/src/main/java/com/zviewer/mobile/ServerConnectionPlugin.java')
+  const bridge = await source('ZV-HarmonyOS/scripts/bridge-bootstrap.js')
+  const go = await source('native/bilicore/mobile/server_connection.go')
+  const requestFields = ['baseUrl', 'path', 'allowUntrustedCertificate', 'method', 'headers', 'body']
+  for (const field of requestFields) {
+    assert.match(web, new RegExp(`\\b${field}\\??\\s*:`), `web request field ${field} missing`)
+    assert.match(harmony, new RegExp(`\\b${field}\\??\\s*:`), `Harmony request field ${field} missing`)
+    const getter = field === 'allowUntrustedCertificate' ? `getBoolean\\("${field}"` : field === 'headers' ? `getObject\\("${field}"` : `getString\\("${field}"`
+    assert.match(android, new RegExp(getter), `Android request field ${field} missing`)
+  }
+  for (const field of ['status', 'body', 'headers']) {
+    assert.match(web, new RegExp(`\\b${field}\\??\\s*:`), `web response field ${field} missing`)
+    assert.match(harmony, new RegExp(`\\b${field}\\??\\s*:`), `Harmony response field ${field} missing`)
+    assert.match(go, new RegExp(`"${field}"`), `Go response field ${field} missing`)
+  }
+
+  const bridgeTimeout = Number(bridge.match(/action === 'requestOriginalServer' \? (\d+)/)?.[1])
+  const harmonyTimeouts = [...harmony.matchAll(/(?:connectTimeout|readTimeout):\s*(\d+)/g)].map(match => Number(match[1]))
+  const goTimeout = Number(go.match(/context\.WithTimeout\(context\.Background\(\), (\d+)\*time\.Second\)/)?.[1]) * 1000
+  assert.ok(Number.isFinite(bridgeTimeout), 'Harmony bridge request timeout is missing')
+  assert.ok(harmonyTimeouts.length > 0, 'Harmony native request timeout is missing')
+  assert.ok(Number.isFinite(goTimeout), 'Go native request timeout is missing')
+  assert.ok(bridgeTimeout >= Math.max(...harmonyTimeouts, goTimeout), 'Harmony bridge timeout is shorter than native request timeout')
+})
+
 test('real Capacitor registration dispatches ServerConnection.requestOriginalServer', async () => {
   const calls = []
   const previousPlatform = globalThis.CapacitorCustomPlatform

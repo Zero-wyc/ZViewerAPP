@@ -100,11 +100,17 @@ function isUnimplementedNativeMethod(error: unknown): boolean {
   return code === 'UNIMPLEMENTED' || /unimplemented|not implemented/i.test(message)
 }
 
+function isTimeoutError(error: unknown): boolean {
+  if (error instanceof Error && error.name === 'TimeoutError') return true
+  return /timeout|timed out|超时/i.test(error instanceof Error ? error.message : String(error))
+}
+
 function nativeRequestFailure(platform: 'android' | 'harmony', method: string, error: unknown): Error {
   if (isUnimplementedNativeMethod(error)) {
     const label = platform === 'android' ? '安卓' : '鸿蒙'
     return new Error(`${label}原生 ServerConnection.${method} 未实现，请更新客户端原生层`)
   }
+  if (isTimeoutError(error)) return new TypeError('原地址不可达：请求超时，请重试')
   return new TypeError('原地址不可达，认证请求未通过组网通道发送')
 }
 
@@ -113,10 +119,32 @@ async function raceNativeRequest(
   signal: AbortSignal | undefined,
 ): Promise<OriginalServerResponse> {
   if (!signal) return task
-  return Promise.race([task, new Promise<OriginalServerResponse>((_, reject) => {
-    if (signal.aborted) reject(signal.reason || new DOMException('请求已取消', 'AbortError'))
-    else signal.addEventListener('abort', () => reject(signal.reason || new DOMException('请求已取消', 'AbortError')), { once: true })
-  })])
+  return new Promise<OriginalServerResponse>((resolve, reject) => {
+    let settled = false
+    const cleanup = () => signal.removeEventListener('abort', onAbort)
+    const onAbort = () => {
+      if (settled) return
+      settled = true
+      cleanup()
+      reject(signal.reason || new DOMException('请求已取消', 'AbortError'))
+    }
+    if (signal.aborted) {
+      onAbort()
+      return
+    }
+    signal.addEventListener('abort', onAbort, { once: true })
+    task.then(value => {
+      if (settled) return
+      settled = true
+      cleanup()
+      resolve(value)
+    }, error => {
+      if (settled) return
+      settled = true
+      cleanup()
+      reject(error)
+    })
+  })
 }
 
 /**
@@ -177,6 +205,7 @@ export async function requestOriginalServer(
     })
   } catch (error) {
     if (error instanceof DOMException && error.name === 'AbortError') throw error
+    if (isTimeoutError(error)) throw new TypeError('原地址不可达：请求超时，请重试')
     throw new TypeError('原地址不可达，认证请求未通过组网通道发送')
   }
 }

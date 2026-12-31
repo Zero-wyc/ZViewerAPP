@@ -209,6 +209,7 @@ public class EasyTierPlugin extends Plugin {
             }
         }
         cleanupStaleProcess(context, core);
+        deleteStaleConfigFiles(context);
         String networkName = data.optString("networkName", "").trim().toLowerCase(Locale.ROOT);
         String networkSecret = data.optString("networkSecret", "").trim();
         String hostVirtualIP = data.optString("hostVirtualIP", "").trim();
@@ -856,6 +857,14 @@ public class EasyTierPlugin extends Plugin {
         if (file != null && file.isFile()) {
             try { file.delete(); } catch (SecurityException ignored) { /* best effort */ }
         }
+    }
+
+    private static void deleteStaleConfigFiles(Context context) {
+        if (context == null) return;
+        File dir = new File(context.getFilesDir(), "easytier");
+        File[] files = dir.listFiles((candidate, name) -> name != null && name.startsWith("config") && name.endsWith(".toml"));
+        if (files == null) return;
+        for (File file : files) deleteConfigFile(file);
     }
 
     private static boolean tcpFree(String host, int port) {

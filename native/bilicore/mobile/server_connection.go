@@ -223,7 +223,7 @@ func responseHeaders(header http.Header) map[string]string {
 	result := map[string]string{}
 	for name, values := range header {
 		lower := strings.ToLower(name)
-		if lower == "set-cookie" || lower == "set-cookie2" {
+		if lower != "content-type" {
 			continue
 		}
 		result[name] = strings.Join(values, ", ")

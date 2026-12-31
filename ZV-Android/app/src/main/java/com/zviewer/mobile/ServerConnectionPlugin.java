@@ -12,7 +12,7 @@ import mobile.Mobile;
 @CapacitorPlugin(name = "ServerConnection")
 public class ServerConnectionPlugin extends Plugin {
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
-    private final ExecutorService originalServerWorker = Executors.newSingleThreadExecutor();
+    private final ExecutorService originalServerWorker = Executors.newCachedThreadPool();
     @PluginMethod public void configure(PluginCall call) {
         worker.execute(() -> {
             try { call.resolve(new JSObject(Mobile.configureServer(call.getString("url", ""), call.getBoolean("allowUntrustedCertificate", false)))); }

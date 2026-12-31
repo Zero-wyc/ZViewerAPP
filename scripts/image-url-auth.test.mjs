@@ -39,12 +39,12 @@ function authProxyImports(authenticatedMediaUrl) {
   }
 }
 
-test('image URLs never persist the access token in localStorage', async () => {
+test('public artwork URLs exclude access tokens from persisted and broadcast data', async () => {
   const serverUrl = await loadSource('../src/mobile/serverUrl.ts', {
     '../platform/connectionTransport': { connectionUrl: value => value },
   }, { localStorage })
   const authProxy = await loadSource('../src/upstream/modules/player/services/url-proxy.ts',
-    authProxyImports(serverUrl.authenticatedMediaUrl), { localStorage })
+    authProxyImports(serverUrl.authenticatedMediaUrl), { localStorage, window: { location: new URL(base) } })
   const artwork = await loadSource('../src/upstream/modules/music/utils/neteaseImage.ts', {}, { localStorage })
   const emby = await loadSource('../src/upstream/modules/emby/embyApi.ts', {
     './mediaLibraryUrl': { normalizeMediaLibraryDirectUrl: value => value },
@@ -85,4 +85,6 @@ test('image URLs never persist the access token in localStorage', async () => {
     assert.equal(new URL(value).searchParams.get('token'), null, `unexpected token in ${value}`)
     assert.equal(value.includes('fixture-token-with-中文'), false, `unexpected raw token in ${value}`)
   }
+  const protectedMedia = authProxy.resolveMediaRoute(`${base}/api/emby/mounts/7/media/item-1`, undefined, 'mp4').url
+  assert.equal(new URL(protectedMedia).searchParams.get('token'), 'fixture-token-with-中文')
 })

@@ -233,7 +233,11 @@ export function useConnectionFlow(): ConnectionFlow {
 
   const originalBase = (fallback?: string, activeSession = session): string => {
     const candidate = logicalBase.current || fallback || activeSession?.serverUrl || serverUrl
-    if (isMeshLoopbackUrl(candidate)) return normalizeTunnel(readTunnelLink()) || candidate
+    if (isMeshLoopbackUrl(candidate)) {
+      const tunnel = normalizeTunnel(readTunnelLink())
+      if (!tunnel) throw new TypeError('组网隧道链接已丢失，请重新检测服务器')
+      return tunnel
+    }
     return candidate.replace(/\/$/, '')
   }
 
@@ -454,8 +458,8 @@ export function useConnectionFlow(): ConnectionFlow {
         if (ticks % 3 !== 0) return
         if (!isMeshLoopbackUrl(meshUrl)) { finish(); return }
         try {
-          const response = await fetch(connectionUrl(`${meshUrl}/api/auth/public-settings`), { cache: 'no-store', credentials: 'omit', signal: AbortSignal.timeout(5000) })
-          failures = response.ok ? 0 : failures + 1
+          const reachable = await probeServerBase(meshUrl, meshUrl.startsWith('https:'))
+          failures = reachable ? 0 : failures + 1
         } catch {
           failures += 1
         }
@@ -538,6 +542,7 @@ export function useConnectionFlow(): ConnectionFlow {
         } catch {
           if (meshRun.current !== generation) break
           setMeshCompleted(false)
+          pendingMesh.current = null
           const fallback = Date.now() - startedAt >= MESH_DIRECT_LOGIN_TIMEOUT_MS
           // 会话恢复验证期间断网不再亮出已失效的“直接恢复”入口
           if (!sessionRef.current && !resumeOwner.current) setConnectPhase(fallback ? 'ready' : 'meshing')
@@ -581,16 +586,19 @@ export function useConnectionFlow(): ConnectionFlow {
     })
     let response = await me()
     signal?.throwIfAborted()
+    if (response.status >= 500) throw new TypeError('原地址不可达：服务器响应超时或暂时不可用，请重试')
     if ((response.status === 401 || response.status === 403) && activeSession.refreshToken) {
       const refreshResponse = await requestOriginal(requestBase, '/api/auth/refresh', {
         method: 'POST', credentials: 'include', redirect: 'error', signal: requestSignal, headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
         body: JSON.stringify({ refreshToken: activeSession.refreshToken }),
       })
+      if (refreshResponse.status >= 500) throw new TypeError('原地址不可达：服务器响应超时或暂时不可用，请重试')
       const refreshData = (await refreshResponse.json().catch(() => ({}))) as AuthResponse
       signal?.throwIfAborted()
       if (!refreshResponse.ok || !refreshData.success || !refreshData.accessToken) throw new Error(refreshData.message || '登录状态已过期，请重新登录')
       activeSession = { ...activeSession, accessToken: refreshData.accessToken, refreshToken: refreshData.refreshToken || activeSession.refreshToken }
       response = await me()
+      if (response.status >= 500) throw new TypeError('原地址不可达：服务器响应超时或暂时不可用，请重试')
     }
     const data = (await response.json().catch(() => ({}))) as AuthResponse
     signal?.throwIfAborted()
@@ -633,8 +641,9 @@ export function useConnectionFlow(): ConnectionFlow {
     logicalBase.current = tunnelBase
     try {
       let restored: Session
-      try { restored = await verifyOrRefreshSession(previous, controller.signal) } catch {
+      try { restored = await verifyOrRefreshSession(previous, controller.signal) } catch (resumeError) {
         controller.signal.throwIfAborted()
+        if (resumeError instanceof TypeError) throw resumeError
         restored = await loginAgainAfterMesh(previous, tunnelBase, controller.signal)
       }
       if (meshRun.current !== generation || ownerEpoch !== resumeEpoch.current) return
@@ -984,13 +993,18 @@ export function useConnectionFlow(): ConnectionFlow {
       await Promise.all([loadRooms(nextSession), loadPublicSettings(nextSession)])
       loginInFlight.current.delete(owner)
       const readyMesh = pendingMesh.current
+      pendingMesh.current = null
       if (readyMesh && !inRoom()) {
-        await activateBase(readyMesh.url, readyMesh.allow, readyMesh.generation)
-        pendingMesh.current = null
+        try {
+          await activateBase(readyMesh.url, readyMesh.allow, readyMesh.generation)
+        } catch (meshError) {
+          console.warn('登录成功后的组网通道切换失败', meshError)
+        }
       }
       setScreen('rooms')
     } catch (requestError) {
-      if (!attempt.signal.aborted && (requestError instanceof TypeError || (requestError instanceof Error && requestError.name === 'TimeoutError'))) setConnectPhase('failed')
+      if (attempt.signal.aborted) return
+      if (requestError instanceof TypeError || (requestError instanceof Error && requestError.name === 'TimeoutError')) setConnectPhase('failed')
       setError(statusMessage(requestError))
     } finally {
       setLoading(false)
