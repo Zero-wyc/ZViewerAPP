@@ -1,7 +1,6 @@
 import type { ResolvedSource } from '@/modules/bilibili/types'
 import type { MediaFormat } from '@/lib/mediaFormat'
 import { apiFetch, getApiUrl, safeJson } from '@/lib/api'
-import { appendAuthToken } from '@/modules/player/services/url-proxy'
 
 // Bilibili 模块化后的 re-export：保持向后兼容
 // 类型与解析偏好
@@ -256,7 +255,7 @@ export function buildBilibiliVideoUrl(bvid: string): string {
  */
 export function buildBilibiliImageProxyUrl(originalUrl: string): string {
   if (!originalUrl) return ''
-  return appendAuthToken(`${getApiUrl()}/api/stream/proxy-image?url=${encodeURIComponent(originalUrl)}`)
+  return `${getApiUrl()}/api/stream/proxy-image?url=${encodeURIComponent(originalUrl)}`
 }
 
 /**

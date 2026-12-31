@@ -16,19 +16,6 @@ function isBilibiliImageHost(host: string): boolean {
   return ['hdslb.com', 'biliimg.com', 'bilivideo.com', 'bilibili.com'].some(domain => host === domain || host.endsWith(`.${domain}`))
 }
 
-/** Media elements cannot set Authorization, so same-server image proxies carry the HTTP token in the URL. */
-function appendImageAuthToken(url: string): string {
-  let token = ''
-  try { token = localStorage.getItem('zviewer-access-token') || '' } catch { /* non-browser test/runtime */ }
-  if (!token) return url
-  try {
-    const parsed = new URL(url)
-    if (!parsed.pathname.includes('/api/')) return url
-    if (!parsed.searchParams.has('token')) parsed.searchParams.set('token', token)
-    return parsed.href
-  } catch { return url }
-}
-
 /** Queue metadata must not contain another device's localhost or private channel. */
 export function portableMusicCoverUrl(source: string | null | undefined): string {
   if (!source) return ''
@@ -57,7 +44,7 @@ export function musicCoverUrl(source: string | null | undefined, size = 600, ser
     const portable = portableMusicCoverUrl(source)
     try {
       const url = new URL(portable)
-      if (isBilibiliImageHost(url.hostname)) return appendImageAuthToken(`${serverBase.replace(/\/$/, '')}/api/stream/proxy-image?url=${encodeURIComponent(portable)}`)
+      if (isBilibiliImageHost(url.hostname)) return `${serverBase.replace(/\/$/, '')}/api/stream/proxy-image?url=${encodeURIComponent(portable)}`
     } catch { /* Preserve non-Bilibili local artwork. */ }
   }
   try {

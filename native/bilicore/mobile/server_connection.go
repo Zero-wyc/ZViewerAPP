@@ -219,10 +219,6 @@ func ProbeServerWithPolicy(raw string, allow bool) (string, error) {
 	return probeServer(raw, allow)
 }
 
-// RequestServer performs one short-lived request against the original server
-// origin. It deliberately does not touch the active reverse-proxy channel, its
-// cookies, or its sockets. Authentication callers pass bearer credentials in
-// the request headers or body and receive only the bounded response body.
 func responseHeaders(header http.Header) map[string]string {
 	result := map[string]string{}
 	for name, values := range header {
@@ -235,6 +231,10 @@ func responseHeaders(header http.Header) map[string]string {
 	return result
 }
 
+// RequestServer performs one short-lived request against the original server
+// origin. It deliberately does not touch the active reverse-proxy channel, its
+// cookies, or its sockets. Authentication callers pass bearer credentials in
+// the request headers or body and receive only the bounded response body.
 func RequestServer(base, path string, allow bool, method, headersJSON, body string) (string, error) {
 	target, err := serverURL(base)
 	if err != nil {
@@ -263,7 +263,8 @@ func RequestServer(base, path string, allow bool, method, headersJSON, body stri
 		}
 	}
 	for name, value := range headers {
-		if name == "Cookie" || strings.EqualFold(name, "Host") {
+		switch strings.ToLower(name) {
+		case "cookie", "host", "content-length", "connection":
 			continue
 		}
 		request.Header.Set(name, value)

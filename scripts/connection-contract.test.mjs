@@ -39,12 +39,20 @@ function collectAndroidMethods(files) {
     const names = new Set()
     for (const marker of text.matchAll(/@PluginMethod/g)) {
       const declaration = text.slice(marker.index, marker.index + 500).match(/\b(?:public|private|protected)\s+(?:[\w<>\[\]]+\s+)+([A-Za-z_$][\w$]*)\s*\(/)
-      if (declaration) names.add(declaration[1])
+      assert.ok(declaration, `${file}: @PluginMethod has no method declaration within the supported source range`)
+      names.add(declaration[1])
     }
     methods.set(plugin, { file, names })
   }
   return methods
 }
+
+test('Android contract parser rejects an @PluginMethod without a declaration', () => {
+  assert.throws(
+    () => collectAndroidMethods([['BrokenPlugin.java', '@CapacitorPlugin(name = "Broken")\n@PluginMethod\n' + 'x'.repeat(501)]]),
+    /BrokenPlugin\.java: @PluginMethod has no method declaration/,
+  )
+})
 
 async function loadServerConnection(platform, native, getHarmonyBridge = () => native, pluginRegister = () => native) {
   const { stripTypeScriptTypes } = await import('node:module')

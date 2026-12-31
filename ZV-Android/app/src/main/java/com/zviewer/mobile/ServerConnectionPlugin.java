@@ -12,6 +12,7 @@ import mobile.Mobile;
 @CapacitorPlugin(name = "ServerConnection")
 public class ServerConnectionPlugin extends Plugin {
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
+    private final ExecutorService originalServerWorker = Executors.newSingleThreadExecutor();
     @PluginMethod public void configure(PluginCall call) {
         worker.execute(() -> {
             try { call.resolve(new JSObject(Mobile.configureServer(call.getString("url", ""), call.getBoolean("allowUntrustedCertificate", false)))); }
@@ -25,7 +26,7 @@ public class ServerConnectionPlugin extends Plugin {
         });
     }
     @PluginMethod public void requestOriginalServer(PluginCall call) {
-        worker.execute(() -> {
+        originalServerWorker.execute(() -> {
             try {
                 String headers = call.getObject("headers") == null ? "" : call.getObject("headers").toString();
                 call.resolve(new JSObject(Mobile.requestServer(
@@ -38,5 +39,10 @@ public class ServerConnectionPlugin extends Plugin {
                 )));
             } catch (Exception error) { call.reject("原地址认证请求失败", error); }
         });
+    }
+    @Override protected void handleOnDestroy() {
+        originalServerWorker.shutdownNow();
+        worker.shutdownNow();
+        super.handleOnDestroy();
     }
 }
