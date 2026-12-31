@@ -1,12 +1,14 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtemp, mkdir, readFile, writeFile, rm } from 'node:fs/promises'
+import { createHash } from 'node:crypto'
+import { mkdtemp, mkdir, readFile, readdir, writeFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { inflateSync } from 'node:zlib'
 import { stripTypeScriptTypes } from 'node:module'
 import { SourceTextModule, SyntheticModule, createContext } from 'node:vm'
 import { packWeb } from '../ZV-HarmonyOS/scripts/pack-web.mjs'
+import { copyWebAssets } from '../ZV-HarmonyOS/scripts/web-assets.mjs'
 
 async function fixture(t) {
   const root = await mkdtemp(join(tmpdir(), 'zviewer-web-'))
@@ -85,4 +87,42 @@ test('bounded cache evicts old data and reads it again when needed', async t => 
   await f.reader.read('index.html')
   await f.reader.read('assets/player.js')
   assert.equal(f.reads.get('web/assets/player.js.zlib'), 2)
+})
+
+// 华为协议只允许分发未修改的字体：哈希与官方文件一致，不裁剪、不转格式。
+const HARMONYOS_SANS_SHA256 = '8978e05044e7089ad6a9de38c505c8148305607983487435a916d2610700a7ca'
+const fontUrl = name => new URL(`../public/fonts/${name}`, import.meta.url)
+
+test('the bundled HarmonyOS Sans file is unmodified, licensed and declared for Android', async () => {
+  const font = await readFile(fontUrl('HarmonyOS_Sans_SC.ttf'))
+  assert.equal(createHash('sha256').update(font).digest('hex'), HARMONYOS_SANS_SHA256)
+  assert.match(await readFile(fontUrl('LICENSE-HarmonyOS-Sans.txt'), 'utf8'), /HarmonyOS Sans Fonts License Agreement/)
+  const css = await readFile(fontUrl('harmonyos-sans.css'), 'utf8')
+  assert.match(css, /url\("\.\/HarmonyOS_Sans_SC\.ttf"\)/)
+  assert.match(css, /unicode-range: U\+0-2021, U\+2023-10FFFF/, 'password bullets use the system font')
+  assert.match(await readFile(new URL('../index.html', import.meta.url), 'utf8'), /<link rel="stylesheet" href="\/fonts\/harmonyos-sans\.css" \/>/)
+})
+
+async function distFixture(t, html) {
+  const root = await mkdtemp(join(tmpdir(), 'zviewer-dist-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  await mkdir(join(root, 'dist', 'fonts'), { recursive: true })
+  await writeFile(join(root, 'dist', 'index.html'), html)
+  for (const name of ['HarmonyOS_Sans_SC.ttf', 'harmonyos-sans.css', 'NotoSansSC-Regular.woff2', 'LICENSE-HarmonyOS-Sans.txt']) await writeFile(join(root, 'dist', 'fonts', name), name)
+  return { dist: join(root, 'dist'), web: join(root, 'web') }
+}
+
+test('HarmonyOS resources leave out the 20.6 MB font and its stylesheet but keep other fonts', async t => {
+  const f = await distFixture(t, '<html><head>\n    <link rel="stylesheet" href="./fonts/harmonyos-sans.css" />\n    <link rel="icon" href="/favicon.jpg" /></head></html>')
+  await copyWebAssets(f.dist, f.web, 'window.$& = 1')
+  assert.deepEqual((await readdir(join(f.web, 'fonts'))).sort(), ['LICENSE-HarmonyOS-Sans.txt', 'NotoSansSC-Regular.woff2'])
+  const html = await readFile(join(f.web, 'index.html'), 'utf8')
+  assert.doesNotMatch(html, /harmonyos-sans/)
+  assert.match(html, /href="\.\/favicon\.jpg"/)
+  assert.ok(html.includes('<script>window.$& = 1</script></head>'), 'the bridge is injected verbatim')
+})
+
+test('renaming the font link fails the HarmonyOS sync instead of silently shipping it', async t => {
+  const f = await distFixture(t, '<html><head><link rel="stylesheet" href="./fonts/renamed.css" /></head></html>')
+  await assert.rejects(copyWebAssets(f.dist, f.web, ''), /exactly once/)
 })

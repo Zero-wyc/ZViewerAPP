@@ -57,6 +57,24 @@ See [the Android SDK distribution](https://github.com/webrtc-sdk/android),
 [third-party notices](https://webrtc.googlesource.com/src/+/refs/heads/main/third_party/).
 The AAR is fetched by Gradle; local binaries and test TURN credentials are not source assets.
 
+## Interface design (Miuix)
+
+Miuix (https://github.com/compose-miuix-ui/miuix), Copyright 2025-2026,
+compose-miuix-ui contributors, Apache License 2.0. `src/mobile/miuix/`
+re-implements selected design parameters, spring curves and the glass refraction
+approach in CSS/TypeScript, modified from the original Kotlin sources. The icons in
+`src/mobile/miuix/icons.ts` are Material Symbols Rounded
+(https://github.com/google/material-design-icons), Copyright Google LLC, Apache
+License 2.0. The license text is at `public/licenses/Miuix-Apache-2.0.txt`.
+
+## Interface font (HarmonyOS Sans)
+
+This software uses HarmonyOS Sans. `public/fonts/HarmonyOS_Sans_SC.ttf` is
+Copyright 2021 Huawei Device Co., Ltd., distributed unmodified with the Android
+package under the HarmonyOS Sans Fonts License Agreement at
+`public/fonts/LICENSE-HarmonyOS-Sans.txt`. Do not subset, convert or otherwise
+modify it. The HarmonyOS package uses the font built into the system.
+
 ## Subtitle rendering (libass)
 
 ASS/SSA subtitles are rendered by libass compiled to WebAssembly and loaded

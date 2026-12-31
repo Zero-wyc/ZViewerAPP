@@ -7,6 +7,12 @@ export type RadiusPreset = 'small' | 'medium' | 'large' | 'none'
 /** 主题深浅模式：auto = 跟随系统（浅/深由系统偏好实时决定） */
 export type ThemeColorMode = 'auto' | 'light' | 'dark'
 
+/** 客户端：玻璃效果档位。auto 按设备选择，lens 折射，blur 模糊，solid 纯色 */
+export type GlassEffect = 'auto' | 'lens' | 'blur' | 'solid'
+
+/** 客户端：背景类型。image 用默认壁纸或自定义图，plain 用主题底色 */
+export type BackgroundMode = 'image' | 'plain'
+
 /** 自定义色板容量上限（防止 localStorage 无限膨胀） */
 export const MAX_CUSTOM_COLORS = 24
 
@@ -81,7 +87,11 @@ interface ThemeState {
   /** 禁用全局 hover 位移效果（translate/scale），不影响其他动画与玻璃效果 */
   disableHoverTransform: boolean
 
-  /** 自定义背景图片（URL 或 Base64），null 表示未设置 */
+  /** 客户端：玻璃效果档位 */
+  glassEffect: GlassEffect
+  /** 客户端：背景类型。plain 时保留 backgroundImage 和各项调整值，切回来还是原样 */
+  backgroundMode: BackgroundMode
+  /** 自定义背景图片（URL 或 Base64），null 表示未设置（客户端显示默认壁纸） */
   backgroundImage: string | null
   /** 背景模糊度（一起看 / 投屏 / 其他页面），0~20px */
   backgroundBlur: number
@@ -140,7 +150,11 @@ interface ThemeState {
   setReducedMotion: (value: boolean) => void
   /** 设置禁用全局 hover 位移 */
   setDisableHoverTransform: (value: boolean) => void
-  /** 设置自定义背景图片 */
+  /** 设置玻璃效果档位 */
+  setGlassEffect: (value: GlassEffect) => void
+  /** 设置背景类型 */
+  setBackgroundMode: (value: BackgroundMode) => void
+  /** 设置自定义背景图片（同时切回图片背景） */
   setBackgroundImage: (value: string | null) => void
   /** 设置背景模糊度 */
   setBackgroundBlur: (value: number) => void
@@ -171,10 +185,12 @@ export const useThemeStore = create<ThemeState>()(
       customColors: [] as string[],
       colorIntensity: 100,
       radius: DEFAULT_RADIUS_PRESET,
-      glassStrength: 0.6,
-      glassBlur: 12,
+      glassStrength: 0.75,
+      glassBlur: 20,
       reducedMotion: false,
       disableHoverTransform: false,
+      glassEffect: 'auto' as GlassEffect,
+      backgroundMode: 'image' as BackgroundMode,
       backgroundImage: null,
       backgroundBlur: 13,
       listenTogetherBlur: 0,
@@ -186,8 +202,8 @@ export const useThemeStore = create<ThemeState>()(
       backgroundScale: 1,
       backgroundRotate: 0,
       _reducedMotionPrev: {
-        glassStrength: 0.6,
-        glassBlur: 12,
+        glassStrength: 0.75,
+        glassBlur: 20,
         backgroundBlur: 13,
         listenTogetherBlur: 0,
       },
@@ -274,7 +290,10 @@ export const useThemeStore = create<ThemeState>()(
           }
         }),
       setBackgroundImage: (value: string | null) =>
-        set({ backgroundImage: value }),
+        set({ backgroundImage: value, backgroundMode: 'image' }),
+      setGlassEffect: (value: GlassEffect) => set({ glassEffect: value }),
+      setBackgroundMode: (value: BackgroundMode) =>
+        set({ backgroundMode: value }),
       setDisableHoverTransform: (value: boolean) =>
         set({ disableHoverTransform: value }),
       setBackgroundBlur: (value: number) => set({ backgroundBlur: value }),
@@ -308,6 +327,8 @@ export const useThemeStore = create<ThemeState>()(
         disableHoverTransform: state.disableHoverTransform,
         // 自定义背景同时持久化 URL 与 base64 数据（用户上传图片在 5MB 限制内）
         backgroundImage: state.backgroundImage,
+        glassEffect: state.glassEffect,
+        backgroundMode: state.backgroundMode,
         backgroundBlur: state.backgroundBlur,
         listenTogetherBlur: state.listenTogetherBlur,
         backgroundOpacity: state.backgroundOpacity,

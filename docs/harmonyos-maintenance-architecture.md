@@ -21,6 +21,14 @@
 - iOS 新宿主将在 macOS 上接入这份共享前端，实施顺序见 [iOS 重构计划](ios-rebuild-plan.md)。
 - 旧记录描述当时状态；2.5.0 的 Live2D 支持已在 2.5.1 移除。
 
+## Miuix 界面（2026-12-31，未发布）
+
+- 新界面代码在 `src/mobile/miuix/`：`tokens.css` / `motion.css` / `components.css` 是设计变量和组件样式，`bridge.css` 让未改版的页面沿用新配色，`glass.ts` 决定玻璃档位，`layers.tsx` 是下拉、底部弹层、对话框共用的底座，`MiuixAppearance.tsx` 把主题写到 `<html>`。
+- 玻璃分折射、模糊、纯色三档。自动档在 Chromium 120 及以上用折射，更低用模糊；精简动画、系统降低透明度或内核不支持时用纯色。一起看和投屏房间里打开的新弹层由底座统一降为纯色，不对视频做实时模糊。
+- 背景新增 `backgroundMode`。`backgroundImage: null` 仍表示默认壁纸，老存档不受影响；选纯色时保留原来的图片和调整值。
+- `VITE_ZVIEWER_UI` 是构建时的界面总开关，见 `miuix/flag.ts`。
+- 界面字体用系统自带的 HarmonyOS Sans。`sync-web.mjs` 复制网页资源时去掉安卓用的 TTF、字体样式和引用；字体文件改名会让同步直接报错。以后如需内置，要在 `Index.ets` 的 `mimeType()` 加 `.ttf`，不要加进 `isTextResource()`。弹幕旧默认字体随存档升级到新默认，用户自选字体不变。
+
 ## 2.7.9 服务端 v5.6.1 对齐（2026-12-27）
 
 - OBS 投屏推流使用服务端下发的 WHIP 服务器地址和 Bearer Token。观众端不再请求 HTTP-FLV 观看地址，统一进入 Piik WebRTC 观看链路。

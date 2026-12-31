@@ -50,6 +50,27 @@ Keep server protocol and UI behavior in React. Add ArkTS code only for platform
 permissions, lifecycle, display, audio session behavior, and capabilities ArkWeb
 cannot provide.
 
+## Client interface (Miuix)
+
+`src/mobile/miuix/` holds the client interface: design tokens, glass levels, base
+components, layers, the lobby and the appearance page. New interface code goes
+there, not into `src/upstream/`. `bridge.css` maps the upstream theme variables to
+the new tokens so pages that are not redesigned yet stay readable.
+
+`VITE_ZVIEWER_UI` selects the interface at build time (see `miuix/flag.ts`).
+
+Client-only edits inside `src/upstream/` must be kept when syncing upstream:
+
+| File | Client change |
+|---|---|
+| `store/themeStore.ts` | `glassEffect` and `backgroundMode` fields, their setters and `partialize` entries; `setBackgroundImage` also returns to image mode; first-run defaults `glassStrength` 0.75 and `glassBlur` 20 |
+| `store/danmakuStore.ts` | Default font HarmonyOS Sans; storage version 3 moves only the old default font |
+| `modules/room/watch-together/danmakuEngine.ts` | Same default font |
+
+HarmonyOS Sans must stay unmodified. `public/fonts/harmonyos-sans.css` declares it
+for Android; `ZV-HarmonyOS/scripts/web-assets.mjs` removes the font, that stylesheet
+and its link from the HarmonyOS resources because the system already provides it.
+
 ## Change workflow
 
 1. Implement product behavior once in shared TypeScript.

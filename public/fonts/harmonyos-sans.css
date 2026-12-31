@@ -1,0 +1,11 @@
+/* HarmonyOS Sans SC 可变字体，原文件未修改，协议见 LICENSE-HarmonyOS-Sans.txt。
+   只随安卓包分发；鸿蒙使用系统自带的 HarmonyOS Sans，打包时去掉本文件和字体。
+   unicode-range 排除 U+2022：密码圆点改由系统字体绘制，HarmonyOS Sans 的圆点占整字宽，长密码会溢出。 */
+@font-face {
+  font-family: "HarmonyOS Sans SC";
+  src: url("./HarmonyOS_Sans_SC.ttf") format("truetype");
+  font-weight: 40 900;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0-2021, U+2023-10FFFF;
+}

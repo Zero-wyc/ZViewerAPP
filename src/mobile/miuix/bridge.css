@@ -1,0 +1,38 @@
+/* 桥接：让还没改版的页面（房间、一起听等）沿用新配色和字体，不改它们的结构。
+   选择器比 appearance.css 的主题变量多一级，写在后面加载。 */
+html[data-ui="miuix"] { font-family: var(--mx-font); background: var(--mx-surface); --md-sys-font-family: var(--mx-font); }
+html[data-ui="miuix"] :is(body, #root) { background: var(--mx-surface); }
+html[data-ui="miuix"][data-mobile-appearance-theme],
+html[data-ui="miuix"][data-mobile-appearance-theme] .app-shell {
+  --appearance-text: var(--mx-text);
+  --appearance-accent: var(--mx-primary);
+  --appearance-accent-text: var(--mx-on-primary);
+  --appearance-error: var(--mx-error);
+  --appearance-field: var(--mx-field);
+  --appearance-line: var(--mx-divider);
+}
+html[data-ui="miuix"][data-mobile-appearance-theme="light"],
+html[data-ui="miuix"][data-mobile-appearance-theme="light"] .app-shell {
+  --appearance-muted: #5C5C5C; --appearance-surface: #F7F7F7; --appearance-container: #E6E6E6;
+}
+html[data-ui="miuix"][data-mobile-appearance-theme="dark"],
+html[data-ui="miuix"][data-mobile-appearance-theme="dark"] .app-shell {
+  --appearance-muted: #A6A6A6; --appearance-surface: #1C1C1C; --appearance-container: #434343;
+}
+html[data-ui="miuix"] .app-shell-room { background: var(--mx-surface); }
+html[data-ui="miuix"] .app-shell-room > .mx-wall { position: fixed; z-index: -1; }
+
+/* 盖在内容上的面板用不透明底，文字不受下面内容影响；也避免对视频做实时模糊。
+   .zv-sheet 等原来用 color-mix()，安卓 109 不支持，会变成透明。 */
+html[data-ui="miuix"] :is(.zv-sheet, .mobile-voice-panel, .player-settings-dialog-card, .music-widget-bar),
+html[data-ui="miuix"] .secondary-panel > .glass-strong,
+html[data-ui="miuix"] .music-app-shell .music-widget-bar {
+  background: var(--appearance-surface) !important; -webkit-backdrop-filter: none; backdrop-filter: none;
+}
+html[data-ui="miuix"] .app-shell-room .mobile-approval { background: var(--appearance-surface); color: var(--appearance-text); }
+html[data-ui="miuix"] .app-shell-room .mobile-voice-trigger.is-connected { background: var(--mx-tertiary); }
+html[data-ui="miuix"] .mobile-status { background: var(--appearance-warning-container); color: var(--appearance-on-warning-container); }
+
+/* 原来写死的西文展示字体换成统一字体；用户自选的弹幕和字幕字体不动 */
+html[data-ui="miuix"] .music-quality-label { font-family: var(--mx-font) !important; font-weight: 700; }
+html[data-ui="miuix"] .arknights-comments { font-family: var(--mx-font); }

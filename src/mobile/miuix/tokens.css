@@ -1,0 +1,117 @@
+/* ZViewer × Miuix 设计变量
+   数值来自 compose-miuix-ui/miuix（Apache-2.0，main@beb6888）。单位 dp/sp 按 1:1 换成 CSS px。
+   行尾注明出处；U = miuix-ui/…/kmp，G = miuix-glass/…/glass，M = miuix-material/…/material */
+
+/* 字体文件在 public/fonts/harmonyos-sans.css 里声明，只随安卓包分发；鸿蒙使用系统自带的 HarmonyOS Sans */
+:root {
+  /* 字号 U/theme/TextStyles.kt */
+  --mx-fs-large-title: 32px; /* title1 */
+  --mx-fs-title2: 24px;
+  --mx-fs-title3: 20px;
+  --mx-fs-title4: 18px;      /* 底部弹层标题 */
+  --mx-fs-row: 17px;         /* headline1 / main / button */
+  --mx-fs-body1: 16px;
+  --mx-fs-summary: 14px;     /* body2 */
+  --mx-fs-small-title: 14px; /* subtitle，Bold */
+  --mx-fs-foot1: 13px;
+  --mx-fs-foot2: 11px;       /* 底栏文字 */
+  --mx-fw-normal: 400;       /* 大标题 U/basic/TopAppBar.kt */
+  --mx-fw-medium: 500;       /* 行标题 U/basic/Component.kt */
+  --mx-fw-bold: 700;         /* 分组小标题 */
+  --mx-font: "HarmonyOS Sans SC", "HarmonyOS Sans", system-ui, -apple-system, "Noto Sans SC", "Noto Sans CJK SC", "Microsoft YaHei UI", sans-serif;
+
+  /* 间距 */
+  --mx-gutter: 12px;         /* 卡片外边距，example/SettingsPage.kt */
+  --mx-inset: 16px;          /* 行内边距 U/basic/Component.kt InsideMargin */
+  --mx-title-inset: 26px;    /* 大标题左边距 U/basic/TopAppBar.kt TitlePadding */
+  --mx-small-title-inset: 28px; /* U/basic/SmallTitle.kt InsideMargin(28, 8) */
+  --mx-row-min: 56px;        /* U/basic/Component.kt heightIn(min) */
+  --mx-bar-h: 52px;          /* U/basic/TopAppBar.kt CollapsedHeight */
+
+  /* 圆角：--mx-rk 由“圆角”设置写入（无 0 / 小 .5 / 中 1 / 大 1.375），中档 = miuix 原值 */
+  --mx-rk: 1;
+  --mx-r-card: calc(16px * var(--mx-rk));   /* U/basic/Card.kt、Button.kt、TextField.kt */
+  --mx-r-ctl: calc(16px * var(--mx-rk));
+  --mx-r-tab: calc(12px * var(--mx-rk));    /* U/basic/TabRow.kt TabRowCornerRadius */
+  --mx-r-tab-in: calc(8px * var(--mx-rk));  /* TabRowWithContourCornerRadius */
+  --mx-r-popup: calc(24px * var(--mx-rk));  /* G/GlassPopup.kt CornerRadius */
+  --mx-r-item: calc(15px * var(--mx-rk));   /* G/GlassPopup.kt ItemPressRadius */
+  --mx-r-sheet: calc(28px * var(--mx-rk));  /* U/layout/BottomSheetContentLayout.kt */
+  --mx-r-dialog: calc(32px * var(--mx-rk)); /* U/layout/DialogContentLayout.kt */
+  --mx-r-art: calc(8px * var(--mx-rk));     /* 封面、海报缩略图，本项目自定 */
+
+  /* 玻璃 */
+  --mx-blur: 9px;            /* 底栏/按钮：20dp × 0.45（miuix-blur BlurEffect.kt BLUR_RADIUS_TO_SIGMA） */
+  --mx-blur-popup: 27px;     /* 弹层/对话框：60dp × 0.45 */
+  --mx-card-alpha: .75;      /* 有背景图时卡片不透明度，由外观设置写入 */
+  --mx-shadow-float: 0 0 8px rgba(0,0,0,.05), 0 4px 20px rgba(0,0,0,.05);    /* M/GlassShadow.kt Float + Regular */
+  --mx-shadow: 0 1px 21px rgba(0,0,0,.05), 0 6px 28px rgba(0,0,0,.06);       /* M/GlassShadow.kt Regular */
+
+  --safe-top: var(--app-safe-top, env(safe-area-inset-top, 0px));
+  --safe-bottom: var(--app-safe-bottom, env(safe-area-inset-bottom, 0px));
+  --safe-left: var(--app-safe-left, env(safe-area-inset-left, 0px));
+  --safe-right: var(--app-safe-right, env(safe-area-inset-right, 0px));
+}
+
+/* 浅色 U/theme/Colors.kt lightColorScheme */
+html[data-mobile-appearance-theme="light"] {
+  color-scheme: light;
+  --mx-primary: #3482FF; --mx-on-primary: #fff;
+  --mx-disabled-primary: #C2D9FF; --mx-on-disabled-primary: #fff;
+  --mx-error: #E94634; --mx-error-container: #FDF6F4;
+  --mx-secondary: #E6E6E6;             /* 开关关闭轨道 */
+  --mx-secondary-variant: #F0F0F0; --mx-on-secondary-variant: #303030;
+  --mx-disabled-secondary-variant: #F2F2F2; --mx-disabled-text: #B2B2B2;
+  --mx-field: #F0F0F0; --mx-on-field: #A9A9A9;
+  --mx-tertiary: #EAF2FF; --mx-on-tertiary: #3482FF;
+  --mx-surface: #F7F7F7; --mx-surface-rgb: 247,247,247;
+  --mx-card: #fff; --mx-card-rgb: 255,255,255;
+  --mx-dialog: #fff;
+  --mx-text: #000; --mx-text-small-title: #8C93B0;
+  --mx-text-2: rgba(0,0,0,.8); --mx-text-summary: rgba(0,0,0,.6); --mx-text-action: rgba(0,0,0,.4);
+  --mx-outline: #D9D9D9; --mx-divider: #E0E0E0;
+  --mx-dim: rgba(0,0,0,.3); --mx-dim-glass: rgba(0,0,0,.2); /* G/GlassDialogSurface.kt ScrimColor */
+  --mx-slider-bg: rgba(0,0,0,.059);
+  --mx-press: rgba(0,0,0,.078);        /* 20/255 U/utils/MiuixIndication.kt */
+  --mx-item-press: rgba(0,0,0,.1);     /* G/GlassPopup.kt itemPressedColor */
+  --mx-nav-ind: rgba(0,0,0,.06); --mx-nav-ind-press: rgba(0,0,0,.16); /* G/GlassNavigationBar.kt */
+  /* 三层混色拟合值，算法见 tools/gen.mjs */
+  --mx-gl-bar: rgba(255,255,255,.76); --mx-gl-popup: rgba(255,255,255,.63); --mx-gl-menu: rgba(255,255,255,.78);
+  --mx-gl-bright: 1.04;
+  --mx-gl-solid: #FCFCFC; --mx-gl-solid-pop: #FCFCFC; --mx-rim-solid: transparent;
+  --mx-rim-top: rgba(255,255,255,.95); --mx-rim-mid: rgba(255,255,255,.35); --mx-rim-bot: rgba(255,255,255,.7);
+  --mx-rim-out: rgba(0,0,0,.035);
+  --mx-snack: #303030; --mx-on-snack: #F0F0F0;  /* U/basic/Snackbar.kt */
+  --mx-wp-scrim: rgba(247,247,247,.34);
+}
+
+/* 深色 U/theme/Colors.kt darkColorScheme */
+html[data-mobile-appearance-theme="dark"] {
+  color-scheme: dark;
+  --mx-primary: #277AF7; --mx-on-primary: #fff;
+  --mx-disabled-primary: #253E64; --mx-on-disabled-primary: #677893;
+  --mx-error: #F12522; --mx-error-container: #2E0603;
+  --mx-secondary: #505050;
+  --mx-secondary-variant: #434343; --mx-on-secondary-variant: #D9D9D9;
+  --mx-disabled-secondary-variant: #404040; --mx-disabled-text: #707170;
+  --mx-field: #434343; --mx-on-field: #9A9A9A;   /* 源码 #7C7C7C 在 #434343 上对比度不足 3:1，提亮 */
+  --mx-tertiary: #2B3B54; --mx-on-tertiary: #4788FF;
+  --mx-surface: #000; --mx-surface-rgb: 0,0,0;
+  --mx-card: #242424; --mx-card-rgb: 36,36,36;
+  --mx-dialog: #242424;
+  --mx-text: rgba(255,255,255,.9); --mx-text-small-title: #787E96;
+  --mx-text-2: rgba(255,255,255,.8); --mx-text-summary: rgba(255,255,255,.5); --mx-text-action: rgba(255,255,255,.4);
+  --mx-outline: #404040; --mx-divider: #393939;
+  --mx-dim: rgba(0,0,0,.6); --mx-dim-glass: rgba(0,0,0,.4);
+  --mx-slider-bg: rgba(255,255,255,.149);
+  --mx-press: rgba(255,255,255,.141);
+  --mx-item-press: rgba(255,255,255,.1);
+  --mx-nav-ind: rgba(255,255,255,.12); --mx-nav-ind-press: rgba(255,255,255,.26);
+  --mx-gl-bar: rgba(20,20,20,.58); --mx-gl-popup: rgba(38,38,38,.76); --mx-gl-menu: rgba(38,38,38,.9);
+  --mx-gl-bright: 1;
+  --mx-gl-solid: #262626; --mx-gl-solid-pop: #2B2B2B; --mx-rim-solid: rgba(255,255,255,.05);
+  --mx-rim-top: rgba(255,255,255,.16); --mx-rim-mid: rgba(255,255,255,.04); --mx-rim-bot: rgba(255,255,255,.08); /* 参考图里深色弹层几乎看不到亮边 */
+  --mx-rim-out: rgba(0,0,0,.3);
+  --mx-snack: #D9D9D9; --mx-on-snack: #434343;
+  --mx-wp-scrim: rgba(0,0,0,.42);
+}

@@ -5,6 +5,7 @@
 *.webp binary
 *.woff binary
 *.woff2 binary
+*.ttf binary
 *.flac binary
 *.mp4 binary
 *.jar binary

@@ -3,6 +3,8 @@ import type { CSSProperties, ReactNode } from 'react'
 import { Check, ImagePlus, Palette, RotateCcw, X } from 'lucide-react'
 import { RADIUS_PRESETS, useThemeStore, type RadiusPreset } from '@/store/themeStore'
 import { setSystemBarStyle } from '../platform/playerDisplay'
+import { MIUIX_UI } from './miuix/flag'
+import { MiuixAppearance } from './miuix/MiuixAppearance'
 
 /** 圆角阶梯：标签 / 控件 / 卡片 / 抽屉，跟随外观设置里的圆角档位。 */
 const RADIUS_LADDER: Record<RadiusPreset, [number, number, number, number]> = {
@@ -26,9 +28,13 @@ function Range({ label, value, min, max, step = 1, unit = '', disabled = false, 
   </label>
 }
 
-export function MobileAppearance({ children, global = false, room = false }: {
-  children: ReactNode; global?: boolean; room?: boolean
-}) {
+interface AppearanceProps { children: ReactNode; global?: boolean; room?: boolean }
+
+export function MobileAppearance(props: AppearanceProps) {
+  return MIUIX_UI ? <MiuixAppearance {...props} /> : <ClassicAppearance {...props} />
+}
+
+function ClassicAppearance({ children, global = false, room = false }: AppearanceProps) {
   const theme = useThemeStore()
   const [open, setOpen] = useState(false)
   const [systemDark, setSystemDark] = useState(() => window.matchMedia('(prefers-color-scheme: dark)').matches)

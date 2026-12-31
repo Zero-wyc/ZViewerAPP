@@ -38,6 +38,13 @@ export interface DanmakuStyleState {
   advanced: DanmakuAdvancedStyle
 }
 
+/** 客户端默认弹幕字体：安卓内置、鸿蒙系统自带 HarmonyOS Sans */
+export const DANMAKU_FONT_FAMILY =
+  '"HarmonyOS Sans SC", "HarmonyOS Sans", "PingFang SC", sans-serif'
+/** v2 及以前保存的默认字体，升级时换成新的默认值 */
+const LEGACY_DANMAKU_FONT_FAMILY =
+  '"Microsoft YaHei", "PingFang SC", "Helvetica Neue", Arial, sans-serif'
+
 export const DEFAULT_DANMAKU_STYLE: DanmakuStyleState = {
   filters: {
     scroll: true,
@@ -53,7 +60,7 @@ export const DEFAULT_DANMAKU_STYLE: DanmakuStyleState = {
   speed: 1,
   advanced: {
     fontFamily:
-      '"Microsoft YaHei", "PingFang SC", "Helvetica Neue", Arial, sans-serif',
+      DANMAKU_FONT_FAMILY,
     strokeWidth: 0,
     shadowBlur: 2,
     density: 1,
@@ -577,7 +584,7 @@ export const useDanmakuStore = create<DanmakuState>()(
     }),
     {
       name: 'danmaku-storage',
-      version: 2,
+      version: 3,
       partialize: (state) => ({ style: state.style }),
       migrate: (persisted: unknown, version: number): Partial<DanmakuState> => {
         const data = (persisted ?? {}) as Partial<DanmakuState>
@@ -586,6 +593,11 @@ export const useDanmakuStore = create<DanmakuState>()(
         // 应用一次新默认值；v2 起保留用户明确选择的开关状态。
         delete style.avoidSubtitle
         if (version < 2 && isNativeRuntime()) style.scaleWithScreen = true
+        // v3：默认字体换成 HarmonyOS Sans；用户自选的字体不动。
+        const advanced = style.advanced as DanmakuAdvancedStyle | undefined
+        if (version < 3 && advanced?.fontFamily === LEGACY_DANMAKU_FONT_FAMILY) {
+          style.advanced = { ...advanced, fontFamily: DANMAKU_FONT_FAMILY }
+        }
         return { ...data, style: { ...DEFAULT_DANMAKU_STYLE, ...style } as DanmakuStyleState }
       },
     }
