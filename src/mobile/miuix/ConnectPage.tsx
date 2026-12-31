@@ -73,7 +73,7 @@ export function ConnectPage({ flow, resuming, onCancelLogin }: { flow: Connectio
         <InputRow id="username" title="用户名" placeholder="必填" autoCapitalize="none" autoComplete="username" spellCheck={false} value={flow.username} disabled={locked} onChange={event => { clearError(); flow.setUsername(event.target.value) }} />
         <InputRow id="password" title="密码" placeholder="必填" type={flow.showPassword ? 'text' : 'password'} autoCapitalize="none" autoComplete="current-password" spellCheck={false} value={flow.password} disabled={locked}
           onChange={event => { clearError(); flow.cancelPasswordRead(); flow.setPassword(event.target.value) }}
-          end={<IconBtn icon={flow.showPassword ? 'visibility_off' : 'visibility'} label={flow.showPassword ? '隐藏密码' : '显示密码'} onClick={() => flow.setShowPassword(!flow.showPassword)} />} />
+          end={<IconBtn icon={flow.showPassword ? 'visibility_off' : 'visibility'} label={flow.showPassword ? '隐藏密码' : '显示密码'} disabled={locked} onClick={() => flow.setShowPassword(!flow.showPassword)} />} />
       </Card>}
       <div className="mx-actions">
         <Btn type="submit" primary busy={button.busy} disabled={button.busy || flow.readingSavedPassword}>{button.text}</Btn>
