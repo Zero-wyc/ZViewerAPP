@@ -347,6 +347,9 @@ export function useConnectionFlow(): ConnectionFlow {
     localStorage.setItem(SERVER_KEY, logical)
     localStorage.setItem(SESSION_KEY, JSON.stringify(updated))
     recreateSocket()
+    // 换通道会切断正在读取的服务器设置，它不会自己重试；先作废旧请求，否则仍算“加载中”而被跳过
+    const settings = useSystemSettingsStore.getState()
+    if (!settings.fetched) { settings.invalidate(); void settings.fetchSettings() }
     return true
   }
 

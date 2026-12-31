@@ -98,6 +98,21 @@ async function appHost(storedSession, options = {}) {
     binding = { target: url, logical, channel: `http://127.0.0.1:19000/channel-${++channelId}` }
   }
 
+  // 与真实的 systemSettingsStore 一样：加载中或已加载时跳过；通道在请求途中被替换时请求失败，不重试。
+  let settingsRevision = 0
+  const systemSettings = {
+    fetched: false, loading: false,
+    invalidate() { settingsRevision += 1; this.fetched = this.loading = false },
+    async fetchSettings() {
+      if (this.loading || this.fetched) return
+      const revision = settingsRevision, channel = binding?.channel
+      this.loading = true
+      await sleep(options.settingsDelay ?? 0)
+      if (revision !== settingsRevision) return
+      this.loading = false
+      if (channel === binding?.channel) this.fetched = true
+    },
+  }
   const holder = initial => {
     const index = cursor++
     if (!(index in states)) states[index] = initial()
@@ -142,7 +157,7 @@ async function appHost(storedSession, options = {}) {
     useLocation: () => ({ pathname: options.pathname ?? '/' }), useNavigate: () => () => {},
     useAuthStore: auth, useSocket: () => ({ socket: null, connected: false }),
     resetSocket: () => {}, recreateSocket: () => {},
-    useSystemSettingsStore: { getState: () => ({ invalidate() {}, fetchSettings() {} }) },
+    useSystemSettingsStore: { getState: () => systemSettings },
     readServerPolicy: options.policy ?? (() => false),
     saveServerPolicy: () => {}, revokeServerConnection: async () => { policyGeneration += 1; binding = null },
     probeServerAddress: (...args) => options.probe?.(...args) ?? Promise.resolve({ ok: true, code: 'response', status: 200 }),
@@ -382,6 +397,7 @@ async function appHost(storedSession, options = {}) {
     checked, applied, remembered, removed, logins, guestLogins, redirects, fetchLog, requestLog, storage,
     nativeRequests, nativeUrl,
     get boundTarget() { return binding?.target },
+    get settingsLoaded() { return systemSettings.fetched },
     get refreshCalls() { return refreshCalls },
     get user() { return user }, get tokens() { return tokens }, get calls() { return loginCalls },
     get guestAuthCalls() { return guestAuthCalls }, get tunnelLink() { return tunnelLink },
@@ -1702,3 +1718,18 @@ test('disconnecting during the mesh switch does not bring the old session back',
   assert.equal(app.find(n => n.props?.className === 'rooms-view'), undefined)
   assert.notEqual(app.boundTarget, 'http://127.0.0.1:19333')
 })
+
+for (const [settingsDelay, policyDelay] of [[20, 3], [20, 30], [150, 30]]) {
+  test(`server settings cut off by the mesh switch are loaded again (request ${settingsDelay} ms, switch ${policyDelay} ms)`, async t => {
+    const app = await appHost(previousSession, {
+      autoMesh: true, easyTier: createFakeEasyTier().fake, policyDelay, settingsDelay,
+      fetch: async url => url.endsWith('/api/easytier/hint') ? Response.json({ success: true, hint: meshHintFixture }) : undefined,
+    })
+    t.after(() => app.cleanup())
+    await app.mount()
+    for (let i = 0; i < 200; i += 1) await app.settle(2)
+    await app.settle(settingsDelay * 2)
+    assert.equal(app.boundTarget, 'http://127.0.0.1:19333')
+    assert.equal(app.settingsLoaded, true, 'permissions such as adding movies depend on these settings')
+  })
+}
