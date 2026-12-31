@@ -27,41 +27,11 @@ test('Android original requests are concurrent while configure and probe stay se
   assert.doesNotMatch(requestMethod, /worker\.execute\(/)
 })
 
-test('mesh failure clears pending state and successful login isolates mesh activation failure', async () => {
-  const text = await source('src/mobile/useConnectionFlow.ts')
-  const meshStart = section(text, 'const startAutoMesh', 'const persistSession')
-  const failureBranch = section(meshStart, '} catch {', '          await wait(')
-  assert.match(failureBranch, /pendingMesh\.current\s*=\s*null/)
-
-  const login = section(text, 'const handleLogin', 'const handleDirectMeshLogin')
-  assert.match(login, /const readyMesh = pendingMesh\.current\s*\n\s*pendingMesh\.current = null/)
-  assert.match(login, /try \{\s*await activateBase\(readyMesh\.url, readyMesh\.allow, readyMesh\.generation\)\s*\} catch \(meshError\)\s*\{/)
-})
-
-test('session restore preserves state for 5xx responses from me and refresh', async () => {
-  const text = await source('src/mobile/useConnectionFlow.ts')
-  const verify = section(text, 'const verifyOrRefreshSession', 'const loginAgainAfterMesh')
-  assert.match(verify, /if \(response\.status >= 500\) throw new TypeError\(/)
-  assert.match(verify, /if \(refreshResponse\.status >= 500\) throw new TypeError\(/)
-
-  const resume = section(text, 'const resumeSessionAtBase', 'useEffect\(\(\) =>')
-  assert.match(resume, /catch \(resumeError\)/)
-  assert.match(resume, /instanceof TypeError/)
-  assert.doesNotMatch(resume, /catch \{\s*controller\.signal\.throwIfAborted\(\)\s*restored = await loginAgainAfterMesh/)
-})
-
 test('ordinary refresh keeps 5xx retryable and only marks explicit auth denial expired', async () => {
   const text = await source('src/upstream/lib/api.ts')
   assert.match(text, /res\.status === 401 \|\| res\.status === 403/)
   assert.doesNotMatch(text, /res\.status >= 500[^\n]*sessionExpired\s*=\s*true/)
   assert.match(text, /catch \{\s*\/\/ 网络错误（服务器重启中）→ 不登出/s)
-})
-
-test('mesh health watching reuses the native-aware probe path', async () => {
-  const text = await source('src/mobile/useConnectionFlow.ts')
-  const watch = section(text, 'const watchMesh', 'const startAutoMesh')
-  assert.match(watch, /probeServerBase\(meshUrl, meshUrl\.startsWith\('https:'\)\)/)
-  assert.doesNotMatch(watch, /fetch\(/)
 })
 
 test('a missing mesh tunnel is a hard error and cannot send credentials to loopback', async () => {

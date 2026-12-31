@@ -1482,7 +1482,7 @@ test('a failed direct recovery opens the login form with the reason', async t =>
   directEntry(app).props.onClick()
   await app.settle(20)
   assertStillWaiting(app)
-  release(new Response('{}', { status: 500 }))
+  release(new Response('{}', { status: 401 }))
   await app.settle(0)
   assert.equal(app.tab(), 'server')
   assert.equal(app.message(), '上次的登录状态已失效，请重新输入密码登录')
@@ -1519,4 +1519,100 @@ test('the automatic fallback after the mesh deadline does not flash the login fo
   await app.settle(0)
   assert.equal(app.tab(), 'rooms')
   assert.ok(app.find(n => n.props?.className === 'rooms-view'))
+})
+
+// 组网断开、服务器 5xx 和 https 组网：按真实流程运行，不比对源码文字。
+const isMeshSwitch = entry => entry[0].includes('127.0.0.1:19333')
+async function meshReadyApp(t, options = {}, hint = meshHintFixture) {
+  const mesh = createFakeEasyTier()
+  const app = await appHost(undefined, {
+    autoMesh: true, easyTier: mesh.fake,
+    fetch: async url => url.endsWith('/api/easytier/hint') ? Response.json({ success: true, hint }) : undefined,
+    ...options,
+  })
+  t.after(() => app.cleanup())
+  app.change('server-url', 'https://fixture.invalid')
+  app.change('username', 'fixture')
+  app.change('password', 'fixture-password')
+  await app.settle(650)
+  assert.equal(app.badge()?.props.children, '组网完成')
+  return { app, mesh }
+}
+
+test('leaving a room after the ready mesh dropped stays on the original address', async t => {
+  const { app, mesh } = await meshReadyApp(t)
+  app.setPath('/room/fixture-room')
+  await app.settle(0)
+  await app.submit()
+  await app.settle(0)
+  assert.ok(app.user)
+  mesh.setState({ state: 'error', forwardPort: 0 })
+  await sleep(3300)
+  app.setPath('/')
+  await app.settle(0)
+  assert.equal(app.applied.some(isMeshSwitch), false, 'the dead mesh address must not be used')
+  await sleep(5400)
+  await app.settle(0)
+  assert.equal(app.applied.some(isMeshSwitch), true, 'the healed mesh is used again')
+})
+
+test('a login that succeeded enters the rooms even if switching to the mesh fails', async t => {
+  const { app } = await meshReadyApp(t, { apply: async url => { if (isMeshSwitch([url])) throw new Error('fixture switch failure') } })
+  await app.submit()
+  await app.settle(0)
+  assert.equal(app.applied.some(isMeshSwitch), true)
+  assert.ok(app.user)
+  assert.ok(app.find(n => n.props?.className === 'rooms-view'))
+  assert.equal(app.message(), undefined)
+})
+
+test('signing in while inside a room keeps the ready mesh for after leaving it', async t => {
+  const { app } = await meshReadyApp(t)
+  app.setPath('/room/fixture-room')
+  await app.settle(0)
+  await app.submit()
+  await app.settle(0)
+  assert.ok(app.user)
+  assert.equal(app.applied.some(isMeshSwitch), false)
+  app.setPath('/')
+  await app.settle(0)
+  assert.equal(app.applied.some(isMeshSwitch), true)
+})
+
+for (const failing of ['me', 'refresh']) for (const autoMesh of [false, true]) {
+  test(`a 5xx from ${failing} during restore keeps the session${autoMesh ? ' (mesh)' : ''}`, async t => {
+    const answer = async url => {
+      if (url.endsWith('/api/auth/me')) return new Response('', { status: failing === 'me' ? 502 : 401 })
+      if (url.endsWith('/api/auth/refresh')) return new Response('', { status: 503 })
+      if (url.endsWith('/api/easytier/hint')) return Response.json({ success: true, hint: meshHintFixture })
+      return undefined
+    }
+    const app = await appHost(previousSession, {
+      autoMesh, easyTierSupported: autoMesh, ...(autoMesh ? { easyTier: createFakeEasyTier().fake } : {}),
+      saved: [{ ...candidate, address: 'https://fixture.invalid', resolvedUrl: 'https://fixture.invalid' }],
+      fetch: answer, apiFetch: async url => await answer(String(url)) ?? Response.json({ success: true, rooms: [] }),
+    })
+    t.after(() => app.cleanup())
+    await app.mount()
+    await app.settle(650)
+    assert.equal(app.waiting(), false)
+    assert.equal(JSON.parse(app.storage.get('zviewer-mobile-session')).refreshToken, previousSession.refreshToken)
+    assert.equal(app.calls, 0, 'the saved password is not sent to a failing server')
+  })
+}
+
+test('an https mesh waiting on the login page is watched through the native probe and not restarted', async t => {
+  const probes = []
+  const { mesh } = await meshReadyApp(t, {
+    probe: async (url, allow) => { probes.push([url, allow]); return { ok: true, code: 'response', status: 200 } },
+    fetch: async url => {
+      if (url.includes('127.0.0.1:19333')) throw new TypeError('certificate rejected by the WebView')
+      return url.endsWith('/api/easytier/hint') ? Response.json({ success: true, hint: { ...meshHintFixture, scheme: 'https' } }) : undefined
+    },
+  })
+  const before = probes.length, stops = mesh.calls.stop
+  await sleep(19_000)
+  assert.equal(mesh.calls.start.length, 1)
+  assert.equal(mesh.calls.stop, stops)
+  assert.ok(probes.slice(before).filter(([url, allow]) => url === 'https://127.0.0.1:19333' && allow).length >= 2)
 })

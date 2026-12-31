@@ -992,9 +992,10 @@ export function useConnectionFlow(): ConnectionFlow {
       }).catch(() => console.warn('候选服务器保存失败'))
       await Promise.all([loadRooms(nextSession), loadPublicSettings(nextSession)])
       loginInFlight.current.delete(owner)
-      const readyMesh = pendingMesh.current
-      pendingMesh.current = null
-      if (readyMesh && !inRoom()) {
+      // 在房间里登录时留着，离开房间后再切换
+      const readyMesh = inRoom() ? null : pendingMesh.current
+      if (readyMesh) {
+        pendingMesh.current = null
         try {
           await activateBase(readyMesh.url, readyMesh.allow, readyMesh.generation)
         } catch (meshError) {
