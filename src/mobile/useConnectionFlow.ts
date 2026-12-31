@@ -529,7 +529,7 @@ export function useConnectionFlow(): ConnectionFlow {
           if (resume) {
             pendingResume.current = null
             setConnectPhase('ready') // 已进入验证，收起加载页的“直接恢复”入口
-            void resumeSessionAtBase(generation, resume, tunnel, meshUrl)
+            void resumeSessionAtBase(generation, resume, tunnel)
           } else if (!sessionRef.current) {
             setConnectPhase('ready')
           } else if (!inRoom()) {
@@ -628,7 +628,7 @@ export function useConnectionFlow(): ConnectionFlow {
     return { serverUrl: tunnelBase, accessToken: data.accessToken, refreshToken: data.refreshToken || '', user: data.user }
   }
 
-  const resumeSessionAtBase = async (generation: number, previous: Session, baseUrl: string, meshUrl?: string) => {
+  const resumeSessionAtBase = async (generation: number, previous: Session, baseUrl: string) => {
     const tunnelBase = normalizeTunnel(baseUrl) || normalizeTunnel(previous.serverUrl)
     const ownerEpoch = ++resumeEpoch.current
     const owner = Symbol('resume')
@@ -647,11 +647,18 @@ export function useConnectionFlow(): ConnectionFlow {
         restored = await loginAgainAfterMesh(previous, tunnelBase, controller.signal)
       }
       if (meshRun.current !== generation || ownerEpoch !== resumeEpoch.current) return
+      // 先取走待用的组网再保存会话：会话变化也会触发切换，两次切换会互相取消
+      const readyMesh = inRoom() ? null : pendingMesh.current
+      if (readyMesh) pendingMesh.current = null
       persistSession(restored)
       loginInFlight.current.delete(owner)
       if (resumeOwner.current === owner) resumeOwner.current = null
-      if (meshUrl && isMeshLoopbackUrl(meshUrl)) await activateBase(meshUrl, meshUrl.startsWith('https:'), generation)
-      else recreateSocket()
+      try {
+        if (!readyMesh || !await activateBase(readyMesh.url, readyMesh.allow, generation)) recreateSocket()
+      } catch (meshError) {
+        console.warn('恢复登录后的组网通道切换失败', meshError)
+        recreateSocket()
+      }
       setScreen('rooms')
       setRestoring(false)
       await Promise.all([loadRooms(restored), loadPublicSettings(restored)])

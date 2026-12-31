@@ -77,9 +77,24 @@ async function appHost(storedSession, options = {}) {
     nativeRequests.push({ url: text, target: binding.target, logical: binding.logical })
     return binding.target + text.slice(binding.channel.length)
   }
-  const applyPolicy = async (url, allow, logical = url) => {
+  // 与真实的 applyServerPolicy 一样排队执行，并且只认最后一次调用：前一次会以“已取消”失败。
+  let policyGeneration = 0
+  let policyQueue = Promise.resolve()
+  const applyPolicy = (url, allow, logical = url) => {
     applied.push([url, allow, logical])
-    await options.apply?.(url, allow, logical)
+    const generation = ++policyGeneration
+    const checkCurrent = () => { if (generation !== policyGeneration) throw new DOMException('服务器选择已取消', 'AbortError') }
+    const task = policyQueue.then(async () => {
+      checkCurrent()
+      await options.apply?.(url, allow, logical)
+      if (options.policyDelay) await sleep(options.policyDelay)
+      checkCurrent()
+      bindPolicy(url, logical)
+    })
+    policyQueue = task.catch(() => {})
+    return task
+  }
+  const bindPolicy = (url, logical) => {
     binding = { target: url, logical, channel: `http://127.0.0.1:19000/channel-${++channelId}` }
   }
 
@@ -366,6 +381,7 @@ async function appHost(storedSession, options = {}) {
     badge: () => find(n => typeof n.props?.className === 'string' && n.props.className.includes('mesh-badge')),
     checked, applied, remembered, removed, logins, guestLogins, redirects, fetchLog, requestLog, storage,
     nativeRequests, nativeUrl,
+    get boundTarget() { return binding?.target },
     get refreshCalls() { return refreshCalls },
     get user() { return user }, get tokens() { return tokens }, get calls() { return loginCalls },
     get guestAuthCalls() { return guestAuthCalls }, get tunnelLink() { return tunnelLink },
@@ -1615,4 +1631,37 @@ test('an https mesh waiting on the login page is watched through the native prob
   assert.equal(mesh.calls.start.length, 1)
   assert.equal(mesh.calls.stop, stops)
   assert.ok(probes.slice(before).filter(([url, allow]) => url === 'https://127.0.0.1:19333' && allow).length >= 2)
+})
+
+for (const policyDelay of [0, 3, 30]) {
+  test(`a saved session restored over the ready mesh enters the rooms (native delay ${policyDelay} ms)`, async t => {
+    const app = await appHost(previousSession, {
+      autoMesh: true, easyTier: createFakeEasyTier().fake, policyDelay,
+      fetch: async url => url.endsWith('/api/easytier/hint') ? Response.json({ success: true, hint: meshHintFixture }) : undefined,
+    })
+    t.after(() => app.cleanup())
+    await app.mount()
+    for (let i = 0; i < 200; i += 1) await app.settle(2) // 状态一变就重新渲染，和真实 React 一样
+    assert.ok(app.find(n => n.props?.className === 'rooms-view'))
+    assert.equal(app.waiting(), false)
+    assert.equal(app.message(), undefined)
+    assert.equal(app.calls, 0)
+    assert.equal(app.applied.filter(isMeshSwitch).length, 1, 'only one switch to the mesh')
+    assert.ok(app.nativeUrl('https://fixture.invalid/api/rooms').startsWith('http://127.0.0.1:19000/'))
+    assert.equal(app.boundTarget, 'http://127.0.0.1:19333')
+  })
+}
+
+test('a failed switch to the mesh during restore still enters the rooms', async t => {
+  const app = await appHost(previousSession, {
+    autoMesh: true, easyTier: createFakeEasyTier().fake,
+    apply: async url => { if (isMeshSwitch([url])) throw new Error('fixture switch failure') },
+    fetch: async url => url.endsWith('/api/easytier/hint') ? Response.json({ success: true, hint: meshHintFixture }) : undefined,
+  })
+  t.after(() => app.cleanup())
+  await app.mount()
+  await app.settle(650)
+  assert.ok(app.find(n => n.props?.className === 'rooms-view'))
+  assert.equal(app.message(), undefined)
+  assert.ok(app.user)
 })
