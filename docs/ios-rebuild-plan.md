@@ -49,27 +49,30 @@ iOS 只补系统接口，不重写页面和业务。2026-12-31 的代码量（�
 
 ## 开工条件
 
-连上 Mac 后先运行下面的只读检查，把结果写进 `docs/ios-maintenance-architecture.md`（该文件随旧客户端移除，需重新建立）：
+2026-12-31 已连上开发用的 macOS 虚拟机实测：
 
-```sh
-uname -m; sysctl -n machdep.cpu.brand_string; sw_vers
-xcodebuild -version; xcodebuild -showsdks; xcrun simctl list runtimes devices available
-df -h /; sysctl -n hw.memsize; node -v; go version; git --version
-```
+| 项目 | 结果 |
+| --- | --- |
+| 架构与系统 | `x86_64`，macOS 26.7.5，8 核、32 GB 内存 |
+| Xcode | 26.5（17F42），iOS SDK 26.5 |
+| 模拟器 | iOS 26.5，iPhone 17 系列、iPhone Air、iPad / mini / Air / Pro 共 11 台，不用另建 |
+| 图形 | 支持 Metal 3 |
+| 磁盘 | 共 128 GB，剩余约 65 GB |
+| 还没装 | Node、Go、Rust；`git` 2.50.1 和 `python3` 已有 |
 
-**2026-12-31 已确认**：开发用的 Mac 是 Intel（`x86_64`），已有 iOS 26.5 模拟器；测试真机是 iOS 27。连上后还要确认 Xcode 26 的小版本、macOS 版本、内存和剩余空间。
+测试真机是 iOS 27。安装工具前先建虚拟机快照。Node、Go 使用官方安装包并锁定版本，Rust 到阶段 5 再装。`docs/ios-maintenance-architecture.md` 随旧客户端移除，阶段 0 重新建立并写入实际版本。
 
 - 日常开发、模拟器验收和第一版 IPA 都在这台 Mac 上用 Xcode 26 完成，重签后装到 iOS 27 真机。
 - 第一版不需要云端 Mac，也不需要为构建上传未发布的代码。
 - Go 库和组网库要编译 `x86_64` 模拟器版本，否则模拟器里跑不起来；设备包只带 ARM64。
 - Xcode 26 不一定能直接连 iOS 27 真机调试，真机问题要靠应用内脱敏日志定位，阶段 1 就准备好导出入口。
 
-虚拟机还有两个要实测的点：没有图形加速时，模拟器里的 WKWebView、玻璃模糊和视频会很慢，性能结论不能以它为准；屏幕录制、蓝牙、锁屏和后台行为要真机。
+虚拟机有 Metal 加速，模拟器里的界面和模糊应当能正常看，但流畅度、解码能力、蓝牙、锁屏和后台行为仍以真机为准。
 
 ## 代码怎么到 Mac
 
-- 提交以 Windows 上的 `ZViewer-client` 为准。Mac 上放一个克隆，经 SSH 用 `git push` / `git fetch` 直接互传分支，不经过 GitHub，也不会公开未发布的代码。
-- Mac 上生成或修改的 `ZV-iOS/`、Swift 代码在 Mac 提交后取回 Windows 分支，每个阶段至少合并一次。
+- 提交以 Windows 上的 `ZViewer-client` 为准，Mac 上放一个克隆。两边用 `git bundle` 传递分支，经虚拟机 MCP 的文件上传和下载完成，不经过 GitHub，也不会公开未发布的代码。
+- Mac 上生成或修改的 `ZV-iOS/`、Swift 代码在 Mac 提交后取回 Windows 分支，每个阶段至少合并一次。同一时间只在一边改，避免冲突。
 - `node_modules`、`dist`、Go 产物、DerivedData 在 Mac 本地生成，不互传。
 - 换行符：`.gitattributes` 固定 `*.swift`、`*.sh`、`*.pbxproj`、`*.plist`、`*.storyboard` 为 LF，避免 Windows 改写。
 - 签名材料、服务器地址和测试账号不写进仓库、脚本和日志。
