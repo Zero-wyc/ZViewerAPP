@@ -653,14 +653,17 @@ export function useConnectionFlow(): ConnectionFlow {
       persistSession(restored)
       loginInFlight.current.delete(owner)
       if (resumeOwner.current === owner) resumeOwner.current = null
-      try {
-        if (!readyMesh || !await activateBase(readyMesh.url, readyMesh.allow, generation)) recreateSocket()
-      } catch (meshError) {
-        console.warn('恢复登录后的组网通道切换失败', meshError)
-        recreateSocket()
-      }
+      // 先离开连接页再切换组网，避免切换期间改选服务器后又被带回旧服务器
       setScreen('rooms')
       setRestoring(false)
+      let switched = false
+      try {
+        if (readyMesh) switched = await activateBase(readyMesh.url, readyMesh.allow, generation)
+      } catch (meshError) {
+        console.warn('恢复登录后的组网通道切换失败', meshError)
+      }
+      if (meshRun.current !== generation || ownerEpoch !== resumeEpoch.current) return // 切换期间已断开或更换服务器
+      if (!switched) recreateSocket()
       await Promise.all([loadRooms(restored), loadPublicSettings(restored)])
     } catch (resumeError) {
       if (meshRun.current !== generation || ownerEpoch !== resumeEpoch.current) return

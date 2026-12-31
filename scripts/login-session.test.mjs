@@ -144,7 +144,7 @@ async function appHost(storedSession, options = {}) {
     resetSocket: () => {}, recreateSocket: () => {},
     useSystemSettingsStore: { getState: () => ({ invalidate() {}, fetchSettings() {} }) },
     readServerPolicy: options.policy ?? (() => false),
-    saveServerPolicy: () => {}, revokeServerConnection: () => {},
+    saveServerPolicy: () => {}, revokeServerConnection: async () => { policyGeneration += 1; binding = null },
     probeServerAddress: (...args) => options.probe?.(...args) ?? Promise.resolve({ ok: true, code: 'response', status: 200 }),
     normalizeServerUrl: value => value,
     selectServer: async (...args) => {
@@ -1664,4 +1664,41 @@ test('a failed switch to the mesh during restore still enters the rooms', async 
   assert.ok(app.find(n => n.props?.className === 'rooms-view'))
   assert.equal(app.message(), undefined)
   assert.ok(app.user)
+})
+
+async function restoreUntilMeshSwitch(t) {
+  let releaseSwitch
+  const gate = new Promise(resolve => { releaseSwitch = resolve })
+  const app = await appHost(previousSession, {
+    autoMesh: true, easyTier: createFakeEasyTier().fake,
+    apply: async url => { if (isMeshSwitch([url])) await gate },
+    fetch: async url => url.endsWith('/api/easytier/hint') ? Response.json({ success: true, hint: meshHintFixture }) : undefined,
+  })
+  t.after(() => app.cleanup())
+  await app.mount()
+  for (let i = 0; i < 200 && !app.applied.some(isMeshSwitch); i += 1) await app.settle(2)
+  assert.ok(app.applied.some(isMeshSwitch), 'the switch must have started')
+  await app.settle(5)
+  return { app, releaseSwitch }
+}
+
+test('a restored session leaves the login form before the mesh switch finishes', async t => {
+  const { app, releaseSwitch } = await restoreUntilMeshSwitch(t)
+  assert.ok(app.find(n => n.props?.className === 'rooms-view'), 'no window to pick another server during the switch')
+  assert.equal(app.field('server-url'), undefined)
+  releaseSwitch()
+  await app.settle(20)
+  assert.equal(app.boundTarget, 'http://127.0.0.1:19333')
+})
+
+test('disconnecting during the mesh switch does not bring the old session back', async t => {
+  const { app, releaseSwitch } = await restoreUntilMeshSwitch(t)
+  app.logout()
+  await app.settle(5)
+  releaseSwitch()
+  await app.settle(50)
+  assert.equal(app.user, null)
+  assert.equal(app.storage.has('zviewer-mobile-session'), false)
+  assert.equal(app.find(n => n.props?.className === 'rooms-view'), undefined)
+  assert.notEqual(app.boundTarget, 'http://127.0.0.1:19333')
 })
