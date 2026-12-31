@@ -101,6 +101,8 @@ interface PublicSettings {
 
 const SERVER_KEY = 'zviewer-mobile-server'
 const SESSION_KEY = 'zviewer-mobile-session'
+const MESH_FALLBACK_ATTEMPTS = 3
+const MESH_FALLBACK_WINDOW_MS = 45_000
 
 function readSession(): Session | null {
   try {
@@ -174,6 +176,8 @@ export default function App() {
   const connectDetectAbort = useRef<AbortController | null>(null)
   const meshRun = useRef(0)
   const meshTimer = useRef<number | null>(null)
+  const loginInFlight = useRef(false)
+  const pendingBase = useRef<{ url: string; allow: boolean } | null>(null)
   /** 启动时保存的上次会话：服务端支持自动组网时先回首页组网，完成后再用它自动进入房间列表。 */
   const pendingResume = useRef<Session | null>(null)
   const activeRoomId = location.pathname.startsWith('/room/') ? decodeURIComponent(location.pathname.slice(6)) : null
@@ -276,6 +280,7 @@ export default function App() {
   const resetMeshRun = (stopProcess: boolean) => {
     meshRun.current += 1
     stopMeshWatch()
+    pendingBase.current = null
     if (stopProcess && easyTier.supported()) void easyTier.stop().catch(() => {})
   }
 
@@ -302,12 +307,19 @@ export default function App() {
   }
 
   /** 切换当前生效的服务端地址；已登录时会话、API/Socket 与持久化一起跟随，预登录时只切换传输通道。 */
-  const activateBase = async (nextUrl: string, allow: boolean): Promise<void> => {
-    await applyServerPolicy(nextUrl, allow)
-    saveServerPolicy(nextUrl, allow && nextUrl.startsWith('https:'))
+  const activateBase = async (nextUrl: string, allow: boolean): Promise<boolean> => {
+    if (loginInFlight.current && nextUrl !== activeBase.current) {
+      pendingBase.current = { url: nextUrl, allow }
+      return false
+    }
+    const effectiveAllow = isMeshLoopbackUrl(nextUrl)
+      ? allow && nextUrl.startsWith('https:')
+      : allow
+    await applyServerPolicy(nextUrl, effectiveAllow)
+    saveServerPolicy(nextUrl, effectiveAllow)
     activeBase.current = nextUrl
     const base = sessionRef.current
-    if (!base) return
+    if (!base) return true
     setCustomApiUrl(nextUrl)
     setCustomSocketUrl(nextUrl)
     const updated: Session = { ...base, serverUrl: nextUrl }
@@ -316,6 +328,7 @@ export default function App() {
     if (!isMeshLoopbackUrl(nextUrl)) localStorage.setItem(SERVER_KEY, nextUrl)
     localStorage.setItem(SESSION_KEY, JSON.stringify(updated))
     recreateSocket()
+    return true
   }
 
   /**
@@ -351,8 +364,9 @@ export default function App() {
   /** 绑定地址并通过原生通道探测它是否为可用的 ZViewer 服务端。 */
   const probeServerBase = async (base: string, allow: boolean): Promise<boolean> => {
     try {
-      await applyServerPolicy(base, allow)
-      saveServerPolicy(base, allow)
+      const effectiveAllow = isMeshLoopbackUrl(base) ? allow && base.startsWith('https:') : allow
+      await applyServerPolicy(base, effectiveAllow)
+      saveServerPolicy(base, effectiveAllow)
       const response = await fetch(connectionUrl(`${base}/api/auth/public-settings`), {
         cache: 'no-store', credentials: 'omit', redirect: 'error', signal: AbortSignal.timeout(6000),
       })
@@ -412,6 +426,7 @@ export default function App() {
     saveTunnelLink(tunnel)
     const generation = ++meshRun.current
     stopMeshWatch()
+    const startedAt = Date.now()
     void (async () => {
       let attempt = 0
       while (meshRun.current === generation) {
@@ -438,6 +453,7 @@ export default function App() {
           const current = await easyTier.status()
           if (!current || current.forwardPort <= 0) throw new Error(current?.message || 'EasyTier 未提供本机转发端口')
           const meshUrl = meshLoopbackUrl(hint.scheme, current.forwardPort)
+          if (!meshUrl) throw new Error(`EasyTier 转发端口超出允许范围（${current.forwardPort}）`)
           let reachable = false
           for (let index = 0; index < 12 && meshRun.current === generation; index += 1) {
             reachable = await probeServerBase(meshUrl, hint.scheme === 'https')
@@ -454,7 +470,7 @@ export default function App() {
           if (resume) {
             // 启动时带着上次的登录态：组网完成先用上次的账号自动进入房间列表。
             pendingResume.current = null
-            void resumeSessionAfterMesh(generation, resume, meshUrl)
+            void resumeSessionAtBase(generation, resume, meshUrl)
           } else if (!sessionRef.current) {
             setConnectPhase('ready')
           }
@@ -465,11 +481,17 @@ export default function App() {
         } catch {
           if (meshRun.current !== generation) break
           setMeshCompleted(false)
-          if (!sessionRef.current) setConnectPhase('meshing')
+          const fallback = attempt >= MESH_FALLBACK_ATTEMPTS || Date.now() - startedAt >= MESH_FALLBACK_WINDOW_MS
+          if (!sessionRef.current) setConnectPhase(fallback ? 'ready' : 'meshing')
           try { await easyTier.stop() } catch { /* 清理失败时直接重试 */ }
           if (meshRun.current !== generation) break
           if (isMeshLoopbackUrl(activeBase.current)) {
             try { await activateBase(tunnel, readServerPolicy(tunnel)) } catch { /* 隧道也不可用时稍后重试 */ }
+          }
+          if (fallback && pendingResume.current && !sessionRef.current) {
+            const resume = pendingResume.current
+            pendingResume.current = null
+            void resumeSessionAtBase(generation, resume, tunnel)
           }
           await wait(Math.min(30000, 5000 * Math.max(1, attempt)))
         }
@@ -609,14 +631,15 @@ export default function App() {
    * 启动时保存的上次会话：服务端支持自动组网时，组网完成后自动恢复上次的账号并进入房间列表。
    * 先用上次的 token 验证/续签，失效时用保存的账号密码（或游客身份）重新登录。
    */
-  const resumeSessionAfterMesh = async (generation: number, previous: Session, meshUrl: string) => {
+  const resumeSessionAtBase = async (generation: number, previous: Session, baseUrl: string) => {
     const tunnelBase = normalizeTunnel(readTunnelLink()) || normalizeTunnel(previous.serverUrl)
+    loginInFlight.current = true
     try {
       let restored: Session
       try {
-        restored = await verifyOrRefreshSession({ ...previous, serverUrl: meshUrl })
+        restored = await verifyOrRefreshSession({ ...previous, serverUrl: baseUrl })
       } catch {
-        restored = await loginAgainAfterMesh(previous, meshUrl, tunnelBase)
+        restored = await loginAgainAfterMesh(previous, baseUrl, tunnelBase)
       }
       if (meshRun.current !== generation) return
       persistSession(restored)
@@ -628,6 +651,13 @@ export default function App() {
       // 自动恢复失败：留在连接页，仍可手动登录。
       setConnectPhase('ready')
       setError(statusMessage(resumeError))
+    } finally {
+      loginInFlight.current = false
+      const pending = pendingBase.current
+      pendingBase.current = null
+      if (pending && meshRun.current === generation) {
+        await activateBase(pending.url, pending.allow)
+      }
     }
   }
 
@@ -802,6 +832,7 @@ export default function App() {
     const tunnelBase = selectedAddress
     const candidate = savedServers.find(server => server.id === selectedCandidateId && server.resolvedUrl === tunnelBase)
     let fetchingCandidate = false
+    loginInFlight.current = true
     try {
       resetSocket()
       // 组网完成后登录走本机转发地址；否则直接走已检测通过的隧道链接。
@@ -886,6 +917,14 @@ export default function App() {
       setError(statusMessage(requestError))
     } finally {
       setLoading(false)
+      loginInFlight.current = false
+      const pending = pendingBase.current
+      pendingBase.current = null
+      if (pending && meshRun.current > 0) {
+        void activateBase(pending.url, pending.allow).then(applied => {
+          if (applied && sessionRef.current) void Promise.all([loadRooms(sessionRef.current), loadPublicSettings(sessionRef.current)])
+        }).catch(() => {})
+      }
     }
   }
 
@@ -983,7 +1022,7 @@ export default function App() {
   const globalAppearance = isGlobalAppearanceRuntime()
   const roomContent = activeRoomId && session && !restoring ? (
     <Suspense fallback={<main className="mobile-loading"><RefreshCw className="spin" /><span>正在打开房间</span></main>}>
-      <MobileRoom key={`${session.serverUrl}:${activeRoomId}`} roomId={activeRoomId}
+      <MobileRoom key={activeRoomId} roomId={activeRoomId}
         onLeave={() => navigate('/', { replace: true })} />
     </Suspense>
   ) : null

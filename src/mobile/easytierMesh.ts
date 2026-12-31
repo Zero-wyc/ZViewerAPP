@@ -25,6 +25,7 @@ export const MESH_HINT_PATH = '/api/easytier/hint'
 /** 与 ZViewer CLI 保持一致：本机转发端口落在 19333–19400。 */
 export const MESH_LOOPBACK_PORT_MIN = 19333
 export const MESH_LOOPBACK_PORT_MAX = 19400
+export const MESH_LOOPBACK_PORT_COUNT = MESH_LOOPBACK_PORT_MAX - MESH_LOOPBACK_PORT_MIN + 1
 /** EasyTier 在 guest 侧写死的协议默认值。 */
 const DEFAULT_SCHEME = 'http'
 const DEFAULT_HOST_PORT = 3333
@@ -54,6 +55,7 @@ export function isMeshLoopbackUrl(raw: string): boolean {
 
 /** 本机转发地址：服务端协议 + 127.0.0.1 + 转发端口。 */
 export function meshLoopbackUrl(scheme: string | undefined, forwardPort: number): string {
+  if (!Number.isInteger(forwardPort) || forwardPort < MESH_LOOPBACK_PORT_MIN || forwardPort > MESH_LOOPBACK_PORT_MAX) return ''
   const protocol = scheme === 'https' ? 'https' : DEFAULT_SCHEME
   return `${protocol}://127.0.0.1:${forwardPort}`
 }
@@ -88,10 +90,16 @@ export function hintIsUsable(hint: EasytierHint | null): hint is EasytierHint & 
 export function hintToStartConfig(hint: EasytierHint): EasyTierStartConfig | null {
   if (!hintIsUsable(hint)) return null
   const hostPort = hint.hostPort && hint.hostPort > 0 ? hint.hostPort : DEFAULT_HOST_PORT
+  const hintPeers = (Array.isArray(hint.peers) ? hint.peers : [])
+    .filter(peer => typeof peer === 'string')
+  const publicPeers = hintPeers.filter(peer => !isLan192168Peer(peer))
   return {
     networkName: hint.networkName.trim().toLowerCase(),
     networkSecret: hint.networkSecret,
-    peers: (Array.isArray(hint.peers) ? hint.peers : []).filter(peer => !isLan192168Peer(peer)),
+    // Keep a LAN-only hint usable when the phone is on the same LAN. If a
+    // public or relay peer exists, omit 192.168/16 entries that cannot help a
+    // phone connecting through a tunnel or cellular network.
+    peers: publicPeers.length ? publicPeers : hintPeers,
     hostVirtualIP: hint.hostVirtualIP.trim(),
     hostPort,
     scheme: hint.scheme || DEFAULT_SCHEME,

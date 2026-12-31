@@ -1,9 +1,15 @@
 # Android 客户端维护文档
 
-维护入口：[当前基线](#当前维护基线2026-12-27) · [架构源码](#架构与源码入口) · [构建与清理](#构建发布与清理) · [历史记录](#历史版本记录)
+维护入口：[当前基线](#当前维护基线2026-12-31) · [架构源码](#架构与源码入口) · [构建与清理](#构建发布与清理) · [历史记录](#历史版本记录)
 
-## 当前维护基线（2026-12-27）
+## 当前维护基线（2026-12-31）
 
+- PR #4 的 Android EasyTier 自动组网修复保留在本地分支 `pr-4-fix`，未推送、未合并、未改版本号。共享 `App.tsx` 仍在 Android 与 HarmonyOS 使用同一套地址检测、会话恢复和已保存服务器流程；HarmonyOS 因没有 EasyTier 原生能力而直接使用检测通过的隧道地址，恢复流程和登录流程保持可用。
+- EasyTier 组网失败达到有限次数或时间后，连接页恢复登录按钮并继续后台重试；启动时 `pendingResume` 也能在隧道地址上恢复会话。登录请求、已有会话和房间页面期间的地址切换会排队，完成后再同步 API、Socket、会话与房间列表。
+- Android `EasyTierPlugin` 的转发端口固定在 19333–19400，找不到端口时明确失败；保存 EasyTier PID 并在下次启动核对命令行后回收残留进程，销毁时终止进程并关闭 worker 线程池。HTTPS 不受信任证书例外仅对有效的本机回环转发地址生效。
+- `libeasytier_core.so` 与 `libeasytier_cli.so` 改用官方 EasyTier v2.6.4 Magisk arm64 包，来源比对目录为 `E:\codex-build\EasyTier-v2.6.4-artifacts-20261231`。根目录和 `public/licenses/` 均保留 EasyTier LGPL-3.0 说明。
+- 本轮 `npm run typecheck`、全部 `test:*` 脚本、`npm run harmony:web` 和 Android `assembleDebug` 通过。没有可用的 `adb`、`hdc` 或 Emulator，未宣称设备组网验收完成。
+- 服务端 PR #69 在仓库外隔离目录启动验证，`/api/auth/public-settings` 返回 200，`/api/easytier/hint` 通过本地访客令牌返回 200、`ready=false` 和未开启组网原因，客户端 `normalizeEasytierHint` 与 `hintIsUsable` 正确判定为不可组网并走退路。
 - 2026-12-16 排查 `frp-put.com:24478` 证书异常：站点 HTTPS 证书链不受系统信任，但 API 在允许不受信任证书时可正常返回；修复原生兜底探测将严格校验证书结果误报成最终失败的问题。安卓端证书例外由 Go 原生网络层处理。
 - Android / HarmonyOS 当前维护版本为 2.7.9 / 279，对齐服务端 `v5.6.1`（main `f40da40d`）。NAS 部署独立于客户端构建。
 - 上游对齐默认保留客户端界面。网页端针对移动浏览器的布局、弹层和交互适配仅在明确要求时移植。

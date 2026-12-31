@@ -39,6 +39,15 @@ Go's runtime and `golang.org/x/mobile` use BSD terms preserved at
 uses MIT, preserved at `public/licenses/go-qrcode-MIT.txt`.
 Versions are pinned in `native/bilicore/go.mod` and `go.sum`.
 
+## EasyTier
+
+The Android arm64 EasyTier binaries are from EasyTier v2.6.4, downloaded from
+the official EasyTier release and packaged from its Magisk arm64 distribution.
+They are distributed under the GNU Lesser General Public License v3.0. The
+full license text is included at `public/licenses/EasyTier-LGPL-3.0.txt`.
+The packaged files are `libeasytier_core.so` and `libeasytier_cli.so` under
+`ZV-Android/app/src/main/jniLibs/arm64-v8a`.
+
 ## Android native WebRTC
 
 The experimental Android screen-sharing sender uses `io.github.webrtc-sdk:android:144.7559.15`.

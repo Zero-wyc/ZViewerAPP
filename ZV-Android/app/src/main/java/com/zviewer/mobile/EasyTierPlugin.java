@@ -12,6 +12,7 @@ import java.io.BufferedReader;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
+import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
@@ -48,6 +49,7 @@ import org.json.JSONObject;
 public class EasyTierPlugin extends Plugin {
     private static final String PREFS_NAME = "zviewer-easytier";
     private static final String PREF_INSTANCE_ID = "instance_id";
+    private static final String PREF_PROCESS_PID = "process_pid";
     private static final String CORE_LIB = "libeasytier_core.so";
     private static final String CLI_LIB = "libeasytier_cli.so";
     private static final String INSTANCE_ID_PATTERN =
@@ -56,7 +58,7 @@ public class EasyTierPlugin extends Plugin {
     private static final int DEFAULT_FORWARD_PORT = 19333;
     private static final int DEFAULT_RPC_PORT = 15888;
     private static final int DEFAULT_HOST_PORT = 3333;
-    private static final int PORT_SPAN = 40;
+    private static final int PORT_SPAN = 68;
     private static final long READY_TIMEOUT_MS = 15000L;
     private static final long CLI_TIMEOUT_MS = 2000L;
     private static final long POLL_INTERVAL_MS = 300L;
@@ -82,6 +84,7 @@ public class EasyTierPlugin extends Plugin {
     private int rpcPort = 0;
     private long generation = 0;
     private boolean stopping = false;
+    private boolean destroyed = false;
     private String lastError = "";
 
     private static final class NodeInfo {
@@ -97,7 +100,9 @@ public class EasyTierPlugin extends Plugin {
     @Override
     protected void handleOnDestroy() {
         Process proc;
+        Context context = null;
         synchronized (lock) {
+            destroyed = true;
             proc = process;
             process = null;
             generation++;
@@ -110,7 +115,16 @@ public class EasyTierPlugin extends Plugin {
             rpcPort = 0;
         }
         if (proc != null) {
-            try { proc.destroy(); } catch (Exception ignored) { /* best effort */ }
+            terminate(proc);
+        }
+        try { context = appContext(); } catch (Exception ignored) { /* best effort */ }
+        if (context != null) {
+            clearStoredProcessPid(context, processPid(proc));
+            cleanupStaleProcess(context, coreBinary());
+        }
+        worker.shutdownNow();
+        try { worker.awaitTermination(500, TimeUnit.MILLISECONDS); } catch (InterruptedException error) {
+            Thread.currentThread().interrupt();
         }
         super.handleOnDestroy();
     }
@@ -122,6 +136,12 @@ public class EasyTierPlugin extends Plugin {
 
     @PluginMethod
     public void start(PluginCall call) {
+        synchronized (lock) {
+            if (destroyed) {
+                call.reject("EasyTier 插件已销毁");
+                return;
+            }
+        }
         worker.execute(() -> {
             try {
                 startBlocking(call);
@@ -133,10 +153,18 @@ public class EasyTierPlugin extends Plugin {
 
     @PluginMethod
     public void stop(PluginCall call) {
+        synchronized (lock) {
+            if (destroyed) {
+                call.reject("EasyTier 插件已销毁");
+                return;
+            }
+        }
         worker.execute(() -> {
             Process proc;
+            int stoppedPid;
             synchronized (lock) {
                 proc = process;
+                stoppedPid = pid;
                 process = null;
                 generation++;
                 stopping = true;
@@ -148,6 +176,7 @@ public class EasyTierPlugin extends Plugin {
                 rpcPort = 0;
             }
             if (proc != null) terminate(proc);
+            clearStoredProcessPid(appContext(), stoppedPid);
             call.resolve(snapshot());
         });
     }
@@ -156,12 +185,20 @@ public class EasyTierPlugin extends Plugin {
         JSObject data = call.getData();
         if (data == null) data = new JSObject();
 
+        Context context = appContext();
+        File core = coreBinary();
+
         synchronized (lock) {
+            if (destroyed) {
+                call.reject("EasyTier 插件已销毁");
+                return;
+            }
             if (process != null || "starting".equals(state) || "running".equals(state)) {
                 call.reject("组网正在启动或运行中，请先停止");
                 return;
             }
         }
+        cleanupStaleProcess(context, core);
 
         String networkName = data.optString("networkName", "").trim().toLowerCase(Locale.ROOT);
         String networkSecret = data.optString("networkSecret", "").trim();
@@ -188,7 +225,6 @@ public class EasyTierPlugin extends Plugin {
         int preferredListen = data.optInt("listenPort", 0);
         if (preferredListen <= 0 || preferredListen > 65535) preferredListen = DEFAULT_LISTEN_PORT;
 
-        File core = coreBinary();
         File cli = cliBinary();
         if (!isFile(core) || !isFile(cli)) {
             failStart(call, "缺少 EasyTier 组件，当前安装包未包含可执行文件");
@@ -199,7 +235,11 @@ public class EasyTierPlugin extends Plugin {
         int forward = pickTcpPort(DEFAULT_FORWARD_PORT);
         int rpc = pickTcpPort(DEFAULT_RPC_PORT);
 
-        Context context = appContext();
+        if (forward <= 0 || rpc <= 0) {
+            failStart(call, "没有可用的 EasyTier 本机端口");
+            return;
+        }
+
         File dir = new File(context.getFilesDir(), "easytier");
         if (!dir.isDirectory() && !dir.mkdirs()) {
             failStart(call, "无法创建组网目录");
@@ -233,8 +273,14 @@ public class EasyTierPlugin extends Plugin {
         }
 
         int processPid = processPid(proc);
+        saveProcessPid(context, processPid);
         long gen;
         synchronized (lock) {
+            if (destroyed) {
+                terminate(proc);
+                clearStoredProcessPid(context, processPid);
+                return;
+            }
             generation++;
             gen = generation;
             process = proc;
@@ -347,8 +393,10 @@ public class EasyTierPlugin extends Plugin {
                 Thread.currentThread().interrupt();
                 return;
             }
+            boolean current = false;
             synchronized (lock) {
                 if (process != proc || generation != gen) return;
+                current = true;
                 process = null;
                 pid = 0;
                 virtualIp = "";
@@ -365,6 +413,7 @@ public class EasyTierPlugin extends Plugin {
                     message = "EasyTier 进程已退出：" + failureText(lastError, exitCode);
                 }
             }
+            if (current) clearStoredProcessPid(appContext(), processPid(proc));
         }, "easytier-exit");
         thread.setDaemon(true);
         thread.start();
@@ -406,7 +455,10 @@ public class EasyTierPlugin extends Plugin {
                         stopping = true;
                     }
                 }
-                if (timedOut) terminate(proc);
+                if (timedOut) {
+                    terminate(proc);
+                    clearStoredProcessPid(appContext(), processPid(proc));
+                }
                 return;
             }
             while (isCurrent(proc, gen)) {
@@ -797,12 +849,7 @@ public class EasyTierPlugin extends Plugin {
         for (int port = start; port < start + PORT_SPAN && port < 65535; port++) {
             if (tcpFree("127.0.0.1", port)) return port;
         }
-        for (int i = 0; i < 20; i++) {
-            try (ServerSocket socket = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))) {
-                return socket.getLocalPort();
-            } catch (IOException | RuntimeException ignored) { /* retry */ }
-        }
-        return start;
+        return 0;
     }
 
     private static int pickListenPort(int preferred) {
@@ -811,6 +858,67 @@ public class EasyTierPlugin extends Plugin {
             if (tcpFree("0.0.0.0", port) && udpFree("0.0.0.0", port)) return port;
         }
         return start;
+    }
+
+    private static void saveProcessPid(Context context, int processId) {
+        if (context == null || processId <= 0) return;
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit().putInt(PREF_PROCESS_PID, processId).apply();
+    }
+
+    private static void clearStoredProcessPid(Context context, int processId) {
+        if (context == null) return;
+        SharedPreferences prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        int stored = prefs.getInt(PREF_PROCESS_PID, 0);
+        if (processId <= 0 || stored == processId) {
+            prefs.edit().remove(PREF_PROCESS_PID).apply();
+        }
+    }
+
+    /**
+     * Android does not guarantee that a child process is killed with its app.
+     * On the next start, reclaim only the previously recorded EasyTier process
+     * after verifying its command line still points at this app's binary.
+     */
+    private static void cleanupStaleProcess(Context context, File core) {
+        if (context == null || core == null) return;
+        SharedPreferences prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        int stalePid = prefs.getInt(PREF_PROCESS_PID, 0);
+        if (stalePid <= 0 || stalePid == android.os.Process.myPid()) {
+            if (stalePid == android.os.Process.myPid()) prefs.edit().remove(PREF_PROCESS_PID).apply();
+            return;
+        }
+        String commandLine = readProcessCommandLine(stalePid);
+        if (!commandLine.contains(core.getAbsolutePath())) {
+            prefs.edit().remove(PREF_PROCESS_PID).apply();
+            return;
+        }
+        try { android.os.Process.sendSignal(stalePid, 15); } catch (Exception ignored) { /* best effort */ }
+        sleepQuietly(250L);
+        if (processExists(stalePid)) {
+            try { android.os.Process.sendSignal(stalePid, 9); } catch (Exception ignored) { /* best effort */ }
+        }
+        prefs.edit().remove(PREF_PROCESS_PID).apply();
+    }
+
+    private static String readProcessCommandLine(int processId) {
+        File file = new File("/proc/" + processId + "/cmdline");
+        if (!file.isFile()) return "";
+        try (InputStream input = new FileInputStream(file)) {
+            ByteArrayOutputStream output = new ByteArrayOutputStream();
+            byte[] buffer = new byte[512];
+            int count;
+            while ((count = input.read(buffer)) != -1 && output.size() < 8192) {
+                output.write(buffer, 0, Math.min(count, 8192 - output.size()));
+            }
+            return new String(output.toByteArray(), StandardCharsets.UTF_8).replace('\0', ' ');
+        } catch (IOException error) {
+            return "";
+        }
+    }
+
+    private static boolean processExists(int processId) {
+        return new File("/proc/" + processId).isDirectory();
     }
 
     private static void sleepQuietly(long millis) {

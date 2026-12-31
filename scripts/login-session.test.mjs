@@ -124,7 +124,10 @@ async function appHost(storedSession, options = {}) {
     meshLoopbackUrl: (scheme, port) => (scheme === 'https' ? 'https' : 'http') + '://127.0.0.1:' + port,
     readTunnelLink: () => tunnelLink,
     saveTunnelLink: value => { tunnelLink = String(value).trim(); return tunnelLink },
-    wait: ms => sleep(ms),
+    wait: ms => new Promise(resolve => {
+      const id = setTimeout(() => { timers.delete(id); resolve() }, ms)
+      timers.add(id)
+    }),
     waitForMeshReady: async () => {
       const status = await easyTier.status()
       if (status.state === 'error') throw new Error(status.message || 'EasyTier start failed')
@@ -236,7 +239,13 @@ async function appHost(storedSession, options = {}) {
     settle,
     render,
     find,
-    cleanup: () => { for (const id of timers) { clearTimeout(id); clearInterval(id) } timers.clear() },
+    cleanup: () => {
+      for (const item of effectStore) {
+        try { item?.cleanup?.() } catch { /* ignore test-host unmount cleanup */ }
+      }
+      for (const id of timers) { clearTimeout(id); clearInterval(id) }
+      timers.clear()
+    },
     field: id => find(n => n.props.id === id)?.props,
     change: (id, value) => find(n => n.props.id === id).props.onChange({ target: { value } }),
     submit: () => find(n => n.type === 'form').props.onSubmit({ preventDefault() {} }),
@@ -574,6 +583,53 @@ test('server advertising mesh without native support shows no badge and logs in 
   assert.equal(app.submitButton().disabled, false)
   assert.ok(app.submitButton().children.includes('登录并选择房间'))
   assert.deepEqual(app.checked, [['https://fixture.invalid', 'auto', false]])
+})
+
+test('Harmony-compatible restore keeps the saved server and bypasses Android-only mesh', async t => {
+  const session = { serverUrl: 'https://fixture.invalid', user: fixtureUser, accessToken: 'old-access', refreshToken: 'old-refresh' }
+  const app = await appHost(session, {
+    easyTierSupported: false,
+    autoMesh: true,
+  })
+  t.after(() => app.cleanup())
+  await app.mount()
+  await app.settle(0)
+  assert.ok(app.find(n => n.props?.className === 'rooms-view'))
+  assert.equal(app.badge(), undefined)
+  assert.equal(app.storage.get('zviewer-mobile-session').includes('fixture.invalid'), true)
+  assert.equal(app.remembered[0][0].resolvedUrl, 'https://fixture.invalid')
+})
+
+test('mesh fallback unlocks direct tunnel login after bounded failures', async t => {
+  const fake = createFakeEasyTier()
+  let hintReads = 0
+  const app = await appHost(undefined, {
+    easyTier: fake.fake,
+    async fetch(url, init) {
+      if (url.includes('/api/easytier/hint')) {
+        if (!init.headers || !init.headers.Authorization) return new Response('{}', { status: 401 })
+        hintReads += 1
+        return Response.json({ success: true, hint: { ready: false, reason: 'fixture unavailable' } })
+      }
+      if (url.includes('/api/auth/public-settings')) {
+        return Response.json({ success: true, settings: { roomCreationMode: 'admin-only', easytierAutoMesh: true } })
+      }
+      return undefined
+    },
+  })
+  t.after(() => app.cleanup())
+  app.change('server-url', 'https://fixture.invalid')
+  await app.settle(650)
+  assert.ok(app.submitButton().children.includes('组网中'))
+  await sleep(15_500)
+  await app.settle(0)
+  assert.equal(app.submitButton().disabled, false)
+  assert.ok(app.submitButton().children.includes('登录并选择房间'))
+  assert.ok(hintReads >= 3)
+  app.change('username', 'fixture')
+  app.change('password', 'fixture-password')
+  await app.submit()
+  assert.equal(app.logins[0][0], 'https://fixture.invalid/api/auth/login')
 })
 
 test('mesh failure self-heals: it retries automatically and only then enables 登录', async t => {

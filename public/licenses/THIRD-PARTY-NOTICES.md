@@ -33,6 +33,13 @@ Go's runtime and `golang.org/x/mobile` use BSD terms preserved at
 uses MIT, preserved at `public/licenses/go-qrcode-MIT.txt`.
 Versions are pinned in `native/bilicore/go.mod` and `go.sum`.
 
+## EasyTier
+
+The Android arm64 EasyTier binaries are from EasyTier v2.6.4, packaged from
+the official EasyTier Magisk arm64 distribution. EasyTier is licensed under
+the GNU Lesser General Public License v3.0. The complete license is included
+in `EasyTier-LGPL-3.0.txt`.
+
 ## Subtitle rendering (libass)
 
 ASS/SSA subtitles are rendered by libass compiled to WebAssembly and loaded
