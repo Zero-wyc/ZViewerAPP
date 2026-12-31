@@ -3,6 +3,7 @@ import { readServerPolicy } from '../../platform/serverConnection'
 import type { HomeAsk } from '../homeProps'
 import type { SavedServer } from '../savedServers'
 import type { ConnectionFlow } from '../useConnectionFlow'
+import { meshLabel } from './connState'
 import { Card, Icon, IconBtn, Page, PillBtn, Row, SmallTitle } from './ui'
 
 const ROLES: Record<string, string> = { root: '超级管理员', admin: '管理员', user: '普通用户' }
@@ -34,7 +35,7 @@ export function ServerPage({ flow, onAsk }: { flow: ConnectionFlow; onAsk: (ask:
     <SmallTitle>当前连接</SmallTitle>
     <Card>
       <Row title="账号" value={guest ? '游客' : `${session.user.username}，${ROLES[session.user.role] ?? '普通用户'}`} />
-      {easyTier.supported() && <Row title="自动组网" value={!flow.meshAdvertised ? '服务器未开启' : flow.meshCompleted ? '已连接' : '后台连接中'} />}
+      {easyTier.supported() && <Row title="自动组网" value={meshLabel(flow)} />}
       {readServerPolicy(session.serverUrl) && <Row title="证书例外" sub="已对这个服务器启用" end={<PillBtn onClick={() => onAsk({ kind: 'revoke' })}>撤销并断开</PillBtn>} />}
       <Row title="断开并更换服务器" primary onClick={() => onAsk({ kind: 'disconnect' })} />
     </Card>

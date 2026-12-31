@@ -5,28 +5,15 @@ import { consumeOverlayBack, registerOverlayBack } from '@/components/ui/overlay
 import { lockBodyScroll } from '@/components/ui/bodyScrollLock'
 import { isOverVideo } from './glass'
 import { ICONS } from './icons'
+import { placePopup } from './placement'
 
 const EXIT_MS = 420
+const POPUP_MARGIN = 12, POPUP_MAX_HEIGHT = 416
 
-/** 弹层底座：进出场、返回键、Esc、滚动锁定、焦点归还，以及压在视频上时统一降为纯色。 */
-export function Layer({ open, onClose, children }: { open: boolean; onClose: () => void; children: (solid: string) => ReactNode }) {
-  const [mounted, setMounted] = useState(open)
-  const [shown, setShown] = useState(false)
-  const [solid, setSolid] = useState('')
-  const root = useRef<HTMLDivElement>(null)
+/** 打开期间接管返回键和 Esc、锁住底层滚动、移入焦点；关闭后全部归还。叠了几层时只关最上面一层。 */
+export function useOverlay(open: boolean, onClose: () => void, root: RefObject<HTMLElement | null>) {
   const close = useRef(onClose)
   close.current = onClose
-  useLayoutEffect(() => {
-    if (open) { setSolid(isOverVideo() ? ' is-solid' : ''); setMounted(true); return }
-    setShown(false)
-    const timer = window.setTimeout(() => setMounted(false), EXIT_MS)
-    return () => window.clearTimeout(timer)
-  }, [open])
-  useLayoutEffect(() => {
-    if (!open || !mounted) return
-    void root.current?.offsetWidth // 先按关闭状态排版一次，再进场
-    setShown(true)
-  }, [open, mounted])
   useEffect(() => {
     if (!open) return
     const opener = document.activeElement as HTMLElement | null
@@ -39,7 +26,8 @@ export function Layer({ open, onClose, children }: { open: boolean; onClose: () 
       consumeOverlayBack()
     }
     document.addEventListener('keydown', onKeyDown, true)
-    const focus = root.current?.querySelector<HTMLElement>('[data-autofocus]') ?? root.current?.querySelector<HTMLElement>('[role]')
+    const node = root.current
+    const focus = node?.querySelector<HTMLElement>('[data-autofocus]') ?? (node?.matches('[role]') ? node : node?.querySelector<HTMLElement>('[role]'))
     focus?.focus({ preventScroll: true })
     return () => {
       remove()
@@ -48,30 +36,59 @@ export function Layer({ open, onClose, children }: { open: boolean; onClose: () 
       if (opener?.isConnected) opener.focus({ preventScroll: true })
     }
   }, [open])
+}
+
+/** 弹层底座：进出场、返回键、Esc、滚动锁定、焦点归还，以及压在视频上时统一降为纯色。
+    退场时保留关闭前的内容，文字和高度不会在收起途中变化。 */
+export function Layer({ open, onClose, children }: { open: boolean; onClose: () => void; children: (solid: string) => ReactNode }) {
+  const [mounted, setMounted] = useState(open)
+  const [shown, setShown] = useState(false)
+  const [solid, setSolid] = useState('')
+  const root = useRef<HTMLDivElement>(null)
+  const view = useRef(children)
+  if (open) view.current = children
+  useLayoutEffect(() => {
+    if (open) { setSolid(isOverVideo() ? ' is-solid' : ''); setMounted(true); return }
+    setShown(false)
+    const timer = window.setTimeout(() => setMounted(false), EXIT_MS)
+    return () => window.clearTimeout(timer)
+  }, [open])
+  useLayoutEffect(() => {
+    if (!open || !mounted) return
+    void root.current?.offsetWidth // 先按关闭状态排版一次，再进场
+    setShown(true)
+  }, [open, mounted])
+  useOverlay(open, onClose, root)
   if (!mounted && !open) return null
-  return createPortal(<div ref={root} className="mx-root mx-layer" data-open={shown ? '1' : undefined} style={open ? undefined : { pointerEvents: 'none' }}>{children(solid)}</div>, document.body)
+  return createPortal(<div ref={root} className="mx-root mx-layer" data-open={shown ? '1' : undefined} style={open ? undefined : { pointerEvents: 'none' }}>{view.current(solid)}</div>, document.body)
 }
 
 export interface PopupItem { key: string; title: string; sub?: string; checked?: boolean; danger?: boolean; disabled?: boolean; onSelect: () => void }
 
 /** 下拉菜单：锚定在行右侧的“当前值”上，空间不够时向上开。 */
 export function Popup({ open, anchor, items, onClose }: { open: boolean; anchor: RefObject<HTMLElement | null>; items: PopupItem[]; onClose: () => void }) {
-  const place = (panel: HTMLDivElement | null) => {
-    const from = anchor.current?.getBoundingClientRect()
-    if (!panel || !from || panel.dataset.placed) return
-    panel.dataset.placed = '1'
-    const width = window.innerWidth, height = window.innerHeight, w = panel.offsetWidth, h = panel.offsetHeight, top = 40, margin = 12
-    const left = from.left + from.width / 2 <= width / 2
-    const x = Math.max(margin, Math.min(width - w - margin, left ? from.left : from.right - w))
-    const below = height - 20 - from.top, up = h > below && from.bottom - top > below
-    const y = Math.max(top, Math.min(height - h - 20, up ? from.bottom - h : from.top))
-    panel.style.left = `${x}px`
-    panel.style.top = `${y}px`
-    panel.style.transformOrigin = `${left ? 0 : 100}% ${up ? 100 : 0}%`
-  }
+  const panel = useRef<HTMLDivElement>(null)
+  // 每次打开都重新定位，包括退场途中再次打开；旋转屏幕或键盘收起后跟着移动
+  useLayoutEffect(() => {
+    if (!open) return
+    const place = () => {
+      const node = panel.current, from = anchor.current?.getBoundingClientRect()
+      if (!node?.parentElement || !from) return
+      const safe = getComputedStyle(node.parentElement), inset = (value: string) => (parseFloat(value) || 0) + POPUP_MARGIN // .mx-layer 的内边距就是安全区
+      const area = { left: inset(safe.paddingLeft), right: window.innerWidth - inset(safe.paddingRight), top: inset(safe.paddingTop), bottom: window.innerHeight - inset(safe.paddingBottom) }
+      node.style.maxHeight = `${Math.min(POPUP_MAX_HEIGHT, area.bottom - area.top)}px`
+      const { x, y, origin } = placePopup(from, node.offsetWidth, node.offsetHeight, area)
+      node.style.left = `${x}px`
+      node.style.top = `${y}px`
+      node.style.transformOrigin = origin
+    }
+    place()
+    window.addEventListener('resize', place)
+    return () => window.removeEventListener('resize', place)
+  }, [open])
   return <Layer open={open} onClose={onClose}>{solid => <>
     <div className="mx-popup-close" onClick={onClose} />
-    <div ref={place} className={`mx-glass is-popup mx-popup${solid}`} role="menu" tabIndex={-1}><div className="mx-popup-in">
+    <div ref={panel} className={`mx-glass is-popup mx-popup${solid}`} role="menu" tabIndex={-1}><div className="mx-popup-in">
       {items.map(item => <button key={item.key} type="button" className="mx-item" role={item.checked === undefined ? 'menuitem' : 'menuitemradio'} aria-checked={item.checked}
         data-danger={item.danger ? '' : undefined} disabled={item.disabled} onClick={() => { onClose(); item.onSelect() }}>
         <span>{item.title}{item.sub && <small>{item.sub}</small>}</span>

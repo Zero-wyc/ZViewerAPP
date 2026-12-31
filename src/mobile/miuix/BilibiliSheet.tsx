@@ -12,7 +12,8 @@ export interface BilibiliSheetProps {
   status: string
   expired: boolean
   error: string
-  harmony: boolean
+  /** 只有安卓能把二维码存进相册 */
+  canSaveQr: boolean
   source: BilibiliResolveSource
   hostAllowed: boolean
   onLogin: () => void
@@ -22,7 +23,7 @@ export interface BilibiliSheetProps {
 }
 
 export function BilibiliSheet(props: BilibiliSheetProps) {
-  const { user, busy, qr, harmony, hostAllowed, source } = props
+  const { user, busy, qr, canSaveQr, hostAllowed, source } = props
   return <Sheet open={props.open} title="哔哩哔哩账号" onClose={props.onClose}>
     {user ? <>
       <Card>
@@ -38,9 +39,9 @@ export function BilibiliSheet(props: BilibiliSheetProps) {
     {props.error && <Card><Row role="alert" pre={<Icon name="error_f" className="mx-st-bad" />} title={props.error} /></Card>}
     {qr && <>
       <img className="mx-qr" data-off={props.expired ? '1' : undefined} src={qr.qrDataUrl} alt="哔哩哔哩登录二维码" />
-      {!props.expired && <Note center role="status">{props.status}</Note>}
-      {!harmony && <Card><Row title="保存二维码" onClick={props.onSaveQr} /></Card>}
-      <Note>{harmony ? '可以用另一台设备扫码。在这台手机上登录时，先截图，再在哔哩哔哩“扫一扫”里从相册识别。' : '可以用另一台设备扫码。在这台手机上登录时，先保存二维码，再在哔哩哔哩“扫一扫”里从相册识别。'}</Note>
+      {!props.expired && props.status && <Note center role="status">{props.status}</Note>}
+      {canSaveQr && !props.expired && <Card><Row title="保存二维码" onClick={props.onSaveQr} /></Card>}
+      {!props.expired && <Note>可以用另一台设备扫码。在这台手机上登录时，先{canSaveQr ? '保存二维码' : '截图'}，再在哔哩哔哩“扫一扫”里从相册识别。</Note>}
     </>}
     <Card>
       <PickRow title="解析来源" value={source} disabled={!hostAllowed} onPick={props.onSource}

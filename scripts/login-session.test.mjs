@@ -348,6 +348,8 @@ async function appHost(storedSession, options = {}) {
     field: id => find(n => typeof n.type === 'string' && n.props.id === id)?.props,
     change: (id, value) => find(n => typeof n.type === 'string' && n.props.id === id).props.onChange({ target: { value } }),
     submit: () => find(n => n.type === 'form').props.onSubmit({ preventDefault() {} }),
+    tab: () => find(n => n.type === 'button' && n.props['aria-current'] === 'page').props['data-tab'],
+    waiting: () => Boolean(find(n => n.props?.className === 'mobile-loading')),
     openTab: value => find(n => n.type === 'button' && n.props['data-tab'] === value).props.onClick(),
     clickRow: title => find(n => n.type === 'button' && find(item => item.props.className === 'mx-row-t' && item.props.children === title, n)).props.onClick(),
     clickText: text => find(n => n.type === 'button' && [n.props.children].flat().includes(text))?.props.onClick(),
@@ -847,7 +849,10 @@ test('manual login cancels the background saved-session resume', async t => {
   assert.ok(app.find(n => n.props?.className === 'mobile-loading'), 'startup restore begins with a loading state')
   await sleep(20_500)
   await app.settle(0)
+  assert.ok(app.waiting(), 'the original-address restore still has no result, so the page keeps waiting')
+  app.openTab('server')
   assert.ok(app.field('server-url'), 'manual login is exposed after the hard mesh deadline')
+  assert.equal(app.field('server-url').disabled, false)
   app.change('username', 'fixture')
   app.change('password', 'fixture-password')
   await app.submit()
@@ -1110,6 +1115,7 @@ test('a completed manual login survives a late saved-session result', async t =>
   await app.mount()
   await app.settle(100)
   assert.equal(typeof releaseResume, 'function')
+  app.openTab('server')
   app.change('username', 'fixture')
   app.change('password', 'manual-password')
   await app.submit()
@@ -1348,6 +1354,7 @@ test('switching servers while signed in signs out first and then uses the saved 
   app.openTab('server')
   app.selectCandidate(candidate.resolvedUrl)
   assert.ok(app.user, 'nothing changes before the confirmation')
+  assert.ok(app.find(n => n.type === 'p' && String(n.props.children).includes(candidate.resolvedUrl)), 'the dialog names the target address')
   await app.clickText('切换')
   await app.settle(0)
   assert.equal(app.user, null)
@@ -1425,7 +1432,91 @@ test('the address cannot be edited while a session is being restored', async t =
   app.openTab('server')
   assert.equal(app.field('server-url').disabled, true)
   assert.equal(app.field('address-mode').disabled, true)
+  for (const id of ['username', 'password']) assert.equal(app.field(id).disabled, true, id)
+  for (const text of ['账号', '游客']) assert.equal(app.find(n => n.type === 'button' && n.props.children === text).props.disabled, true, text)
+  assert.ok(app.find(n => n.props?.className === 'mx-row-s' && String(n.props.children).includes('用 fixture 自动登录')), 'the status names the account')
   assert.equal(app.submitButton().disabled, true)
   await app.loginDirectly()
   assert.equal(app.user?.username, fixtureUser.username, 'the direct entry restores the saved session')
+})
+
+// 恢复会话改走原地址后，结果出来前不能先跳到登录表单再跳回来。
+const previousSession = { serverUrl: 'https://fixture.invalid', user: fixtureUser, accessToken: 'old-access', refreshToken: 'old-refresh' }
+async function restoringApp(t, options = {}) {
+  let releaseMe
+  const app = await appHost(previousSession, {
+    autoMesh: true, easyTier: createFakeEasyTier({ gate: new Promise(() => {}) }).fake,
+    fetch: async url => url.endsWith('/api/easytier/hint') ? Response.json({ success: true, hint: meshHintFixture }) : undefined,
+    apiFetch: async url => url.endsWith('/api/auth/me') ? new Promise(resolve => { releaseMe = resolve }) : Response.json({ success: true, rooms: [] }),
+    ...options,
+  })
+  t.after(() => app.cleanup())
+  await app.mount()
+  await app.settle(0)
+  return { app, release: response => releaseMe(response), pending: () => typeof releaseMe === 'function' }
+}
+const directEntry = app => app.find(n => n.type === 'button' && n.props.children === '直接使用原地址恢复')
+function assertStillWaiting(app) {
+  assert.equal(app.tab(), 'rooms')
+  assert.ok(app.waiting())
+  assert.equal(app.field('server-url'), undefined, 'the login form must not flash')
+  assert.equal(directEntry(app), undefined)
+}
+
+test('direct recovery stays on the rooms page until it succeeds', async t => {
+  const { app, release, pending } = await restoringApp(t)
+  directEntry(app).props.onClick()
+  assertStillWaiting(app)
+  await app.settle(20)
+  assert.ok(pending())
+  assertStillWaiting(app)
+  release(Response.json({ success: true, user: fixtureUser }))
+  await app.settle(0)
+  assert.equal(app.tab(), 'rooms')
+  assert.ok(app.find(n => n.props?.className === 'rooms-view'))
+  assert.equal(app.user.username, fixtureUser.username)
+})
+
+test('a failed direct recovery opens the login form with the reason', async t => {
+  const { app, release } = await restoringApp(t, { readPassword: async () => '' })
+  directEntry(app).props.onClick()
+  await app.settle(20)
+  assertStillWaiting(app)
+  release(new Response('{}', { status: 500 }))
+  await app.settle(0)
+  assert.equal(app.tab(), 'server')
+  assert.equal(app.message(), '上次的登录状态已失效，请重新输入密码登录')
+  assert.equal(app.field('server-url').disabled, false)
+  assert.equal(app.user, null)
+  app.change('username', 'fixture')
+  app.openTab('rooms')
+  assert.equal(app.waiting(), false, 'clearing the error does not bring the waiting page back')
+})
+
+test('changing the address cancels a direct recovery and its late result is ignored', async t => {
+  const { app, release } = await restoringApp(t)
+  directEntry(app).props.onClick()
+  await app.settle(20)
+  app.openTab('server')
+  assert.ok(app.find(n => n.props?.className === 'mx-row-t' && n.props.children === '正在恢复上次的连接'))
+  app.change('server-url', 'https://elsewhere.invalid')
+  await app.settle(0)
+  assert.equal(app.tab(), 'server')
+  release(Response.json({ success: true, user: fixtureUser }))
+  await app.settle(0)
+  assert.equal(app.user, null)
+  assert.equal(app.field('server-url').value, 'https://elsewhere.invalid')
+  app.openTab('rooms')
+  assert.equal(app.waiting(), false)
+})
+
+test('the automatic fallback after the mesh deadline does not flash the login form either', async t => {
+  const { app, release, pending } = await restoringApp(t, { deadlineMs: 60 })
+  await app.settle(100)
+  assert.ok(pending())
+  assertStillWaiting(app)
+  release(Response.json({ success: true, user: fixtureUser }))
+  await app.settle(0)
+  assert.equal(app.tab(), 'rooms')
+  assert.ok(app.find(n => n.props?.className === 'rooms-view'))
 })

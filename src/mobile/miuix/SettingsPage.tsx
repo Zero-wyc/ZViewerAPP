@@ -4,7 +4,7 @@ import { BilibiliAccount } from '../BilibiliAccount'
 import { isEmbeddedBilibiliHost } from '../../platform/bilibiliProxy'
 import { THEME_OPTIONS } from './LookPage'
 import { Sheet } from './layers'
-import { Btn, Card, Page, PickRow, Row, SmallTitle, Spinner } from './ui'
+import { Btn, Card, Note, Page, PickRow, Row, SmallTitle, Spinner } from './ui'
 import type { AppUpdateState } from './useAppUpdate'
 
 const LICENSES = [
@@ -37,9 +37,9 @@ export function SettingsPage({ updates }: { updates: AppUpdateState }) {
     {isEmbeddedBilibiliHost() && <><SmallTitle>账号</SmallTitle><Card><BilibiliAccount row /></Card></>}
     <SmallTitle>关于</SmallTitle>
     <Card>
-      <Row title="检查更新" sub={updates.checking ? '正在检查' : updates.message || '启动时会自动检查'} value={updates.checking ? <Spinner /> : updates.info ? `V${updates.info.version}` : ''}
+      <Row title="检查更新" sub={updates.checking ? '正在检查' : updates.message || '启动时会自动检查'} value={updates.checking ? <Spinner /> : updates.info ? `V${updates.info.version}${updates.info.build ? `，构建 ${updates.info.build}` : ''}` : ''}
         onClick={() => { if (updates.checking) return; if (updates.update) updates.setOpen(true); else void updates.check(false) }} />
-      <Row title="发布记录" arrow onClick={() => void updates.visit(updates.releasesUrl)} />
+      <Row title="发布记录" sub={!updates.open && updates.visitError} arrow onClick={() => void updates.visit(updates.releasesUrl)} />
       <Row title="开源许可" sub="界面使用 HarmonyOS Sans 字体" arrow onClick={() => setLicenses(true)} />
     </Card>
     <Sheet open={licenses} title="开源许可" onClose={() => setLicenses(false)}>
@@ -56,7 +56,7 @@ export function UpdateSheet({ updates }: { updates: AppUpdateState }) {
   const { update, info, platform } = updates
   const name = platform === 'harmony' ? '鸿蒙' : '安卓'
   return <Sheet open={updates.open && Boolean(update)} title="发现新版本" onClose={() => updates.setOpen(false)}
-    foot={<div className="mx-actions upd"><Btn primary onClick={() => { if (update) void updates.visit(update.downloadUrl) }}>下载{name}安装包</Btn></div>}>
+    foot={<>{updates.visitError && <Note role="alert"><span className="mx-st-bad">{updates.visitError}</span></Note>}<div className="mx-actions upd"><Btn primary onClick={() => { if (update) void updates.visit(update.downloadUrl) }}>下载{name}安装包</Btn></div></>}>
     {update && <>
       <Card><Row title={`V${update.version}`} sub={`当前 V${info?.version ?? ''}，${name}安装包 ${(update.size / 1024 / 1024).toFixed(1)} MB，在系统浏览器下载`} /></Card>
       <SmallTitle>更新说明</SmallTitle>

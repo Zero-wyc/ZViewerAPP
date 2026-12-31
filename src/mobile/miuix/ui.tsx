@@ -106,7 +106,7 @@ export function PickRow<T extends string>({ id, title, sub, value, options, disa
 }
 
 export function InputRow({ title, end, ...input }: { title: string; end?: ReactNode } & InputHTMLAttributes<HTMLInputElement>) {
-  return <label className="mx-row"><span className="mx-row-t">{title}</span><input className="mx-inline" {...input} />{end}</label>
+  return <label className="mx-row" data-off={input.disabled ? '1' : undefined}><span className="mx-row-t">{title}</span><input className="mx-inline" {...input} />{end}</label>
 }
 
 /** 地址行：一行放得下时与其他行一样；放不下时改为上下两行并换行显示，域名和端口都能看全。 */
@@ -136,7 +136,7 @@ export function AddressRow({ id, title, value, placeholder, disabled, end, onCha
     void document.fonts?.ready.then(fit)
     return () => window.removeEventListener('resize', resize)
   }, [value])
-  return <label className="mx-row"><span className="mx-row-t">{title}</span>
+  return <label className="mx-row" data-off={disabled ? '1' : undefined}><span className="mx-row-t">{title}</span>
     <textarea ref={field} id={id} className="mx-inline" rows={1} inputMode="url" enterKeyHint="go" autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false}
       placeholder={placeholder} value={value} disabled={disabled}
       onChange={event => onChange(event.target.value.replace(/[\r\n]+/g, ''))}

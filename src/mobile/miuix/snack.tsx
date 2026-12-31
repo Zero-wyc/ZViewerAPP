@@ -15,9 +15,10 @@ export function snack(text: string) {
   setTimeout(() => set(entries.filter(entry => entry.id !== id)), 3220)
 }
 
-export function Snacks() {
+/** 提示的容器，全局只在 MiuixAppearance 里放一个。low：当前页没有底栏，贴近屏幕底边。 */
+export function Snacks({ low = false }: { low?: boolean }) {
   const list = useSyncExternalStore(listener => { listeners.add(listener); return () => { listeners.delete(listener) } }, () => entries)
-  return createPortal(<div className="mx-root mx-snacks" role="status" aria-live="polite">
+  return createPortal(<div className="mx-root mx-snacks" data-low={low ? '1' : undefined} role="status" aria-live="polite">
     {list.map(entry => <div key={entry.id} className="mx-snack" data-out={entry.leaving ? '1' : undefined}><span>{entry.text}</span></div>)}
   </div>, document.body)
 }

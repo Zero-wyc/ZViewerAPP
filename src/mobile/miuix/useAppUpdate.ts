@@ -12,6 +12,7 @@ export function useAppUpdate() {
   const [info, setInfo] = useState<{ version: string; build: string } | null>(null)
   const [checking, setChecking] = useState(false)
   const [message, setMessage] = useState('')
+  const [visitError, setVisitError] = useState('')
   const operation = useRef<AbortController | null>(null)
   const platform = getRuntimePlatform(), supported = platform === 'android' || platform === 'harmony'
   const check = useCallback(async (automatic: boolean) => {
@@ -45,8 +46,10 @@ export function useAppUpdate() {
     return () => operation.current?.abort()
   }, [check])
   const visit = async (url: string) => {
-    try { await openReleaseLink(url) } catch (error) { setMessage(error instanceof Error ? error.message : '无法打开浏览器') }
+    setVisitError('')
+    try { await openReleaseLink(url) } catch (error) { setVisitError(error instanceof Error && error.message ? error.message : '无法打开浏览器') }
   }
-  return { open, setOpen, update, info, checking, message, platform, check, visit, releasesUrl: update?.releaseUrl || RELEASES_URL }
+  const show = (value: boolean) => { setVisitError(''); setOpen(value) }
+  return { open, setOpen: show, update, info, checking, message, visitError, platform, check, visit, releasesUrl: update?.releaseUrl || RELEASES_URL }
 }
 export type AppUpdateState = ReturnType<typeof useAppUpdate>

@@ -50,6 +50,7 @@ html[data-mobile-appearance-theme="dark"] .mx-st-warn { color: #F0A530; }
 .mx-home { position: absolute; inset: 0; display: flex; flex-direction: column; }
 /* 整页弹出的“外观与背景”：盖住大厅和房间，自带壁纸 */
 .mx-page { position: fixed; inset: 0; z-index: 1250; display: flex; flex-direction: column; overflow: hidden; background: var(--mx-surface); }
+.mx-page:focus { outline: none; }
 .mx-page > .mx-wall { z-index: 0; } .mx-page > :not(.mx-wall) { z-index: 1; } .mx-page > .mx-bar { z-index: 20; } .mx-page > .mx-scroll { position: relative; }
 .mx-page[data-anim="in"] { animation: mx-page-in var(--mx-t-page) var(--mx-e-page) backwards; }
 .mx-page[data-anim="out"] { animation: mx-page-out var(--mx-t-page) var(--mx-e-page) forwards; pointer-events: none; }
@@ -57,7 +58,7 @@ html[data-mobile-appearance-theme="dark"] .mx-st-warn { color: #F0A530; }
 @keyframes mx-page-out { to { transform: translateX(100%); } }
 /* 弹层、提示挂在 body 下 */
 .mx-layer { position: fixed; z-index: 1300; }
-.mx-snacks { position: fixed; z-index: 1400; --snack-b: 87px; }
+.mx-snacks { position: fixed; z-index: 1400; --snack-b: 87px; } .mx-snacks[data-low="1"] { --snack-b: 12px; }
 .mx-popup-close { position: absolute; inset: 0; }
 html[data-mobile-reduced-motion="true"] .mx-spin { animation-duration: .8s !important; animation-iteration-count: infinite !important; }
 

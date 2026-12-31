@@ -23,11 +23,15 @@ export interface RoomCreation {
   setMode: (value: RoomMode) => void
   /** 设备支持投屏时才显示投屏模式 */
   screenShare: boolean
+  /** 本次创建失败的原因；不含房间列表的错误 */
+  error: string
   submit: (event: FormEvent) => Promise<void>
 }
 
 export interface HomeProps {
   flow: ConnectionFlow
+  /** 已改用原地址恢复上次的会话，还没有结果 */
+  resuming: boolean
   creation: RoomCreation
   tab: HomeTab
   onTab: (tab: HomeTab) => void

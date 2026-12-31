@@ -22,7 +22,7 @@ export default function App() {
   const flow = useConnectionFlow()
   const {
     socket, connected, screen, session, loading, setOpeningRoom, restoring,
-    setError, connectPhase, canCreateRoom, loadRooms, handleDirectMeshLogin, cancelConnection,
+    error, setError, connectPhase, canCreateRoom, loadRooms, handleDirectMeshLogin, cancelConnection,
   } = flow
   const [createOpen, setCreateOpen] = useState(false)
   const [creating, setCreating] = useState(false)
@@ -33,11 +33,21 @@ export default function App() {
   const [roomMode, setRoomMode] = useState<RoomMode>('watch-together')
   const [tab, setTab] = useState<HomeTab>(restoring ? 'rooms' : 'server')
   const [ask, setAsk] = useState<HomeAsk | null>(null)
+  const [createFailed, setCreateFailed] = useState(false)
   const loginCancelled = useRef(false)
   const screenShareCapability = useScreenShareCapabilities()
   const activeRoomId = location.pathname.startsWith('/room/') ? decodeURIComponent(location.pathname.slice(6)) : null
+  // 改用原地址恢复时（用户点了直接恢复，或组网等待到时），restoring 先结束，登录结果稍后才到。
+  // 等结果期间仍留在“房间”页。成功、失败、改填地址、选别的服务器或手动登录，都会让下面的条件不再成立。
+  const awaitingResume = screen === 'connect' && connectPhase === 'ready' && !loading && !error
+    && Boolean(flow.selectedAddress) && !flow.selectedCandidateId
+  const resumeUnsettled = useRef(restoring)
+  if (restoring) resumeUnsettled.current = true
+  else if (!awaitingResume) resumeUnsettled.current = false
+  const resuming = !restoring && resumeUnsettled.current
+  const recovering = restoring || resuming
   // 返回键的终点：已登录或正在恢复时是“房间”，否则是“服务器”
-  const baseTab: HomeTab = screen === 'rooms' || restoring ? 'rooms' : 'server'
+  const baseTab: HomeTab = screen === 'rooms' || recovering ? 'rooms' : 'server'
   const awayFromBase = MIUIX_UI && tab !== baseTab
 
   useNativeBack(() => {
@@ -49,11 +59,11 @@ export default function App() {
 
   // 登录成功滑到“房间”，断开或恢复失败回到“服务器”。正在看设置时不跳走。
   useLayoutEffect(() => {
-    if (restoring) return
+    if (recovering) return
     if (screen !== 'rooms') setTab(current => current === 'rooms' ? 'server' : current)
     else if (tab !== 'settings') setTab('rooms')
     else if (MIUIX_UI) snack('已连接服务器')
-  }, [screen, restoring])
+  }, [screen, recovering])
 
   const cancelLogin = () => {
     loginCancelled.current = true
@@ -86,14 +96,21 @@ export default function App() {
     }
   }
 
+  // 创建弹层只显示本次创建的错误，不带出房间列表留下的错误
+  const showCreate = (value: boolean) => {
+    setCreateOpen(value)
+    if (value) setCreateFailed(false)
+  }
   const handleCreateRoom = async (event: FormEvent) => {
     event.preventDefault()
     if (!session || !canCreateRoom) return
     if (!Number.isFinite(maxViewers) || maxViewers < 1 || maxViewers > 100) {
       setError('房间人数必须在 1 到 100 之间')
+      setCreateFailed(true)
       return
     }
     setCreating(true)
+    setCreateFailed(false)
     setError('')
     try {
       const response = await new Promise<{
@@ -131,6 +148,7 @@ export default function App() {
       navigate('/room/' + encodeURIComponent(roomId), { state: { asHost: true, name: roomName.trim() } })
     } catch (createError) {
       setError(statusMessage(createError))
+      setCreateFailed(true)
       setOpeningRoom(null)
     } finally {
       setCreating(false)
@@ -146,9 +164,9 @@ export default function App() {
   if (roomContent && !globalAppearance) return roomContent
 
   const homeProps = {
-    flow, tab, onTab: setTab, ask, onAsk: setAsk, onCancelLogin: cancelLogin, onOpenRoom: handleOpenRoom,
+    flow, resuming, tab, onTab: setTab, ask, onAsk: setAsk, onCancelLogin: cancelLogin, onOpenRoom: handleOpenRoom,
     creation: {
-      open: createOpen, setOpen: setCreateOpen, creating, name: roomName, setName: setRoomName,
+      open: createOpen, setOpen: showCreate, creating, error: createFailed ? error : '', name: roomName, setName: setRoomName,
       password: roomPassword, setPassword: setRoomPassword, maxViewers, setMaxViewers,
       requireApproval, setRequireApproval, mode: roomMode, setMode: setRoomMode,
       screenShare: Boolean(screenShareCapability?.video), submit: handleCreateRoom,

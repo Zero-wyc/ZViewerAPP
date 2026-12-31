@@ -1,15 +1,16 @@
 import type { ConnectionFlow, Room } from '../useConnectionFlow'
+import { autoLoginText } from './connState'
 import { Card, Icon, IconBtn, Page, PillBtn, Row, SmallTitle, Spinner } from './ui'
 
 const MODE_LABELS: Record<string, string> = { 'screen-share': '投屏', 'listen-together': '一起听' }
 
 /** 未登录时“房间”页的空状态；启动恢复会话时停在这里等，不先跳到登录表单。 */
-export function RoomsWaiting({ flow, onConnect }: { flow: ConnectionFlow; onConnect: () => void }) {
-  if (flow.restoring) {
+export function RoomsWaiting({ flow, resuming, onConnect }: { flow: ConnectionFlow; resuming: boolean; onConnect: () => void }) {
+  if (flow.restoring || resuming) {
     const meshing = flow.connectPhase === 'meshing'
     return <Page title="房间" sub="未连接"><section className="mobile-loading" role="status" aria-live="polite">
       <Spinner />
-      <span>{meshing ? '正在组网，完成后自动登录' : '正在恢复上次的连接'}</span>
+      <span>{meshing ? `正在组网，${autoLoginText(flow.username)}` : '正在恢复上次的连接'}</span>
       <small>{flow.serverUrl}</small>
       {meshing && <PillBtn primary onClick={flow.handleDirectMeshLogin}>直接使用原地址恢复</PillBtn>}
     </section></Page>

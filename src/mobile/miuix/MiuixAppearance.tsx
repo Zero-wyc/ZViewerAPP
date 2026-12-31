@@ -6,9 +6,10 @@ import { readGlassEnvironment, resolveGlass } from './glass'
 import { watchKeyboard } from './keyboard'
 import { lookVariables, wallpaperOf } from './look'
 import { LookPage } from './LookPage'
+import { Snacks } from './snack'
 import { Wallpaper } from './Wallpaper'
 
-/** 新界面的最外层：主题属性、壁纸和“外观与背景”页。房间里也用它，未改版的页面沿用新配色。 */
+/** 新界面的最外层：主题属性、壁纸、“外观与背景”页和底部提示。房间里也用它，未改版的页面沿用新配色。 */
 export function MiuixAppearance({ children, global = false, room = false }: { children: ReactNode; global?: boolean; room?: boolean }) {
   const theme = useThemeStore()
   const [systemDark, setSystemDark] = useState(() => window.matchMedia('(prefers-color-scheme: dark)').matches)
@@ -51,5 +52,6 @@ export function MiuixAppearance({ children, global = false, room = false }: { ch
     <Wallpaper />
     {children}
     <LookPage open={open} onClose={() => setOpen(false)} />
+    <Snacks low={room || open} />
   </div>
 }

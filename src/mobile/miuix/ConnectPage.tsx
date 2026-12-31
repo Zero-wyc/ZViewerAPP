@@ -1,7 +1,7 @@
 import { easyTier } from '../../platform/easytier'
 import { readServerPolicy } from '../../platform/serverConnection'
 import type { ConnectionFlow } from '../useConnectionFlow'
-import { connStateOf, type ConnState } from './connState'
+import { autoLoginText, connStateOf, type ConnState } from './connState'
 import { AddressRow, Btn, Card, Icon, IconBtn, InputRow, Note, Page, PickRow, Row, RowMain, Seg, SmallTitle, Spinner, SwitchRow } from './ui'
 
 const MODES = [{ value: 'auto', label: '自动', sub: '优先 HTTPS' }, { value: 'custom', label: '自定义完整地址' }] as const
@@ -16,7 +16,7 @@ function describe(state: ConnState, flow: ConnectionFlow): { icon: keyof typeof 
     case 'idle': return { icon: 'bad', title: '还不能连接', text: '' }
     case 'detecting': return { icon: 'busy', title: '正在检测服务器', text: typed }
     case 'meshing': return { icon: 'busy', title: '正在组网', text: '最多等约 20 秒，也可以直接登录', badge: 'busy' }
-    case 'resume': return { icon: 'busy', title: '正在组网', text: '完成后自动登录，最多等约 20 秒', badge: 'busy' }
+    case 'resume': return { icon: 'busy', title: '正在组网', text: `${autoLoginText(flow.username)}，最多等约 20 秒`, badge: 'busy' }
     case 'restore': return { icon: 'busy', title: '正在恢复上次的连接', text: typed }
     case 'meshok': return { icon: 'ok', title: '组网完成', text: reached, badge: 'done' }
     case 'meshfail': return { icon: 'warn', title: '组网失败，可直接登录', text: `将直接连接 ${actual}，组网会在后台继续重试` }
@@ -41,12 +41,13 @@ function mainButton(state: ConnState, guest: boolean): { text: string; busy?: bo
 }
 
 /** 未登录时“服务器”页的内容。 */
-export function ConnectPage({ flow, onCancelLogin }: { flow: ConnectionFlow; onCancelLogin: () => void }) {
+export function ConnectPage({ flow, resuming, onCancelLogin }: { flow: ConnectionFlow; resuming: boolean; onCancelLogin: () => void }) {
   const state = connStateOf({ ...flow, meshSupported: easyTier.supported() })
   // 恢复会话期间改地址会取消恢复，但不会结束“正在恢复”状态，所以先锁住表单
   const locked = flow.loading || flow.restoring
   const guest = flow.mode === 'guest'
-  const status = describe(state, flow), button = mainButton(state, guest)
+  // 直接用原地址恢复时仍可改填或手动登录，这会取消恢复；没有结果之前不写“服务器可用”
+  const status = describe(resuming ? 'restore' : state, flow), button = mainButton(state, guest)
   const clearError = () => { if (flow.error) flow.setError('') } // 开始改账号密码后，上一次的登录错误不再适用
   const insecure = /^http:/i.test(flow.selectedAddress || flow.serverUrl.trim())
   return <Page title="服务器" sub="未连接" className="is-conn">
@@ -67,10 +68,10 @@ export function ConnectPage({ flow, onCancelLogin }: { flow: ConnectionFlow; onC
       </Card>
       {insecure && <Note>当前地址使用 HTTP，仅建议在局域网内使用；外网请用 HTTPS。</Note>}
       <SmallTitle>登录</SmallTitle>
-      <Seg<'account' | 'guest'> label="登录方式" value={flow.mode} options={[...LOGIN_MODES]} disabled={flow.loading} onChange={flow.setMode} />
+      <Seg<'account' | 'guest'> label="登录方式" value={flow.mode} options={[...LOGIN_MODES]} disabled={locked} onChange={flow.setMode} />
       {guest ? <Card><div className="mx-row"><RowMain title="以 guest 身份进入" sub="可以浏览和加入房间，部分管理功能不可用" /></div></Card> : <Card>
-        <InputRow id="username" title="用户名" placeholder="必填" autoCapitalize="none" autoComplete="username" spellCheck={false} value={flow.username} onChange={event => { clearError(); flow.setUsername(event.target.value) }} />
-        <InputRow id="password" title="密码" placeholder="必填" type={flow.showPassword ? 'text' : 'password'} autoCapitalize="none" autoComplete="current-password" spellCheck={false} value={flow.password}
+        <InputRow id="username" title="用户名" placeholder="必填" autoCapitalize="none" autoComplete="username" spellCheck={false} value={flow.username} disabled={locked} onChange={event => { clearError(); flow.setUsername(event.target.value) }} />
+        <InputRow id="password" title="密码" placeholder="必填" type={flow.showPassword ? 'text' : 'password'} autoCapitalize="none" autoComplete="current-password" spellCheck={false} value={flow.password} disabled={locked}
           onChange={event => { clearError(); flow.cancelPasswordRead(); flow.setPassword(event.target.value) }}
           end={<IconBtn icon={flow.showPassword ? 'visibility_off' : 'visibility'} label={flow.showPassword ? '隐藏密码' : '显示密码'} onClick={() => flow.setShowPassword(!flow.showPassword)} />} />
       </Card>}
