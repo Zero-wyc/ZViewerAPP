@@ -322,7 +322,7 @@ export function CommentPanel({
                 </Space>
               )}
             </div>
-            <Space className="w-full" size="sm">
+            <Space className="comment-composer w-full" size="sm">
               <Input
                 value={input}
                 onChange={(e) => setInput(e.target.value)}

@@ -10,3 +10,9 @@ export function placePopup(from: Edges, width: number, height: number, area: Edg
     origin: `${left ? 0 : 100}% ${up ? 100 : 0}%`,
   }
 }
+
+/** 有弹窗打开时提示放在哪里：上方有空就放屏幕顶部；弹窗接近满屏时放到它的标题栏下面，不挡标题和关闭按钮。 */
+export function placeSnacks(panelTop: number, headerBottom: number, height: number, safeTop: number): number {
+  const top = safeTop + 12
+  return panelTop >= top + height + 8 ? top : headerBottom + 8
+}

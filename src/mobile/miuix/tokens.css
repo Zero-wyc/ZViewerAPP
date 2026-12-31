@@ -61,7 +61,7 @@
   --mx-error: #E94634; --mx-error-container: #FDF6F4;
   --mx-secondary: #E6E6E6;             /* 开关关闭轨道 */
   --mx-secondary-variant: #F0F0F0; --mx-on-secondary-variant: #303030;
-  --mx-disabled-secondary-variant: #F2F2F2; --mx-disabled-text: #B2B2B2;
+  --mx-disabled-secondary-variant: #F2F2F2; --mx-disabled-text: #B2B2B2; --mx-seg-off: #858585; --mx-seg-off-on: #858585;
   --mx-field: #F0F0F0; --mx-on-field: #A9A9A9;
   --mx-tertiary: #EAF2FF; --mx-on-tertiary: #3482FF;
   --mx-surface: #F7F7F7; --mx-surface-rgb: 247,247,247;
@@ -93,7 +93,7 @@ html[data-mobile-appearance-theme="dark"] {
   --mx-error: #F12522; --mx-error-container: #2E0603;
   --mx-secondary: #505050;
   --mx-secondary-variant: #434343; --mx-on-secondary-variant: #D9D9D9;
-  --mx-disabled-secondary-variant: #404040; --mx-disabled-text: #707170;
+  --mx-disabled-secondary-variant: #404040; --mx-disabled-text: #707170; --mx-seg-off: #A0A0A0; --mx-seg-off-on: #BDBDBD;
   --mx-field: #434343; --mx-on-field: #9A9A9A;   /* 源码 #7C7C7C 在 #434343 上对比度不足 3:1，提亮 */
   --mx-tertiary: #2B3B54; --mx-on-tertiary: #4788FF;
   --mx-surface: #000; --mx-surface-rgb: 0,0,0;

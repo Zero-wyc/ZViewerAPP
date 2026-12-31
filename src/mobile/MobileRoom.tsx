@@ -229,7 +229,7 @@ export default function MobileRoom({ roomId, onLeave }: { roomId: string; onLeav
           <button className="mobile-text-button" onClick={leave}>返回房间列表</button>
         </section>
       ) : music ? (
-        <div className="mobile-music-content">
+        <div className="mobile-music-content" data-snack-avoid=".music-widget-bar">
           {requests.map(request => <div className="mobile-approval" key={request.viewerSocketId}>
             <span>{request.username} 申请加入</span>
             <button className="icon-button" aria-label={`批准 ${request.username}`} disabled={approvalBusy !== null} onClick={() => approve(request.viewerSocketId, true)}><Check size={20} /></button>
@@ -255,7 +255,7 @@ export default function MobileRoom({ roomId, onLeave }: { roomId: string; onLeav
               : <WatchTogetherPanel key={`${room.isHost}:${playerKey}`} roomId={roomId} isHost={room.isHost}
                   isWebFullscreen={fullscreen} onToggleWebFullscreen={() => setFullscreen(value => !value)} initialPlayback={playerKey === 'init' ? room.playback : null} />}
           </div></div>
-          <section className="mobile-room-details">
+          <section className="mobile-room-details" data-snack-avoid=".comment-composer">
             <nav className="mobile-room-tabs" aria-label="房间面板" style={{ '--zv-tab-count': mode === 'watch-together' ? 2 : 1, '--zv-tab-index': tab === 'movies' && mode === 'watch-together' ? 1 : 0 } as CSSProperties}>
               <button aria-selected={tab === 'chat'} onClick={() => setTab('chat')}><MessageCircle size={18} />聊天</button>
               {mode === 'watch-together' && <button aria-selected={tab === 'movies'} onClick={() => setTab('movies')}><Film size={18} />片单</button>}

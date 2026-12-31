@@ -192,6 +192,8 @@ export interface ConfirmModalProps extends Omit<ModalProps, 'footer'> {
   onOk?: () => void
   onCancel?: () => void
   confirmLoading?: boolean
+  /** 删除等不能撤销的操作：确认按钮用红色 */
+  danger?: boolean
 }
 
 export function ConfirmModal({
@@ -200,6 +202,7 @@ export function ConfirmModal({
   onOk,
   onCancel,
   confirmLoading,
+  danger = false,
   ...modalProps
 }: ConfirmModalProps) {
   return (
@@ -215,7 +218,7 @@ export function ConfirmModal({
             {cancelText}
           </Button>
           <Button
-            variant="primary"
+            variant={danger ? 'danger' : 'primary'}
             onClick={onOk}
             loading={confirmLoading}
             disabled={confirmLoading}

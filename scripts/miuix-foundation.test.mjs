@@ -314,3 +314,42 @@ test('every upstream dialog and menu takes back, Escape and the solid style from
   assert.doesNotMatch(bridge.replace(/\/\*[\s\S]*?\*\//g, ''), /color-mix\(/, 'WebView 109 drops color-mix()')
   assert.match(bridge, /--zv-scrim-filter: none/)
 })
+
+test('a snack button runs once, choices are not pushed out, and dismissing twice is a no-op', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const { snack, dismiss, currentSnacks } = await load('mobile/miuix/snackStore.ts', { globals: { setTimeout, clearTimeout } })
+  snack('仍要添加吗？', { duration: 8000, actions: [{ label: '添加', onClick() {} }, { label: '取消', onClick() {} }] })
+  snack('一'); snack('二')
+  assert.deepEqual([...currentSnacks()].map(entry => entry.text), ['仍要添加吗？', '一', '二'])
+  const { id } = currentSnacks()[0]
+  assert.equal(dismiss(id), true)
+  assert.equal(dismiss(id), false, 'a second tap during the exit does nothing')
+  t.mock.timers.tick(220)
+  assert.equal(dismiss(id), false)
+  assert.equal(currentSnacks().length, 2)
+  t.mock.timers.tick(10_000)
+  t.mock.timers.tick(10_000)
+  assert.equal(currentSnacks().length, 0)
+})
+
+test('snacks sit above a short dialog and below the header of a nearly full one', async () => {
+  const { placeSnacks } = await load('mobile/miuix/placement.ts')
+  assert.equal(placeSnacks(400, 460, 48, 36), 48)
+  assert.equal(placeSnacks(60, 118, 48, 36), 126, 'the title and the close button stay reachable')
+  assert.equal(placeSnacks(116, 170, 48, 36), 48, 'exactly enough room')
+})
+
+test('dialogs leave the open list as soon as they start closing; menus and full pages never enter it', async () => {
+  const { addPanel, topPanel, watchPanels } = await load('mobile/miuix/openPanels.ts')
+  const panel = selector => ({ matches: query => selector !== '' && query.includes(selector) })
+  let changes = 0
+  const stop = watchPanels(() => { changes += 1 })
+  const first = panel(''), second = panel('')
+  const removeFirst = addPanel(first), removeSecond = addPanel(second)
+  addPanel(panel('[role="menu"]')); addPanel(panel('[data-page]')); addPanel(null)
+  assert.equal(topPanel(), second)
+  removeSecond(); assert.equal(topPanel(), first)
+  removeFirst(); assert.equal(topPanel(), undefined)
+  assert.equal(changes, 4)
+  stop()
+})

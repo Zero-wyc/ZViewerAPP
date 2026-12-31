@@ -150,7 +150,7 @@ html[data-mobile-appearance-theme="light"] .mx-field input::placeholder { color:
 html[data-mobile-appearance-theme="dark"] .mx-sheet .mx-seg i { background: #5a5a5a; }
 .mx-seg button::after { content: ""; position: absolute; inset: -5px 0; } /* 点击区占满底槽的高度 */
 .mx-seg button { position: relative; flex: 1; min-height: 32px; padding: 2px 0; text-align: center; font-size: var(--mx-fs-body1); color: var(--mx-text-summary); }
-.mx-seg button:disabled, .mx-seg button[aria-pressed="true"]:disabled { color: var(--mx-disabled-text); }
+.mx-seg button:disabled { color: var(--mx-seg-off); } .mx-seg button[aria-pressed="true"]:disabled { color: var(--mx-seg-off-on); } /* 对比度不低于 3:1 */
 .mx-seg button[aria-selected="true"], .mx-seg button[aria-pressed="true"] { color: var(--mx-text); font-weight: var(--mx-fw-medium); }
 
 /* ---------- 玻璃：三档 ---------- */
@@ -249,7 +249,7 @@ html[data-mobile-appearance-theme="light"] .mx-dialog.mx-glass .mx-field, html[d
 html[data-mobile-appearance-theme="dark"] .mx-dialog.mx-glass .mx-field, html[data-mobile-appearance-theme="dark"] .mx-dialog.mx-glass .mx-btn:not(.is-primary):not(.is-danger) { background: rgba(255,255,255,.13); }
 
 /* 提示（Snackbar）圆角 16、内距 12、最小高 48 */
-.mx-snacks { position: absolute; z-index: 90; left: calc(12px + var(--safe-left)); right: calc(12px + var(--safe-right)); bottom: calc(var(--safe-bottom) + var(--snack-b, 12px)); display: flex; flex-direction: column; gap: 8px; max-width: 440px; margin: 0 auto; pointer-events: none; }
+.mx-snacks { scroll-padding-top: var(--safe-top); position: absolute; z-index: 90; left: calc(12px + var(--safe-left)); right: calc(12px + var(--safe-right)); bottom: calc(var(--safe-bottom) + var(--snack-b, 12px)); display: flex; flex-direction: column; gap: 8px; max-width: 440px; margin: 0 auto; pointer-events: none; }
 .mx-snack { display: flex; align-items: center; min-height: 48px; gap: 8px; padding: 12px; border-radius: var(--mx-r-ctl); background: var(--mx-snack); color: var(--mx-on-snack); font-size: 15px; font-weight: var(--mx-fw-medium); overflow-wrap: anywhere; animation: mx-snack var(--mx-t-dialog-in) var(--mx-e-dialog-in) backwards; }
 .mx-snack[data-out="1"] { opacity: 0; transition: opacity .2s; }
 .mx-snack[data-live="1"] { pointer-events: auto; } /* 只有带按钮的提示才接收点击，其余不挡住下面的操作 */
@@ -258,7 +258,7 @@ html[data-mobile-appearance-theme="dark"] .mx-dialog.mx-glass .mx-field, html[da
 .mx-snack button { position: relative; flex: none; min-height: 26px; padding: 0 12px; border-radius: 13px; background: var(--mx-primary); color: #fff; font-size: 15px; }
 .mx-snack button::after { content: ""; position: absolute; inset: -11px -8px; } /* 视觉 26 高，点击区补到 48 */
 .mx-snack .mx-snack-close { padding: 0; background: none; color: inherit; }
-.mx-snacks[data-top="1"] { top: calc(var(--safe-top) + 12px); bottom: auto; }
+.mx-snack button[data-plain] { background: none; color: inherit; } /* 只有第一个是主按钮 */
 .mx-snacks[data-top="1"] .mx-snack { animation-name: mx-snack-top; }
 @keyframes mx-snack { from { transform: translateY(120%); } }
 @keyframes mx-snack-top { from { transform: translateY(-120%); } }

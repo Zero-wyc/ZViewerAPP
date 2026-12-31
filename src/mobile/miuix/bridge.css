@@ -45,6 +45,7 @@ html[data-ui="miuix"][data-mobile-appearance-theme="light"] {
   --zv-btn2-bg: rgba(0,0,0,.07); --zv-btn2-fg: #303030;
   --zv-seg-on: #fff; --zv-track: rgba(0,0,0,.13);
   --zv-tint-blue: rgba(52,130,255,.13); --zv-ink-blue: #1C5FCB; --zv-tint-warn: rgba(224,138,0,.16); --zv-ink-warn: #8A5200;
+  --zv-tint-ok: rgba(30,150,80,.14); --zv-ink-ok: #17703C;
   --zv-tint-bad: rgba(233,70,52,.13); --zv-ink-bad: #B92C1C; --zv-tint-violet: rgba(122,96,214,.14); --zv-ink-violet: #5B43B5;
 }
 /* 播放器始终是深色底，里面的组件跟着用深色的一套 */
@@ -54,10 +55,11 @@ html[data-ui="miuix"] .app-shell-room .mobile-player:not(:has(.mobile-screen-sha
   --zv-btn2-bg: rgba(255,255,255,.14); --zv-btn2-fg: rgba(255,255,255,.88);
   --zv-seg-on: #5a5a5a; --zv-track: rgba(255,255,255,.24);
   --zv-tint-blue: rgba(71,136,255,.22); --zv-ink-blue: #8DB8FF; --zv-tint-warn: rgba(240,165,48,.2); --zv-ink-warn: #F3B758;
+  --zv-tint-ok: rgba(70,200,120,.2); --zv-ink-ok: #7FDBA2;
   --zv-tint-bad: rgba(241,70,52,.24); --zv-ink-bad: #FF9A8F; --zv-tint-violet: rgba(150,125,240,.24); --zv-ink-violet: #C3B4FF;
 }
 html[data-ui="miuix"] .app-shell-room .mobile-player:not(:has(.mobile-screen-share-host)) {
-  --mx-press: rgba(255,255,255,.141); --mx-slider-bg: rgba(255,255,255,.2); --mx-secondary: #505050; --mx-disabled-text: #8a8a8a;
+  --mx-press: rgba(255,255,255,.141); --mx-slider-bg: rgba(255,255,255,.2); --mx-secondary: #505050; --mx-disabled-text: #8a8a8a; --mx-seg-off: #A0A0A0; --mx-seg-off-on: #BDBDBD;
 }
 
 /* 按钮。颜色经变量传给组件，调用方自己写的 style 仍然优先 */
@@ -73,6 +75,9 @@ html[data-ui="miuix"] [data-zv-btn]:is(:hover, :active) { transform: none; filte
 html[data-ui="miuix"] [data-zv-btn]::before { content: ""; position: absolute; inset: 0; border-radius: inherit; background: var(--mx-press); opacity: 0; transition: opacity .3s .2s; pointer-events: none; }
 html[data-ui="miuix"] [data-zv-btn]:not(:disabled):active::before { opacity: 1; transition: opacity .1s; }
 html[data-ui="miuix"] [data-zv-btn][data-size="sm"]::after { content: ""; position: absolute; inset: -6px 0; } /* 视觉 32 高，点击区补到 44 */
+/* 只有图标的小按钮直接占 44，不靠伪元素外扩，相邻两个的点击区不会重叠 */
+html[data-ui="miuix"] [data-zv-btn][data-size="sm"][data-icon] { min-width: 44px; min-height: 44px; }
+html[data-ui="miuix"] [data-zv-btn][data-size="sm"][data-icon]::after { display: none; }
 html[data-ui="miuix"] [data-zv-btn]:disabled { opacity: 1; }
 html[data-ui="miuix"] [data-zv-btn="primary"]:disabled { --zv-btn-bg: var(--mx-disabled-primary); --zv-btn-fg: var(--mx-on-disabled-primary); }
 html[data-ui="miuix"] [data-zv-btn]:is([data-zv-btn="secondary"], [data-zv-btn="ghost"]):disabled { --zv-btn-fg: var(--mx-disabled-text); }
@@ -98,7 +103,10 @@ html[data-ui="miuix"] button[data-zv-input]:not(:disabled):active, html[data-ui=
 /* 开关、滑块、分段 */
 html[data-ui="miuix"] .zv-switch input:not(:checked) + .mx-switch { background: var(--zv-track); }
 .zv-switch:not([data-off]):active .mx-switch::after { scale: 1.127; }
+.zv-switch { position: relative; }
+.zv-switch::after { content: ""; position: absolute; left: 0; right: 0; top: 50%; height: max(44px, 100%); transform: translateY(-50%); } /* 视觉 28 高，点击区 44 */
 .zv-switch[data-off] { cursor: not-allowed; }
+.zv-eye::after { content: ""; position: absolute; inset: -10px; }
 .zv-switch input:focus-visible + .mx-switch { outline: 2px solid var(--mx-primary); outline-offset: 2px; }
 .zv-slider .mx-slider[data-off] { pointer-events: none; }
 .zv-slider .mx-slider[data-off] i { background: var(--mx-disabled-primary); }
@@ -116,7 +124,8 @@ html[data-ui="miuix"] .zen-card::after { display: none; }
 /* 标签 */
 html[data-ui="miuix"] [data-zv-tag] { --zv-tag-bg: var(--zv-field); border-color: transparent; background: var(--zv-tag-bg); color: var(--appearance-text); font-weight: var(--mx-fw-medium); transition: none; }
 html[data-ui="miuix"] [data-zv-tag]:hover { transform: none; }
-html[data-ui="miuix"] [data-zv-tag]:is([data-zv-tag="primary"], [data-zv-tag="success"], [data-zv-tag="cyan"]) { --zv-tag-bg: var(--zv-tint-blue); color: var(--zv-ink-blue); }
+html[data-ui="miuix"] [data-zv-tag]:is([data-zv-tag="primary"], [data-zv-tag="cyan"]) { --zv-tag-bg: var(--zv-tint-blue); color: var(--zv-ink-blue); }
+html[data-ui="miuix"] [data-zv-tag][data-zv-tag="success"] { --zv-tag-bg: var(--zv-tint-ok); color: var(--zv-ink-ok); }
 html[data-ui="miuix"] [data-zv-tag][data-zv-tag="warning"] { --zv-tag-bg: var(--zv-tint-warn); color: var(--zv-ink-warn); }
 html[data-ui="miuix"] [data-zv-tag][data-zv-tag="danger"] { --zv-tag-bg: var(--zv-tint-bad); color: var(--zv-ink-bad); }
 html[data-ui="miuix"] [data-zv-tag][data-zv-tag="purple"] { --zv-tag-bg: var(--zv-tint-violet); color: var(--zv-ink-violet); }
@@ -137,6 +146,8 @@ html[data-ui="miuix"][data-mobile-appearance-theme="light"] .secondary-panel > .
 html[data-ui="miuix"][data-mobile-appearance-theme="dark"] .secondary-panel > .mx-glass.is-popup.is-solid, html[data-ui="miuix"][data-mobile-appearance-theme="dark"][data-glass="solid"] .secondary-panel > .mx-glass.is-popup { background: #1C1C1C !important; }
 /* 弹层里的内容不再各自模糊 */
 html[data-ui="miuix"] .secondary-panel > .mx-glass :is(.glass, .glass-strong, .glass-card, [class*="backdrop-blur"]) { border-color: transparent; -webkit-backdrop-filter: none; backdrop-filter: none; }
+/* 纯色档：上游的抽屉和卡片自带模糊，一起去掉 */
+html[data-ui="miuix"][data-glass="solid"] .secondary-panel > .mx-glass { -webkit-backdrop-filter: none; backdrop-filter: none; }
 html[data-ui="miuix"] .secondary-panel > .zv-dialog { padding: 16px; border-radius: var(--mx-r-dialog); }
 html[data-ui="miuix"] .secondary-panel > .zv-sheet { border-radius: var(--mx-r-sheet) var(--mx-r-sheet) 0 0; max-height: 88%; }
 html[data-ui="miuix"] .zv-sheet-drag { padding: 0 12px; }

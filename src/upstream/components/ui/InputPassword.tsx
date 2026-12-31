@@ -45,7 +45,8 @@ export const InputPassword = forwardRef<HTMLInputElement, InputPasswordProps>(
           <button
             type="button"
             onClick={() => setVisible((v) => !v)}
-            className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1 text-[var(--md-sys-color-on-surface-variant)] hover:bg-[var(--md-sys-color-surface-container)] hover:text-[var(--md-sys-color-on-surface)]"
+            aria-label={visible ? '隐藏密码' : '显示密码'}
+            className="zv-eye absolute right-2 top-1/2 -translate-y-1/2 rounded p-1 text-[var(--md-sys-color-on-surface-variant)] hover:bg-[var(--md-sys-color-surface-container)] hover:text-[var(--md-sys-color-on-surface)]"
             tabIndex={-1}
           >
             {visible ? (

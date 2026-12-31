@@ -78,9 +78,10 @@ Client-only edits inside `src/upstream/` must be kept when syncing upstream:
 | `components/ui/Input.tsx`, `InputNumber.tsx`, `InputPassword.tsx` | `data-zv-input` hook, `aria-invalid`, `zv-label` |
 | `components/ui/Switch.tsx`, `Slider.tsx`, `SegmentedToggle.tsx`, `Spinner.tsx` | Drawn with the Miuix markup (`mx-switch`, `mx-slider`, `Seg`, `mx-spin`) |
 | `components/ui/Select.tsx`, `Dropdown.tsx` | Menu is the shared `Popup`; `Dropdown` wraps `Select` |
-| `components/ui/Modal.tsx` | Back, Escape, scroll lock, focus and the solid style come from `miuix/layers.tsx`; header, scrim and padding hooks; closing keeps the last content |
+| `components/ui/Modal.tsx` | Back, Escape, scroll lock, focus and the solid style come from `miuix/layers.tsx`; `ConfirmModal` takes an optional `danger`; header, scrim and padding hooks; closing keeps the last content |
 | `components/ui/Tag.tsx` | `data-zv-tag` hook, `--zv-tag-bg` |
 | `components/ui/message.ts` | Uses the client snackbar when its container is mounted, otherwise the original toast |
+| `modules/mounts/MountManager.tsx` | Delete confirmation passes `danger` |
 
 Props of these components are unchanged; `scripts/miuix-foundation.test.mjs` checks
 the contract. Their look lives in the last section of `miuix/bridge.css`. `Card.tsx`

@@ -107,7 +107,7 @@ export function Button({
   }
 
   const sizes = {
-    sm: 'h-8 shrink-0 px-3 py-1.5 text-sm leading-tight',
+    sm: 'min-h-8 shrink-0 px-3 py-1.5 text-sm leading-tight',
     md: 'min-h-11 shrink-0 px-4 py-2 text-sm leading-tight',
     lg: 'min-h-12 shrink-0 px-5 py-2.5 text-base leading-tight',
   }
@@ -117,6 +117,7 @@ export function Button({
       ref={buttonRef}
       data-zv-btn={variant}
       data-size={size}
+      data-icon={children == null && (icon || loading) ? '' : undefined}
       className={cn(
         baseStyles,
         sizes[size],

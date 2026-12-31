@@ -28,7 +28,7 @@ export function LookPage({ open, onClose }: { open: boolean; onClose: () => void
   }, [open])
   useOverlay(open, onClose, root)
   if (!mounted && !open) return null
-  return createPortal(<section ref={root} tabIndex={-1} className="mx-root mx-page" data-anim={open ? 'in' : 'out'} role="dialog" aria-modal="true" aria-label="外观与背景">
+  return createPortal(<section ref={root} tabIndex={-1} data-page="" className="mx-root mx-page" data-anim={open ? 'in' : 'out'} role="dialog" aria-modal="true" aria-label="外观与背景">
     <Wallpaper />
     <Page title="外观与背景" back={onClose}><LookSettings /></Page>
   </section>, document.body)

@@ -246,6 +246,7 @@ export default function MountManager() {
       />
 
       <ConfirmModal
+        danger
         open={!!deleteTarget}
         onClose={() => setDeleteTarget(null)}
         title="确认删除"

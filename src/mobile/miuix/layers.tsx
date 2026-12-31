@@ -6,6 +6,7 @@ import { lockBodyScroll } from '@/components/ui/bodyScrollLock'
 import { usePortalHost } from '@/lib/portal-host'
 import { isOverVideo } from './glass'
 import { ICONS } from './icons'
+import { addPanel } from './openPanels'
 import { placePopup } from './placement'
 
 const EXIT_MS = 420
@@ -28,12 +29,14 @@ export function useOverlay(open: boolean, onClose: () => void, root: RefObject<H
     }
     document.addEventListener('keydown', onKeyDown, true)
     const node = root.current
+    const removePanel = addPanel(node?.matches('[role]') ? node : node?.querySelector<HTMLElement>('[role]') ?? null)
     if (node?.contains(document.activeElement)) return release // 内容里的输入框已经自动获得焦点
     const focus = node?.querySelector<HTMLElement>('[data-autofocus]') ?? (node?.matches('[role]') ? node : node?.querySelector<HTMLElement>('[role]'))
     focus?.focus({ preventScroll: true })
     return release
     function release() {
       remove()
+      removePanel()
       unlock()
       document.removeEventListener('keydown', onKeyDown, true)
       if (opener?.isConnected && !root.current?.contains(opener)) opener.focus({ preventScroll: true })
@@ -44,7 +47,15 @@ export function useOverlay(open: boolean, onClose: () => void, root: RefObject<H
 /** 弹层的材质：压在视频上时用纯色档。下拉、底部弹层、对话框和上游的 Modal 都从这里取，各自不再判断。 */
 export function useLayerSolid(open: boolean): string {
   const [solid, setSolid] = useState('')
-  useLayoutEffect(() => { if (open) setSolid(isOverVideo() ? ' is-solid' : '') }, [open])
+  useLayoutEffect(() => {
+    if (!open) return
+    const update = () => setSolid(isOverVideo() ? ' is-solid' : '')
+    update()
+    // 弹层开着时也可能切换房间模式（房间抽屉里就能切），要跟着变
+    const mode = new MutationObserver(update)
+    mode.observe(document.body, { attributes: true, attributeFilter: ['data-room-mode'], subtree: true })
+    return () => mode.disconnect()
+  }, [open])
   return solid
 }
 
@@ -84,11 +95,12 @@ export function Popup({ open, anchor, items, fit, onClose }: { open: boolean; an
   // 每次打开都重新定位，包括退场途中再次打开；旋转屏幕或键盘收起后跟着移动
   useLayoutEffect(() => {
     if (!open) return
+    const view = window.visualViewport // 有的平台键盘弹出、收起只改变可视区域，不触发窗口的 resize
     const place = () => {
       const node = panel.current, from = anchor.current?.getBoundingClientRect()
       if (!node?.parentElement || !from) return
       const safe = getComputedStyle(node.parentElement), inset = (value: string) => (parseFloat(value) || 0) + POPUP_MARGIN // .mx-layer 的内边距就是安全区
-      const area = { left: inset(safe.paddingLeft), right: window.innerWidth - inset(safe.paddingRight), top: inset(safe.paddingTop), bottom: window.innerHeight - inset(safe.paddingBottom) }
+      const area = { left: inset(safe.paddingLeft), right: window.innerWidth - inset(safe.paddingRight), top: (view?.offsetTop ?? 0) + inset(safe.paddingTop), bottom: (view ? view.offsetTop + view.height : window.innerHeight) - inset(safe.paddingBottom) }
       if (fit) {
         const room = area.right - area.left, own = Math.min(room, Math.max(POPUP_MIN_WIDTH, from.width))
         node.style.minWidth = `${own}px`
@@ -105,7 +117,13 @@ export function Popup({ open, anchor, items, fit, onClose }: { open: boolean; an
     const list = panel.current?.firstElementChild as HTMLElement | null, current = list?.querySelector<HTMLElement>('[aria-checked="true"]')
     if (list && current) list.scrollTop = current.offsetTop - (list.clientHeight - current.offsetHeight) / 2
     window.addEventListener('resize', place)
-    return () => window.removeEventListener('resize', place)
+    view?.addEventListener('resize', place)
+    view?.addEventListener('scroll', place)
+    return () => {
+      window.removeEventListener('resize', place)
+      view?.removeEventListener('resize', place)
+      view?.removeEventListener('scroll', place)
+    }
   }, [open, items.length])
   return <Layer open={open} onClose={onClose}>{solid => <>
     <div className="mx-popup-close" onClick={onClose} />
