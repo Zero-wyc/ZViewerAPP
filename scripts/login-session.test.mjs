@@ -113,6 +113,8 @@ async function appHost(storedSession, options = {}) {
     useCallback: fn => expanding ? fn : holder(() => fn),
     useRef: value => expanding ? { current: value } : holder(() => ({ current: value })),
     useId: () => 'fixture-id', createPortal: node => node,
+    useSyncExternalStore: (subscribe, read) => read(),
+    useThemeStore: () => ({ mode: 'light' }),
     useState: initial => {
       if (expanding) return [typeof initial === 'function' ? initial() : initial, () => {}]
       const index = cursor
@@ -235,7 +237,8 @@ async function appHost(storedSession, options = {}) {
     console,
     fetch: fetchImplementation,
     Headers, Response, AbortController, AbortSignal, URL, TypeError,
-    Event: globalThis.Event, window: windowShim,
+    Event: globalThis.Event, window: windowShim, document: { body: {} },
+    setTimeout: windowShim.setTimeout, clearTimeout: windowShim.clearTimeout,
   })
 
   const realComponents = new Set()
@@ -298,9 +301,10 @@ async function appHost(storedSession, options = {}) {
     return tree
   }
   // 界面组件按它实际渲染出的内容查找；其他元素除了 children，也查看放在别的属性里的元素（如行尾按钮）。
-  function find(predicate, tree = render()) {
+  const find = (predicate, tree = render()) => search(predicate, tree)
+  function search(predicate, tree) {
     if (Array.isArray(tree)) {
-      for (const item of tree) { const found = find(predicate, item); if (found) return found }
+      for (const item of tree) { const found = search(predicate, item); if (found) return found }
       return
     }
     if (!tree || typeof tree !== 'object' || !tree.props) return
@@ -309,11 +313,10 @@ async function appHost(storedSession, options = {}) {
       let output
       expanding += 1
       try { output = tree.type(tree.props) } finally { expanding -= 1 }
-      return find(predicate, output)
+      return search(predicate, output)
     }
     for (const value of Object.values(tree.props)) {
-      if (!value || typeof value !== 'object') continue
-      const found = find(predicate, value)
+      const found = search(predicate, value)
       if (found) return found
     }
   }
@@ -342,10 +345,14 @@ async function appHost(storedSession, options = {}) {
       timers.clear()
     },
     setPath: pathname => { options.pathname = pathname },
-    field: id => find(n => n.props.id === id)?.props,
-    change: (id, value) => find(n => n.props.id === id).props.onChange({ target: { value } }),
+    field: id => find(n => typeof n.type === 'string' && n.props.id === id)?.props,
+    change: (id, value) => find(n => typeof n.type === 'string' && n.props.id === id).props.onChange({ target: { value } }),
     submit: () => find(n => n.type === 'form').props.onSubmit({ preventDefault() {} }),
-    logout: () => find(n => n.props['aria-label'] === '更换服务器').props.onClick(),
+    openTab: value => find(n => n.type === 'button' && n.props['data-tab'] === value).props.onClick(),
+    clickRow: title => find(n => n.type === 'button' && find(item => item.props.className === 'mx-row-t' && item.props.children === title, n)).props.onClick(),
+    clickText: text => find(n => n.type === 'button' && [n.props.children].flat().includes(text))?.props.onClick(),
+    logout() { this.openTab('server'); this.clickRow('断开并更换服务器'); this.clickText('断开') },
+    async loginDirectly() { this.clickText('直接登录'); await settle(0) },
     togglePassword: () => find(n => n.props['aria-label'] === '显示密码').props.onClick(),
     openCandidates: () => clickLabel('选择已保存的服务器'),
     selectCandidate: url => find(n => n.props.className === 'server-candidate-main' && n.props.children[0].props.children === url).props.onClick(),
@@ -479,17 +486,17 @@ test('a candidate login uses the isolated original transport and can be retried'
   assert.equal(app.user, null)
   const blocked = app.submitButton()
   assert.equal(blocked.disabled, false)
-  assert.ok(blocked.children.includes('连接并检测'), 'channel failure falls back to connect and detect')
+  assert.ok(blocked.children.includes('重新检测'), 'channel failure falls back to connect and detect')
   fail = false
   await app.submit()
   await app.settle(650)
   assert.equal(app.submitButton().disabled, false)
-  assert.ok(app.submitButton().children.includes('登录并选择房间'))
+  assert.ok(app.submitButton().children.includes('登录'))
   await app.submit()
   assert.ok(app.user)
 })
 
-test('a failed detection shows 连接并检测 and the button retries detection', async t => {
+test('a failed detection shows 重新检测 and the button retries detection', async t => {
   let fail = true
   const app = await appHost(undefined, {
     selectServer: (...args) => fail ? Promise.reject(new TypeError('channel down')) : Promise.resolve(args[0]),
@@ -499,7 +506,7 @@ test('a failed detection shows 连接并检测 and the button retries detection'
   await app.settle(650)
   let button = app.submitButton()
   assert.equal(button.disabled, false)
-  assert.ok(button.children.includes('连接并检测'))
+  assert.ok(button.children.includes('重新检测'))
   assert.equal(app.message(), '无法连接服务器，请检查地址、网络或跨域设置')
   assert.equal(app.checked.length, 1)
 
@@ -512,7 +519,7 @@ test('a failed detection shows 连接并检测 and the button retries detection'
   await app.settle(650)
   button = app.submitButton()
   assert.equal(button.disabled, false)
-  assert.ok(button.children.includes('登录并选择房间'))
+  assert.ok(button.children.includes('登录'))
   assert.equal(app.checked.length, 2)
 })
 
@@ -658,7 +665,7 @@ test('typing an address auto-detects (with 检测中) then unlocks login with no
   await app.settle(650)
   const ready = app.submitButton()
   assert.equal(ready.disabled, false)
-  assert.ok(ready.children.includes('登录并选择房间'))
+  assert.ok(ready.children.includes('登录'))
   assert.equal(app.badge(), undefined)
   assert.equal(app.checked.length, 1)
   assert.deepEqual(app.checked[0], ['https://fixture.invalid', 'auto', false])
@@ -697,11 +704,12 @@ test('auto mesh runs before login: 组网中 keeps a direct-login entry, 组网�
   await app.settle(650)
   // EasyTier 启动仍被挂起：处于组网中。
   let button = app.submitButton()
-  assert.equal(button.disabled, false)
+  assert.equal(button.disabled, true)
   assert.ok(button.children.includes('组网中'))
+  assert.ok(app.find(n => n.type === 'button' && [n.props.children].flat().includes('直接登录')), 'the direct entry replaces submitting while meshing')
   const badge = app.badge()
-  assert.ok(badge && badge.props.children === '自动组网')
-  await app.submit()
+  assert.ok(badge && badge.props.children === '正在组网')
+  await app.loginDirectly()
   assert.equal(app.calls, 0, 'missing credentials still prevent direct login')
   assert.ok(app.guestAuthCalls >= 1, 'hint uses a temporary guest token when not logged in')
   assert.equal(fake.calls.start.length, 1)
@@ -714,12 +722,14 @@ test('auto mesh runs before login: 组网中 keeps a direct-login entry, 组网�
   await app.settle(0)
   button = app.submitButton()
   assert.equal(button.disabled, false)
-  assert.ok(button.children.includes('登录并选择房间'))
+  assert.ok(button.children.includes('登录'))
+  assert.equal(app.message(), '请输入用户名和密码')
+  app.change('username', 'fixture')
+  app.change('password', 'fixture-password')
+  assert.equal(app.message(), undefined, 'editing the credentials clears the stale login error')
   assert.equal(app.badge().props.children, '组网完成')
   assert.ok(app.badge().props.className.includes('is-done'))
 
-  app.change('username', 'fixture')
-  app.change('password', 'fixture-password')
   await app.submit()
   assert.equal(app.calls, 1)
    assert.equal(app.logins[0][0], 'https://fixture.invalid/api/auth/login')
@@ -744,8 +754,8 @@ test('mesh completion inside a room defers the channel switch until leaving the 
   app.change('username', 'fixture')
   app.change('password', 'fixture-password')
   await app.settle(650)
-  await app.submit()
-  await app.settle(0)
+  await app.loginDirectly()
+  assert.ok(app.user, 'direct login works while meshing')
   app.setPath('/room/fixture-room')
   releaseStart()
   await app.settle(0)
@@ -762,7 +772,7 @@ test('server advertising mesh without native support shows no badge and logs in 
   await app.settle(650)
   assert.equal(app.badge(), undefined)
   assert.equal(app.submitButton().disabled, false)
-  assert.ok(app.submitButton().children.includes('登录并选择房间'))
+  assert.ok(app.submitButton().children.includes('登录'))
   assert.deepEqual(app.checked, [['https://fixture.invalid', 'auto', false]])
 })
 
@@ -805,7 +815,7 @@ test('mesh fallback unlocks direct tunnel login after bounded failures', async t
   await sleep(20_500)
   await app.settle(0)
   assert.equal(app.submitButton().disabled, false)
-  assert.ok(app.submitButton().children.includes('登录并选择房间'))
+  assert.ok(app.submitButton().children.includes('直接登录'))
   assert.ok(hintReads >= 3)
   app.change('username', 'fixture')
   app.change('password', 'fixture-password')
@@ -869,16 +879,17 @@ test('mesh failure self-heals: it retries automatically and only then enables �
   await app.settle(650)
   // 第一次组网信息未就绪：进入自动重试，用户无需操作。
   let button = app.submitButton()
-  assert.equal(button.disabled, false)
+  assert.equal(button.disabled, true)
   assert.ok(button.children.includes('组网中'))
+  assert.ok(app.find(n => n.type === 'button' && [n.props.children].flat().includes('直接登录')), 'the direct entry replaces submitting while meshing')
   assert.equal(fake.calls.start.length, 0)
-  assert.equal(app.badge().props.children, '自动组网')
+  assert.equal(app.badge().props.children, '正在组网')
 
   await sleep(5300)
   await app.settle(0)
   button = app.submitButton()
   assert.equal(fake.calls.start.length, 1)
-  assert.ok(button.children.includes('登录并选择房间'))
+  assert.ok(button.children.includes('登录'))
   assert.equal(button.disabled, false)
   assert.equal(app.badge().props.children, '组网完成')
   assert.ok(hintReads >= 2)
@@ -911,16 +922,17 @@ test('after 组网完成 a dropped mesh heals itself back to 组网完成', asyn
   await sleep(3300)
   await app.settle(0)
   let button = app.submitButton()
-  assert.equal(button.disabled, false)
+  assert.equal(button.disabled, true)
   assert.ok(button.children.includes('组网中'))
-  assert.equal(app.badge().props.children, '自动组网')
+  assert.ok(app.find(n => n.type === 'button' && [n.props.children].flat().includes('直接登录')), 'the direct entry replaces submitting while meshing')
+  assert.equal(app.badge().props.children, '正在组网')
   assert.equal(app.badge().props.className.includes('is-done'), false)
 
   await sleep(5400)
   await app.settle(0)
   button = app.submitButton()
   assert.equal(button.disabled, false)
-  assert.ok(button.children.includes('登录并选择房间'))
+  assert.ok(button.children.includes('登录'))
   assert.equal(app.badge().props.children, '组网完成')
   assert.equal(fake.calls.start.length, 2)
 })
@@ -1005,8 +1017,8 @@ test('after logout the connect page re-meshes and the login button becomes usabl
   t.after(() => app.cleanup())
   app.change('server-url', 'https://fixture.invalid')
   await app.settle(650)
-  assert.ok(app.submitButton().children.includes('登录并选择房间'))
-  app.find(n => n.type === 'button' && Array.isArray(n.props.children) && n.props.children.includes('游客进入')).props.onClick()
+  assert.ok(app.submitButton().children.includes('登录'))
+  app.clickText('游客')
   await app.settle(0)
   await app.submit()
   await app.settle(0)
@@ -1057,7 +1069,7 @@ test('a blocked native start cannot delay the hard deadline or the original chan
   assert.ok(app.submitButton().children.includes('组网中'))
   const before = app.nativeUrl('https://fixture.invalid/api/rooms')
   await app.settle(100)
-  assert.ok(app.submitButton().children.includes('登录并选择房间'))
+  assert.ok(app.submitButton().children.includes('直接登录'))
   app.change('username', 'manual')
   app.change('password', 'manual-password')
   await app.submit()
@@ -1076,10 +1088,10 @@ test('one click re-detects after a login network failure past the mesh deadline'
   app.change('username', 'fixture'); app.change('password', 'fixture-password')
   await app.settle(650)
   await app.settle(120)
-  assert.ok(app.submitButton().children.includes('登录并选择房间'))
+  assert.ok(app.submitButton().children.includes('直接登录'))
   await app.submit()
   await app.settle(0)
-  assert.ok(app.submitButton().children.includes('连接并检测'))
+  assert.ok(app.submitButton().children.includes('重新检测'))
   assert.equal(app.checked.length, 1)
   await app.submit()
   await app.settle(650)
@@ -1304,4 +1316,116 @@ test('hint renewal carries the renewed account into startup restore without a sa
   assert.equal(app.tokens, 'renewed-account')
   assert.equal(app.calls, 0)
   assert.equal(app.guestAuthCalls, 0)
+})
+
+test('disconnecting asks first; cancelling keeps the session', async t => {
+  const app = await appHost()
+  t.after(() => app.cleanup())
+  app.change('server-url', 'https://fixture.invalid')
+  app.change('username', 'fixture'); app.change('password', 'fixture-password')
+  await app.settle(650)
+  await app.submit()
+  await app.settle(0)
+  assert.ok(app.find(n => n.props?.className === 'rooms-view'), 'login moves to the room list')
+  app.openTab('server')
+  app.clickRow('断开并更换服务器')
+  assert.ok(app.user)
+  app.clickText('取消')
+  assert.ok(app.user)
+  assert.equal(app.find(n => n.type === 'button' && n.props.children === '断开'), undefined)
+  app.logout()
+  assert.equal(app.user, null)
+  assert.ok(app.field('server-url'), 'disconnecting returns to the connection form')
+})
+
+test('switching servers while signed in signs out first and then uses the saved server', async t => {
+  const app = await appHost(undefined, { saved: [candidate], policy: () => true, selectServer: async raw => raw.replace(/\/$/, '') })
+  t.after(() => app.cleanup())
+  app.change('server-url', 'https://fixture.invalid')
+  app.change('username', 'fixture'); app.change('password', 'typed-password')
+  await app.settle(650)
+  await app.submit()
+  app.openTab('server')
+  app.selectCandidate(candidate.resolvedUrl)
+  assert.ok(app.user, 'nothing changes before the confirmation')
+  await app.clickText('切换')
+  await app.settle(0)
+  assert.equal(app.user, null)
+  assert.equal(app.field('server-url').value, candidate.address)
+  assert.equal(app.field('password').value, 'fixture-password')
+  await app.settle(650)
+  await app.submit()
+  assert.equal(app.logins.at(-1)[0], candidate.resolvedUrl + '/api/auth/login')
+})
+
+test('a cancelled login returns to the previous state without reporting an error', async t => {
+  const app = await appHost(undefined, {
+    fetch: (url, init) => url.endsWith('/api/auth/login') ? new Promise((_, reject) => init.signal.addEventListener('abort', () => reject(init.signal.reason))) : undefined,
+  })
+  t.after(() => app.cleanup())
+  app.change('server-url', 'https://fixture.invalid')
+  app.change('username', 'fixture'); app.change('password', 'fixture-password')
+  await app.settle(650)
+  const login = app.submit()
+  assert.equal(app.submitButton().disabled, true)
+  app.clickText('取消连接')
+  await login
+  await app.settle(0)
+  assert.equal(app.message(), undefined)
+  assert.ok(app.submitButton().children.includes('登录'))
+  assert.equal(app.field('password').value, 'fixture-password')
+})
+
+test('switching tabs keeps the typed values and neither restarts detection nor the mesh', async t => {
+  const easy = createFakeEasyTier({ gate: new Promise(() => {}) })
+  const app = await appHost(undefined, {
+    easyTier: easy.fake, autoMesh: true,
+    fetch: async url => url.endsWith('/api/easytier/hint') ? Response.json({ success: true, hint: meshHintFixture }) : undefined,
+  })
+  t.after(() => app.cleanup())
+  app.change('server-url', 'https://fixture.invalid')
+  app.change('username', 'fixture')
+  await app.settle(650)
+  assert.equal(easy.calls.start.length, 1)
+  for (const tab of ['rooms', 'settings', 'server']) { app.openTab(tab); await app.settle(0) }
+  assert.equal(app.field('username').value, 'fixture')
+  assert.ok(app.submitButton().children.includes('组网中'))
+  assert.equal(app.checked.length, 1)
+  assert.equal(easy.calls.start.length, 1)
+})
+
+test('signing in while reading the settings does not pull the user away', async t => {
+  let releaseLogin
+  const app = await appHost(undefined, { login: () => new Promise(resolve => { releaseLogin = resolve }) })
+  t.after(() => app.cleanup())
+  app.change('server-url', 'https://fixture.invalid')
+  app.change('username', 'fixture'); app.change('password', 'fixture-password')
+  await app.settle(650)
+  const login = app.submit()
+  await app.settle(0)
+  app.openTab('settings')
+  releaseLogin(Response.json({ success: true, user: fixtureUser, accessToken: 'manual-token' }))
+  await login
+  await app.settle(0)
+  assert.ok(app.user)
+  assert.equal(app.find(n => n.type === 'button' && n.props['aria-current'] === 'page').props['data-tab'], 'settings')
+  app.openTab('rooms')
+  assert.ok(app.find(n => n.props?.className === 'rooms-view'))
+})
+
+test('the address cannot be edited while a session is being restored', async t => {
+  const previous = { serverUrl: 'https://fixture.invalid', user: fixtureUser, accessToken: 'old-access', refreshToken: 'old-refresh' }
+  const app = await appHost(previous, {
+    autoMesh: true, easyTier: createFakeEasyTier({ gate: new Promise(() => {}) }).fake,
+    fetch: async url => url.endsWith('/api/easytier/hint') ? Response.json({ success: true, hint: meshHintFixture }) : undefined,
+  })
+  t.after(() => app.cleanup())
+  await app.mount()
+  await app.settle(0)
+  app.openTab('server')
+  assert.equal(app.field('server-url').disabled, true)
+  assert.equal(app.field('address-mode').disabled, true)
+  assert.equal(app.submitButton().disabled, true)
+  await app.loginDirectly()
+  assert.equal(app.user?.username, fixtureUser.username, 'the direct entry restores the saved session')
 })

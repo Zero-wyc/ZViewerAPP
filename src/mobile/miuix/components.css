@@ -142,7 +142,7 @@ html[data-mobile-appearance-theme="light"] .mx-field input::placeholder { color:
 /* 带底槽的分段（TabRowWithContour 45 / 内距 5 / 内圆角 8） */
 .mx-seg { position: relative; display: flex; min-height: 45px; padding: 5px; margin: 0 var(--mx-gutter) 12px; border-radius: calc(var(--mx-r-tab-in) + 5px); background: var(--mx-card); }
 .mx-card .mx-seg, .mx-sheet .mx-seg { margin: 0; background: var(--mx-field); }
-[data-wallpaper="1"] .mx-scroll > .mx-seg { background: rgba(var(--mx-card-rgb), var(--mx-card-alpha)); }
+[data-wallpaper="1"] .mx-scroll form > .mx-seg { background: rgba(var(--mx-card-rgb), var(--mx-card-alpha)); }
 .mx-seg i { position: absolute; top: 5px; bottom: 5px; left: 5px; width: calc((100% - 10px) / var(--n)); transform: translateX(calc(100% * var(--i))); border-radius: var(--mx-r-tab-in); background: var(--mx-field); transition: transform var(--mx-t-tab) var(--mx-e-tab); }
 .mx-card .mx-seg i, .mx-sheet .mx-seg i { background: var(--mx-card); }
 html[data-mobile-appearance-theme="dark"] .mx-sheet .mx-seg i { background: #5a5a5a; }

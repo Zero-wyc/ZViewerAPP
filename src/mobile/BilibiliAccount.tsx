@@ -6,14 +6,19 @@ import type { BilibiliQrSession } from '../platform/contracts'
 import { setBilibiliResolvePreference, useBilibiliResolvePreference } from '../platform/bilibiliResolvePreference'
 import { getRuntimePlatform } from '../platform/runtime'
 import { useSystemSettingsStore } from '@/store/systemSettingsStore'
+import { BilibiliSheet } from './miuix/BilibiliSheet'
+import { MIUIX_UI } from './miuix/flag'
+import { Row } from './miuix/ui'
 
-export function BilibiliAccount({ className = '' }: { className?: string }) {
+/** row：在设置页显示为一行；否则是房间设置里的图标按钮。 */
+export function BilibiliAccount({ className = '', row = false }: { className?: string; row?: boolean }) {
   const proxy = useEmbeddedProxyStatus()
   const [open, setOpen] = useState(false)
   const [qr, setQr] = useState<BilibiliQrSession | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [status, setStatus] = useState('')
+  const [expired, setExpired] = useState(false)
   const generation = useRef(0)
   const preferredResolveSource = useBilibiliResolvePreference()
   const allowCliHostResolve = useSystemSettingsStore(s => s.allowCliHostResolve)
@@ -28,7 +33,7 @@ export function BilibiliAccount({ className = '' }: { className?: string }) {
         const result = await embeddedBilibiliProxy.pollQr(qr.qrcodeKey)
         if (cancelled) return
         if (result.loggedIn) { setQr(null); message.success('已登录，默认自动最高画质'); return }
-        if (result.status === 3) { setError('二维码已过期，请重新获取'); return }
+        if (result.status === 3) { setExpired(true); setError('二维码已过期，请重新获取'); return }
         setStatus(result.status === 1 ? '已扫码，请在 B 站确认登录' : '等待扫码')
         timer = setTimeout(poll, 2500)
       } catch (err) {
@@ -45,7 +50,7 @@ export function BilibiliAccount({ className = '' }: { className?: string }) {
   }
   const login = async () => {
     const seq = ++generation.current
-    setBusy(true); setError(''); setQr(null)
+    setBusy(true); setError(''); setExpired(false); setStatus('等待扫码'); setQr(null)
     try {
       await startEmbeddedProxy()
       const result = await embeddedBilibiliProxy.createQr()
@@ -72,14 +77,24 @@ export function BilibiliAccount({ className = '' }: { className?: string }) {
         : '管理员已关闭 CLI 房主身份解析。CLI 模式使用本机 B 站账号；未启用 CLI 时按服务器解析设置处理。'}
     </p>
   </div>
-  return <>
-    <button className={`bilibili-account-trigger ${className}`} type="button" data-logged-in={proxy.loggedIn}
+  const trigger = <button className={`bilibili-account-trigger ${className}`} type="button" data-logged-in={proxy.loggedIn}
       aria-label={`B 站账号 · ${proxy.loggedIn ? '已登录' : '未登录'}`} title={`B 站账号 · ${proxy.loggedIn ? '已登录' : '未登录'}`}
       onClick={() => setOpen(true)}>
       <span className="bilibili-status-icon" aria-hidden="true" style={{
         maskImage: `url("${import.meta.env.BASE_URL}bilibili.svg")`, WebkitMaskImage: `url("${import.meta.env.BASE_URL}bilibili.svg")`,
       }} />
     </button>
+  if (MIUIX_UI) return <>
+    {row ? <Row title="哔哩哔哩账号" value={proxy.loggedIn ? proxy.user?.name || '已登录' : '未登录'} arrow onClick={() => setOpen(true)} /> : trigger}
+    <BilibiliSheet open={open} onClose={close} busy={busy} qr={qr} status={status} expired={expired} error={error || proxy.error || ''}
+      user={proxy.loggedIn ? { name: proxy.user?.name || '哔哩哔哩用户', vip: Boolean(proxy.user?.vipStatus) } : null}
+      harmony={getRuntimePlatform() === 'harmony'} source={selectedResolveSource} hostAllowed={allowCliHostResolve}
+      onLogin={() => void login()} onLogout={() => void embeddedBilibiliProxy.logout().catch(err => setError(String(err)))}
+      onSaveQr={() => void embeddedBilibiliProxy.saveQr().then(() => message.success('二维码已保存或已打开分享入口')).catch(err => setError(String(err)))}
+      onSource={setBilibiliResolvePreference} />
+  </>
+  return <>
+    {trigger}
     <Modal open={open} title={<span className="bili-account-title"><span>B站账号</span>{proxy.loggedIn && <>·<span className="bili-account-login-state">已登录</span></>}</span>} onClose={close} footer={null}>
       {proxy.loggedIn ? <div className="bili-account-panel">
         <p>{proxy.user?.name || 'B 站用户'} · {proxy.user?.vipStatus ? '大会员' : '普通账号'}</p>

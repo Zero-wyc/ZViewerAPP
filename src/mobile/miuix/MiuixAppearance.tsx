@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { useThemeStore } from '@/store/themeStore'
 import { setSystemBarStyle } from '../../platform/playerDisplay'
@@ -32,11 +32,15 @@ export function MiuixAppearance({ children, global = false, room = false }: { ch
   useEffect(() => { if (global) void setSystemBarStyle(dark).catch(() => {}) }, [global, dark])
 
   const { attributes, styles } = lookVariables(theme, dark, glass)
-  useLayoutEffect(() => {
+  const write = () => {
     const root = document.documentElement
     for (const [key, value] of Object.entries(attributes)) root.setAttribute(key, value)
     for (const [key, value] of Object.entries(styles)) root.style.setProperty(key, value)
-  }, [JSON.stringify(attributes), JSON.stringify(styles)])
+  }
+  // 子组件挂载时会测量尺寸，主题必须先写好，否则文字会从默认深色主题渐变过来
+  const written = useRef(false)
+  if (!written.current) { written.current = true; write() }
+  useLayoutEffect(write, [JSON.stringify(attributes), JSON.stringify(styles)])
   useLayoutEffect(() => () => {
     const root = document.documentElement
     for (const key of Object.keys(attributes)) root.removeAttribute(key)

@@ -144,3 +144,17 @@ test('danmaku saved with the old default font moves to HarmonyOS Sans; a chosen 
   assert.deepEqual({ ...migrate('"Microsoft YaHei", "PingFang SC", "Helvetica Neue", Arial, sans-serif') }, { fontFamily: '"HarmonyOS Sans SC", "HarmonyOS Sans", "PingFang SC", sans-serif', density: 2 })
   assert.equal(migrate('Georgia, serif').fontFamily, 'Georgia, serif')
 })
+
+test('the connection page derives all eleven states from the flow without guessing', async () => {
+  const { connStateOf } = await load('mobile/miuix/connState.ts')
+  const base = { loading: false, restoring: false, connectPhase: 'ready', error: '', meshAdvertised: false, meshCompleted: false, meshSupported: true }
+  const mesh = { meshAdvertised: true }
+  for (const [expected, facts] of [
+    ['logging', { loading: true, connectPhase: 'meshing' }], ['logging', { loading: true, error: 'x' }],
+    ['resume', { restoring: true, connectPhase: 'meshing', ...mesh }], ['restore', { restoring: true, connectPhase: 'idle' }],
+    ['restore', { restoring: true, connectPhase: 'ready', ...mesh, meshCompleted: true }],
+    ['idle', { connectPhase: 'idle' }], ['detecting', { connectPhase: 'detecting' }], ['meshing', { connectPhase: 'meshing', ...mesh }],
+    ['failed', { connectPhase: 'failed', error: 'x' }], ['loginerr', { error: 'x', ...mesh, meshCompleted: true }],
+    ['meshok', { ...mesh, meshCompleted: true }], ['meshfail', mesh], ['ready', {}], ['ready', { ...mesh, meshSupported: false }],
+  ]) assert.equal(connStateOf({ ...base, ...facts }), expected, JSON.stringify(facts))
+})

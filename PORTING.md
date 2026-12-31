@@ -57,7 +57,14 @@ components, layers, the lobby and the appearance page. New interface code goes
 there, not into `src/upstream/`. `bridge.css` maps the upstream theme variables to
 the new tokens so pages that are not redesigned yet stay readable.
 
-`VITE_ZVIEWER_UI` selects the interface at build time (see `miuix/flag.ts`).
+The Miuix interface is the default. Build with `VITE_ZVIEWER_UI=classic` to get the
+previous lobby (`src/mobile/ClassicHome.tsx`, `AboutApp.tsx`); remove the switch and
+those files once every page is redesigned. Rooms still use the original structure.
+
+`scripts/login-session.test.mjs` runs `App.tsx`, `useConnectionFlow.ts` and
+`src/mobile/miuix/` for real and expands those components when it looks for elements.
+State the tests rely on belongs in `App.tsx` or the connection hook, because expanded
+child components always render with their initial state.
 
 Client-only edits inside `src/upstream/` must be kept when syncing upstream:
 
