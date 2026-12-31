@@ -48,10 +48,31 @@ for (const platform of ['android', 'harmony']) {
       assert.equal(await select(true), 'https://example.org:8443/edge')
       await assert.rejects(select(true), /ZViewer 接口/)
       assert.deepEqual(calls.map(p => p.allowUntrustedCertificate), [true])
-      assert.deepEqual(probes.map(p => p.allowUntrustedCertificate), [false, true, true])
+      // The failed exception is diagnosed once with strict TLS; a certificate
+      // verdict there never permits plain HTTP.
+      assert.deepEqual(probes.map(p => p.allowUntrustedCertificate), [false, true, true, false])
       assert.ok([...calls, ...probes].every(p => p.url.startsWith('https:')))
     } finally { transport.clearConnectionTransport() }
   })
+
+  for (const failure of [{ ok: false, code: 'response', status: 502 }, { ok: false, code: 'network' }]) {
+    test(`${platform}: a certificate exception still falls back to an HTTP-only server (${failure.code})`, async () => {
+      const calls = []
+      const configure = async policy => { calls.push(policy); return { url: 'http://127.0.0.1:9876/channel' } }
+      const probe = async policy => policy.url.startsWith('http:') ? { ok: true, code: 'response', status: 200 }
+        : policy.allowUntrustedCertificate ? failure : { ok: false, code: 'tls_unavailable' }
+      const connection = await loadModule('../src/platform/serverConnection.ts', {
+        '@capacitor/core': { registerPlugin: () => ({ configure, probe }) },
+        './runtime': { getRuntimePlatform: () => platform, getHarmonyBridge: () => ({ configureServerConnection: configure, probeServerConnection: probe }) },
+        './connectionTransport': transport, '../mobile/serverUrl': serverUrl,
+      }, { AbortSignal })
+      try {
+        assert.equal(await connection.selectServer('example.org:3333', 'auto', true, new AbortController().signal), 'http://example.org:3333')
+        assert.deepEqual(calls.map(p => ({ ...p })), [{ url: 'http://example.org:3333', allowUntrustedCertificate: false }])
+        await assert.rejects(connection.selectServer('https://example.org:3333', 'auto', true, new AbortController().signal))
+      } finally { transport.clearConnectionTransport() }
+    })
+  }
 }
 
 test('IPv6 server input preserves brackets, port, prefix and explicit HTTPS', () => {

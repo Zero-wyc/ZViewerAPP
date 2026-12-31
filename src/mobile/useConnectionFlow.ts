@@ -217,6 +217,7 @@ export function useConnectionFlow(): ConnectionFlow {
   const resumeOwner = useRef<symbol | null>(null)
   const directLoginReleased = useRef(false)
   const pendingResume = useRef<Session | null>(null)
+  const guestHintAbort = useRef<AbortController | null>(null)
 
   const request = async (path: string, init: RequestInit = {}, activeSession = session) => {
     const activeServer = activeBase.current || activeSession?.serverUrl || normalizeServerUrl(serverUrl)
@@ -366,10 +367,14 @@ export function useConnectionFlow(): ConnectionFlow {
           response = await requestHint(getAccessToken())
           return response.ok && current() ? normalizeEasytierHint(await response.json().catch(() => null)) : null
         }
+        // 原生通道会保存游客 Cookie，不能与正在进行的登录或恢复交错
+        if (loginInFlight.current.size > 0) return null
+        const guestAbort = new AbortController()
+        guestHintAbort.current = guestAbort
         const guest = await fetch(connectionUrl(`${base}/api/auth/guest`), {
           method: 'POST', credentials: 'include', redirect: 'error',
           headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: '{}',
-          signal: AbortSignal.timeout(8000),
+          signal: AbortSignal.any([guestAbort.signal, AbortSignal.timeout(8000)]),
         })
         if (!guest.ok) return null
         const data = (await guest.json().catch(() => null)) as { accessToken?: string } | null
@@ -490,6 +495,7 @@ export function useConnectionFlow(): ConnectionFlow {
           const resume = pendingResume.current
           if (resume) {
             pendingResume.current = null
+            setConnectPhase('ready') // 已进入验证，收起加载页的“直接恢复”入口
             void resumeSessionAtBase(generation, resume, meshUrl)
           } else if (!sessionRef.current) {
             setConnectPhase('ready')
@@ -858,6 +864,10 @@ export function useConnectionFlow(): ConnectionFlow {
       logicalBase.current = ''
       setSelectedAddress('')
       setSelectedCandidateId(null)
+      // 地址框仍保留原地址，必须重新检测，否则登录没有可用的目标地址
+      directLoginReleased.current = false
+      setConnectPhase('idle')
+      setDetectNonce(value => value + 1)
     }
     setSavedServers(servers => servers.filter(server => server.id !== id))
     try { setSavedServers(await removeSavedServer(id)) } catch {
@@ -884,6 +894,7 @@ export function useConnectionFlow(): ConnectionFlow {
     connectionAttempt.current?.abort()
     connectionAttempt.current = attempt
     cancelResume()
+    guestHintAbort.current?.abort()
     const tunnelBase = selectedAddress
     const candidate = savedServers.find(server => server.id === selectedCandidateId && server.resolvedUrl === tunnelBase)
     let fetchingCandidate = false
@@ -958,6 +969,7 @@ export function useConnectionFlow(): ConnectionFlow {
       void resumeSessionAtBase(meshRun.current, resume, normalizeTunnel(resume.serverUrl))
       return
     }
+    if (restoring) return // 恢复已在进行，不能当作手动登录取消它
     void handleLogin({ preventDefault() {} } as FormEvent)
   }
 

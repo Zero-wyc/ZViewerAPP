@@ -514,6 +514,25 @@ test('deleting the selected candidate cannot carry its password to a new server'
   assert.equal(app.calls, 0, 'the deleted candidate password is never submitted to the new server')
 })
 
+test('deleting the selected candidate re-detects the kept address so login still works', async t => {
+  const app = await appHost(undefined, { saved: [candidate], policy: () => true, resolvedUrl: candidate.resolvedUrl })
+  t.after(() => app.cleanup())
+  app.openCandidates()
+  app.selectCandidate(candidate.resolvedUrl)
+  await app.settle(650)
+  app.openCandidates()
+  app.promptDelete(candidate.resolvedUrl)
+  await app.confirmDelete()
+  await app.settle(0)
+  assert.equal(app.submitButton().disabled, true, 'the kept address must be detected again')
+  await app.settle(650)
+  assert.equal(app.checked.length, 2)
+  app.change('username', 'fixture')
+  app.change('password', 'typed-password')
+  await app.submit()
+  assert.deepEqual(app.logins, [[candidate.resolvedUrl + '/api/auth/login', { username: 'fixture', password: 'typed-password' }]])
+})
+
 test('a revoked certificate exception stays off when its candidate is selected again', async t => {
   const app = await appHost(undefined, { saved: [candidate], policy: () => false, resolvedUrl: candidate.resolvedUrl })
   t.after(() => app.cleanup())
@@ -1076,6 +1095,53 @@ test('startup mesh loading offers immediate original-address session recovery', 
   await app.settle(0)
   assert.ok(app.find(n => n.props?.className === 'rooms-view'))
   assert.equal(app.user?.username, fixtureUser.username)
+})
+
+test('direct login aborts a pending guest hint request and starts no new one while in flight', async t => {
+  const guestSignals = []
+  let releaseLogin
+  const app = await appHost(undefined, {
+    easyTier: createFakeEasyTier().fake, autoMesh: true,
+    fetch: async (url, init) => {
+      if (url.endsWith('/api/auth/guest')) {
+        guestSignals.push(init.signal)
+        return new Promise((_, reject) => init.signal.addEventListener('abort', () => reject(init.signal.reason)))
+      }
+    },
+    login: () => new Promise(resolve => { releaseLogin = resolve }),
+  })
+  t.after(() => app.cleanup())
+  app.change('server-url', 'https://fixture.invalid')
+  app.change('username', 'fixture'); app.change('password', 'fixture-password')
+  await app.settle(650)
+  assert.equal(guestSignals.length, 1)
+  assert.equal(guestSignals[0].aborted, false)
+  const login = app.submit()
+  assert.equal(guestSignals[0].aborted, true, 'a late guest cookie must not replace the account cookie')
+  await app.settle(5200)
+  assert.equal(guestSignals.length, 1, 'the mesh retry must not sign in as guest during a manual login')
+  releaseLogin(Response.json({ success: true, user: fixtureUser, accessToken: 'manual-token' }))
+  await login
+  assert.equal(app.tokens, 'manual-token')
+})
+
+test('startup recovery hides the direct entry while the meshed session is being verified', async t => {
+  let releaseMe
+  const previous = { serverUrl: 'https://fixture.invalid', user: fixtureUser, accessToken: 'old-access', refreshToken: 'old-refresh' }
+  const app = await appHost(previous, {
+    easyTier: createFakeEasyTier().fake, autoMesh: true,
+    fetch: async url => url.endsWith('/api/easytier/hint') ? Response.json({ success: true, hint: meshHintFixture }) : undefined,
+    apiFetch: async url => url.endsWith('/api/auth/me')
+      ? new Promise(resolve => { releaseMe = resolve }) : Response.json({ success: true, rooms: [] }),
+  })
+  t.after(() => app.cleanup())
+  await app.mount()
+  await app.settle(100)
+  assert.equal(typeof releaseMe, 'function')
+  assert.equal(app.find(n => n.type === 'button' && n.props.children === '直接使用原地址恢复'), undefined)
+  releaseMe(Response.json({ success: true, user: fixtureUser }))
+  await app.settle(0)
+  assert.ok(app.find(n => n.props?.className === 'rooms-view'))
 })
 
 test('hint renewal carries the renewed account into startup restore without a saved password', async t => {

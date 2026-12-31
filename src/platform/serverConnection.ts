@@ -83,8 +83,14 @@ export async function selectServer(raw: string, mode: ServerAddressMode, allow: 
   for (const url of candidates) {
     signal.throwIfAborted()
     const exception = allow && url.startsWith('https:')
-    const result = await probe(url, signal, exception)
+    let result = await probe(url, signal, exception)
     signal.throwIfAborted()
+    if (exception && !result.ok && (result.code !== 'response' || result.status === 502)) {
+      // An exception probe may only see its own tunnel's failure. Strict TLS
+      // tells an HTTP-only server apart; any other verdict keeps the original.
+      const strict = await probeNative(url, signal, false)
+      if (strict && ['tls_unavailable', 'port_unavailable'].includes(strict.code)) result = strict
+    }
     if (result.ok) {
       await applyServerPolicy(url, exception)
       signal.throwIfAborted()
