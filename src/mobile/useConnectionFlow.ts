@@ -353,6 +353,8 @@ export function useConnectionFlow(): ConnectionFlow {
         }
         return true
       }
+      // 登录或恢复进行中，匿名读取的结果返回时身份可能已变，延后到下一轮
+      if (plan.allowGuest && loginInFlight.current.size > 0) return null
       let token = plan.token
       if (plan.refresh) {
         if (!await renewIdentity()) return null
@@ -368,7 +370,8 @@ export function useConnectionFlow(): ConnectionFlow {
           return response.ok && current() ? normalizeEasytierHint(await response.json().catch(() => null)) : null
         }
         // 原生通道会保存游客 Cookie，不能与正在进行的登录或恢复交错
-        if (loginInFlight.current.size > 0) return null
+        const signedIn = sessionRef.current
+        if (loginInFlight.current.size > 0 || (signedIn && signedIn.user.role !== 'guest')) return null
         const guestAbort = new AbortController()
         guestHintAbort.current = guestAbort
         const guest = await fetch(connectionUrl(`${base}/api/auth/guest`), {
@@ -508,7 +511,8 @@ export function useConnectionFlow(): ConnectionFlow {
           if (meshRun.current !== generation) break
           setMeshCompleted(false)
           const fallback = Date.now() - startedAt >= MESH_DIRECT_LOGIN_TIMEOUT_MS
-          if (!sessionRef.current) setConnectPhase(fallback ? 'ready' : 'meshing')
+          // 会话恢复验证期间断网不再亮出已失效的“直接恢复”入口
+          if (!sessionRef.current && !resumeOwner.current) setConnectPhase(fallback ? 'ready' : 'meshing')
           try { await easyTier.stop() } catch { /* 清理失败时直接重试 */ }
           if (meshRun.current !== generation) break
           if (isMeshLoopbackUrl(activeBase.current)) {

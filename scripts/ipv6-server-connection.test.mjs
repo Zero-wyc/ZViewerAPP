@@ -73,6 +73,38 @@ for (const platform of ['android', 'harmony']) {
       } finally { transport.clearConnectionTransport() }
     })
   }
+
+  // [exception probe, strict probe, connects with verified HTTPS]
+  for (const [first, strict, connects] of [
+    ['port_unavailable', 'certificate_untrusted', false],
+    ['tls_unavailable', 'certificate_hostname', false],
+    ['certificate_invalid', 'tls_unavailable', false],
+    ['tls_unavailable', 'response', false],
+    ['port_unavailable', 'ok', true],
+  ]) {
+    test(`${platform}: conflicting HTTPS verdicts never downgrade to plain HTTP (${first}, ${strict})`, async () => {
+      const calls = [], probes = []
+      const configure = async policy => { calls.push({ ...policy }); return { url: 'http://127.0.0.1:9876/channel' } }
+      const probe = async policy => {
+        probes.push(policy.url)
+        if (policy.url.startsWith('http:')) return { ok: true, code: 'response', status: 200 }
+        if (policy.allowUntrustedCertificate) return { ok: false, code: first }
+        return strict === 'ok' ? { ok: true, code: 'response', status: 200 } : { ok: false, code: strict, status: 404 }
+      }
+      const connection = await loadModule('../src/platform/serverConnection.ts', {
+        '@capacitor/core': { registerPlugin: () => ({ configure, probe }) },
+        './runtime': { getRuntimePlatform: () => platform, getHarmonyBridge: () => ({ configureServerConnection: configure, probeServerConnection: probe }) },
+        './connectionTransport': transport, '../mobile/serverUrl': serverUrl,
+      }, { AbortSignal })
+      try {
+        const selected = connection.selectServer('example.org:3333', 'auto', true, new AbortController().signal)
+        if (connects) assert.equal(await selected, 'https://example.org:3333')
+        else await assert.rejects(selected)
+        assert.deepEqual(calls, connects ? [{ url: 'https://example.org:3333', allowUntrustedCertificate: false }] : [])
+        assert.ok(probes.every(url => url.startsWith('https:')))
+      } finally { transport.clearConnectionTransport() }
+    })
+  }
 }
 
 test('IPv6 server input preserves brackets, port, prefix and explicit HTTPS', () => {

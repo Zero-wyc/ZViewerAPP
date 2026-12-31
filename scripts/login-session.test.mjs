@@ -1125,6 +1125,67 @@ test('direct login aborts a pending guest hint request and starts no new one whi
   assert.equal(app.tokens, 'manual-token')
 })
 
+test('a hint retry spanning a manual login never signs in as guest and later uses the account', async t => {
+  const hints = []
+  let guests = 0
+  let releaseLogin
+  const releaseHints = []
+  const easy = createFakeEasyTier()
+  const app = await appHost(undefined, {
+    easyTier: easy.fake, autoMesh: true,
+    fetch: async (url, init) => {
+      if (url.endsWith('/api/auth/guest')) {
+        guests += 1
+        return new Promise((_, reject) => init.signal.addEventListener('abort', () => reject(init.signal.reason)))
+      }
+      if (url.endsWith('/api/easytier/hint')) {
+        const authorization = init.headers?.Authorization
+        hints.push(authorization)
+        if (authorization) return Response.json({ success: true, hint: meshHintFixture })
+        if (hints.length > 1) await new Promise(resolve => releaseHints.push(resolve))
+        return new Response('{}', { status: 401 })
+      }
+    },
+    login: () => new Promise(resolve => { releaseLogin = resolve }),
+  })
+  t.after(() => app.cleanup())
+  app.change('server-url', 'https://fixture.invalid')
+  app.change('username', 'fixture'); app.change('password', 'fixture-password')
+  await app.settle(650)
+  assert.equal(guests, 1)
+  const login = app.submit()
+  await app.settle(5200)
+  releaseLogin(Response.json({ success: true, user: fixtureUser, accessToken: 'manual-token' }))
+  await login
+  for (const release of releaseHints) release()
+  await app.settle(10_200)
+  assert.equal(guests, 1, 'a late anonymous hint must not sign in as guest over the account')
+  assert.equal(hints.at(-1), 'Bearer manual-token')
+  assert.equal(easy.calls.start.length, 1)
+  assert.equal(app.user?.username, 'fixture')
+})
+
+test('a mesh drop during session verification does not revive the dead direct entry', async t => {
+  const previous = { serverUrl: 'https://fixture.invalid', user: fixtureUser, accessToken: 'old-access', refreshToken: 'old-refresh' }
+  const easy = createFakeEasyTier()
+  let releaseMe
+  const app = await appHost(previous, {
+    easyTier: easy.fake, autoMesh: true,
+    fetch: async url => url.endsWith('/api/easytier/hint') ? Response.json({ success: true, hint: meshHintFixture }) : undefined,
+    apiFetch: async url => url.endsWith('/api/auth/me')
+      ? new Promise(resolve => { releaseMe = resolve }) : Response.json({ success: true, rooms: [] }),
+  })
+  t.after(() => app.cleanup())
+  await app.mount()
+  await app.settle(100)
+  assert.equal(typeof releaseMe, 'function')
+  const stops = easy.calls.stop
+  easy.setState({ state: 'stopped', forwardPort: 0 })
+  await app.settle(3300)
+  assert.ok(easy.calls.stop > stops, 'the drop must have been noticed')
+  assert.equal(app.find(n => n.type === 'button' && n.props.children === '直接使用原地址恢复'), undefined)
+})
+
 test('startup recovery hides the direct entry while the meshed session is being verified', async t => {
   let releaseMe
   const previous = { serverUrl: 'https://fixture.invalid', user: fixtureUser, accessToken: 'old-access', refreshToken: 'old-refresh' }

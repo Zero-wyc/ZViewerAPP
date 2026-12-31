@@ -82,14 +82,19 @@ export async function selectServer(raw: string, mode: ServerAddressMode, allow: 
   const candidates = serverCandidates(raw, mode)
   for (const url of candidates) {
     signal.throwIfAborted()
-    const exception = allow && url.startsWith('https:')
+    let exception = allow && url.startsWith('https:')
     let result = await probe(url, signal, exception)
     signal.throwIfAborted()
-    if (exception && !result.ok && (result.code !== 'response' || result.status === 502)) {
-      // An exception probe may only see its own tunnel's failure. Strict TLS
-      // tells an HTTP-only server apart; any other verdict keeps the original.
+    if (exception && !result.ok && !result.code.startsWith('certificate') && (result.code !== 'response' || result.status === 502)) {
+      // An exception probe may only see its own tunnel's failure. Plain HTTP
+      // needs strict TLS to confirm that HTTPS is unavailable; a conflicting
+      // verdict (certificate error, any response) must never downgrade.
       const strict = await probeNative(url, signal, false)
       if (strict && ['tls_unavailable', 'port_unavailable'].includes(strict.code)) result = strict
+      else if (strict?.ok) {
+        result = strict
+        exception = false // HTTPS verified without the exception
+      } else if (['tls_unavailable', 'port_unavailable'].includes(result.code)) result = { ok: false, code: 'network' }
     }
     if (result.ok) {
       await applyServerPolicy(url, exception)
