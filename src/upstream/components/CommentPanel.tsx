@@ -55,12 +55,21 @@ function getInitials(name: string) {
   return name.slice(0, 2).toUpperCase()
 }
 
-export function CommentPanel({
+/**
+ * 评论的收发、历史拉取和自动滚动。CommentPanel 与客户端的聊天页共用。
+ * view 变化时重新滚到底部；follow=false 关闭自动滚动。
+ */
+export function useRoomComments({
   socket,
   roomId,
-  commentsOnly = false,
-  allowDanmaku = true,
-}: CommentPanelProps) {
+  view,
+  follow = true,
+}: {
+  socket: Socket | null
+  roomId: string
+  view: string
+  follow?: boolean
+}) {
   const { name: roomDisplayName } = useRoomDisplayName(roomId)
   const currentUser = useAuthStore((state) => state.user)
   // 读取 watch-together 模式下的当前播放进度，用于 send-danmaku 持久化实时弹幕记录
@@ -72,12 +81,14 @@ export function CommentPanel({
   const [input, setInput] = useState('')
   const [sending, setSending] = useState(false)
   const [sendAsDanmaku, setSendAsDanmaku] = useState(false)
-  const [rightPanelTab, setRightPanelTab] = useState<
-    'comments' | 'tracks' | 'realtime'
-  >('comments')
   const listRef = useRef<HTMLDivElement>(null)
   const [autoScroll, setAutoScroll] = useState(true)
   const autoPausedRef = useRef(false)
+  const listHeightRef = useRef(0)
+  const pinToBottom = (list: HTMLDivElement) => {
+    listHeightRef.current = list.clientHeight
+    list.scrollTop = list.scrollHeight
+  }
   const scrollResumeTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   const clearResumeTimer = () => {
@@ -91,7 +102,12 @@ export function CommentPanel({
 
   const handleCommentScroll = () => {
     const list = listRef.current
-    if (!list) return
+    if (!list || !follow) return
+    // 列表自己变高变矮也会触发滚动事件，这不是用户在往上翻
+    if (autoScroll && list.clientHeight !== listHeightRef.current) {
+      pinToBottom(list)
+      return
+    }
     const awayFromBottom = list.scrollHeight - list.clientHeight - list.scrollTop > 8
     if (!awayFromBottom) {
       clearResumeTimer()
@@ -172,8 +188,17 @@ export function CommentPanel({
 
   useLayoutEffect(() => {
     const list = listRef.current
-    if (autoScroll && list) list.scrollTop = list.scrollHeight
-  }, [autoScroll, comments, rightPanelTab])
+    if (autoScroll && follow && list) pinToBottom(list)
+  }, [autoScroll, comments, view, follow])
+
+  // 键盘弹出、提示区出现都会让列表变矮，跟随状态下要重新贴到底部
+  useEffect(() => {
+    const list = listRef.current
+    if (!list || !autoScroll || !follow || typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(() => pinToBottom(list))
+    observer.observe(list)
+    return () => observer.disconnect()
+  }, [autoScroll, view, follow])
 
   const handleSend = (asDanmaku = false) => {
     if (!socket || !roomId) return
@@ -216,6 +241,29 @@ export function CommentPanel({
   }
 
   const handleSendComment = () => handleSend(sendAsDanmaku)
+
+  return {
+    comments, input, setInput, sending, sendAsDanmaku, setSendAsDanmaku,
+    listRef, autoScroll, toggleAutoScroll, handleCommentScroll, handleSendComment,
+    roomDisplayName, currentUser,
+    ownNames: [roomDisplayName, currentUser?.username].filter(Boolean) as string[],
+  }
+}
+
+export function CommentPanel({
+  socket,
+  roomId,
+  commentsOnly = false,
+  allowDanmaku = true,
+}: CommentPanelProps) {
+  const [rightPanelTab, setRightPanelTab] = useState<
+    'comments' | 'tracks' | 'realtime'
+  >('comments')
+  const {
+    comments, input, setInput, sending, sendAsDanmaku, setSendAsDanmaku,
+    listRef, autoScroll, toggleAutoScroll, handleCommentScroll, handleSendComment,
+    roomDisplayName, currentUser,
+  } = useRoomComments({ socket, roomId, view: rightPanelTab })
 
   return (
     <div className="glass-card flex min-h-0 flex-1 flex-col gap-3 overflow-hidden rounded-[var(--md-sys-shape-corner)] p-4">

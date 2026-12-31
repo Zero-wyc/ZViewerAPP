@@ -1,24 +1,20 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { FC } from 'react'
-import { Maximize2, Search, Ban, Trash2, ListX, RotateCcw } from 'lucide-react'
-import { Text } from '@/components/ui/Typography'
-import { Button } from '@/components/ui/Button'
-import { Input } from '@/components/ui/Input'
-import { Modal } from '@/components/ui/Modal'
 import { message } from '@/components/ui/message'
+import { Popup, Sheet } from '../../../../mobile/miuix/layers'
+import { openPlayerSettings } from '../../../../mobile/miuix/room/playerSettings'
+import { useMenu } from '../../../../mobile/miuix/room/useMenu'
+import { Card, Icon, PillBtn, Row, RowMain, Seg, SmallTitle } from '../../../../mobile/miuix/ui'
 import { useDanmakuStore } from '@/store/danmakuStore'
 import type { DanmakuItem } from '@/modules/danmaku/types'
 import { useRoomStore } from '@/store/roomStore'
-import { cn, formatDuration } from '@/lib/utils'
+import { formatDuration } from '@/lib/utils'
 
 const WINDOW_SIZE = 5 // 秒，用于当前时间高亮范围
 const AUTO_SCROLL_RESUME_MS = 2000
 
-// 紧凑列表单项估算高度（px），包含 flex gap 的等效值。
-// 实际 item 高约 24px，加上 gap-0.5 后按 26px 估算，虚拟滚动对少量误差不敏感。
-const COMPACT_ITEM_HEIGHT = 26
-// 展开模式（Modal）下单项估算高度，内容换行时允许少量误差。
-const EXPANDED_ITEM_HEIGHT = 34
+// 每行固定 44：整行可点，虚拟滚动也按它计算
+const ITEM_HEIGHT = 44
 // 上下缓冲行数，避免快速滚动时出现白边
 const OVERSCAN = 8
 
@@ -34,119 +30,32 @@ interface RealtimeDanmakuItem {
   color: number
 }
 
-function getDanmakuTypeLabel(
-  mode: number,
-  color: number
-): { label: string; variant: 'default' | 'primary' | 'warning' | 'success' } {
-  if (mode === 5) return { label: '顶部', variant: 'primary' }
-  if (mode === 4) return { label: '底部', variant: 'primary' }
-  if (color !== 16777215) return { label: '彩色', variant: 'warning' }
-  return { label: '滚动', variant: 'default' }
+function getDanmakuTypeLabel(mode: number, color: number): string {
+  if (mode === 5) return '顶部'
+  if (mode === 4) return '底部'
+  if (color !== 16777215) return '彩色'
+  return '滚动'
 }
 
-/**
- * 单条弹幕项 — 用 React.memo 包裹，只在 isHighlighted 变化时重渲染。
- */
+/** 一条弹幕。点开后可看全文、来源，屏蔽或删除。 */
 const DanmakuListItem: FC<{
   item: RealtimeDanmakuItem
   isHighlighted: boolean
   isBlocked: boolean
-  onBlock: (content: string) => void
-  onDelete: (trackId: string, itemId: string) => void
-  expanded?: boolean
-}> = memo(function DanmakuListItem({
-  item,
-  isHighlighted,
-  isBlocked,
-  onBlock,
-  onDelete,
-  expanded = false,
-}) {
-  const type = getDanmakuTypeLabel(item.mode, item.color)
+  onOpen: (item: RealtimeDanmakuItem, event: { currentTarget: HTMLElement }) => void
+}> = memo(function DanmakuListItem({ item, isHighlighted, isBlocked, onOpen }) {
   return (
-    <div
-      className={cn(
-        'group flex min-w-0 gap-1.5 rounded-sm border px-1.5 py-0.5',
-        expanded ? 'items-start' : 'items-center'
-      )}
-      style={{
-        backgroundColor: isHighlighted
-          ? 'var(--md-sys-color-primary-container)'
-          : 'var(--glass-bg)',
-        borderColor: 'var(--md-sys-color-outline-variant)',
-      }}
+    <button
+      type="button"
+      className="rm-dm"
+      data-now={isHighlighted ? '' : undefined}
+      data-blocked={isBlocked ? '' : undefined}
+      onClick={(event) => onOpen(item, event)}
     >
-      <Text
-        type="secondary"
-        className={cn(
-          'shrink-0 text-[10px] leading-5 tabular-nums',
-          isHighlighted && 'text-[var(--md-sys-color-on-primary-container)]'
-        )}
-      >
-        {formatDuration(item.actualTime)}
-      </Text>
-      <span
-        className={cn(
-          'shrink-0 truncate rounded px-1 text-[10px] leading-5',
-          expanded ? 'max-w-[140px]' : 'max-w-[80px]',
-          isHighlighted
-            ? 'text-[var(--md-sys-color-on-primary-container)]'
-            : 'text-[var(--md-sys-color-on-surface-variant)]'
-        )}
-        style={{
-          backgroundColor: 'var(--glass-bg)',
-        }}
-        title={item.trackLabel}
-      >
-        {item.trackLabel}
-      </span>
-      <Text
-        className={cn(
-          'min-w-0 flex-1 text-[11px] leading-5',
-          expanded ? 'break-words' : 'truncate',
-          isHighlighted && 'text-[var(--md-sys-color-on-primary-container)]'
-        )}
-        title={item.content}
-      >
-        {item.content}
-      </Text>
-      <span
-        className={cn(
-          'shrink-0 rounded px-1 text-[10px] leading-5',
-          type.variant === 'primary' &&
-            'bg-[var(--md-sys-color-primary-container)] text-[var(--md-sys-color-on-primary-container)]',
-          type.variant === 'warning' &&
-            'bg-[var(--md-sys-color-tertiary-container)] text-[var(--md-sys-color-on-tertiary-container)]',
-          type.variant === 'success' &&
-            'bg-[var(--md-sys-color-secondary-container)] text-[var(--md-sys-color-on-secondary-container)]',
-          type.variant === 'default' &&
-            'bg-[var(--glass-bg)] text-[var(--md-sys-color-on-surface-variant)]'
-        )}
-      >
-        {type.label}
-      </span>
-      <button
-        type="button"
-        className={cn(
-          'shrink-0 rounded p-0.5 transition-colors hover:bg-white/10',
-          isBlocked
-            ? 'text-[var(--md-sys-color-primary)]'
-            : 'text-[var(--md-sys-color-on-surface-variant)]'
-        )}
-        title={isBlocked ? '取消屏蔽' : '屏蔽该内容'}
-        onClick={() => onBlock(item.content)}
-      >
-        <Ban size={11} />
-      </button>
-      <button
-        type="button"
-        className="shrink-0 rounded p-0.5 text-[var(--md-sys-color-on-surface-variant)] transition-colors hover:bg-white/10 hover:text-red-400"
-        title="删除该弹幕（本地生效）"
-        onClick={() => onDelete(item.trackId, item.itemId)}
-      >
-        <Trash2 size={11} />
-      </button>
-    </div>
+      <time className="mx-tnum">{formatDuration(item.actualTime)}</time>
+      <span className="mx-ell">{item.content}</span>
+      {isBlocked && <small>已屏蔽</small>}
+    </button>
   )
 })
 
@@ -232,14 +141,14 @@ export function RealtimeDanmakuCard() {
   const currentTime = Math.floor(rawCurrentTime)
 
   const listRef = useRef<HTMLDivElement>(null)
-  const modalListRef = useRef<HTMLDivElement>(null)
   const [isUserScrolling, setIsUserScrolling] = useState(false)
-  const [modalOpen, setModalOpen] = useState(false)
   const [manageModalOpen, setManageModalOpen] = useState(false)
   const [manageTab, setManageTab] = useState<'blocked' | 'deleted'>('blocked')
   const [searchQuery, setSearchQuery] = useState('')
   const resumeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const programmaticScrollRef = useRef(false)
+  const menu = useMenu()
+  const [picked, setPicked] = useState<RealtimeDanmakuItem | null>(null)
 
   // allDanmaku 只依赖 tracks（低频变化），不依赖 currentTime
   const allDanmaku = useMemo<RealtimeDanmakuItem[]>(() => {
@@ -274,6 +183,8 @@ export function RealtimeDanmakuCard() {
     })
   }, [allDanmaku, searchQuery])
 
+  const searching = searchQuery.trim() !== ''
+  const shown = searching ? filteredDanmaku : allDanmaku
   const activeIndex = useMemo(() => {
     if (allDanmaku.length === 0) return -1
     let best = 0
@@ -296,16 +207,7 @@ export function RealtimeDanmakuCard() {
     bottomPadding,
     onScroll: handleVirtualScroll,
     listHeight,
-  } = useVirtualList(allDanmaku.length, COMPACT_ITEM_HEIGHT, listRef)
-
-  const {
-    start: modalVisibleStart,
-    end: modalVisibleEnd,
-    totalHeight: modalTotalHeight,
-    topPadding: modalTopPadding,
-    bottomPadding: modalBottomPadding,
-    onScroll: handleModalVirtualScroll,
-  } = useVirtualList(filteredDanmaku.length, EXPANDED_ITEM_HEIGHT, modalListRef)
+  } = useVirtualList(shown.length, ITEM_HEIGHT, listRef)
 
   const handleScroll = useCallback(
     (e: React.UIEvent<HTMLDivElement>) => {
@@ -322,13 +224,6 @@ export function RealtimeDanmakuCard() {
     [handleVirtualScroll]
   )
 
-  const handleModalScroll = useCallback(
-    (e: React.UIEvent<HTMLDivElement>) => {
-      handleModalVirtualScroll(e)
-    },
-    [handleModalVirtualScroll]
-  )
-
   useEffect(() => {
     return () => {
       if (resumeTimerRef.current) {
@@ -340,12 +235,12 @@ export function RealtimeDanmakuCard() {
   // 自动滚动：将当前高亮项保持在列表可视区域中央。
   // 使用虚拟滚动后不再依赖 itemRefs，直接按索引计算 scrollTop。
   useEffect(() => {
-    if (activeIndex < 0 || isUserScrolling || !listRef.current) return
+    if (searching || activeIndex < 0 || isUserScrolling || !listRef.current) return
     const list = listRef.current
     const targetScrollTop =
-      activeIndex * COMPACT_ITEM_HEIGHT -
+      activeIndex * ITEM_HEIGHT -
       listHeight / 2 +
-      COMPACT_ITEM_HEIGHT / 2
+      ITEM_HEIGHT / 2
     const clamped = Math.max(
       0,
       Math.min(targetScrollTop, totalHeight - listHeight)
@@ -357,16 +252,19 @@ export function RealtimeDanmakuCard() {
     requestAnimationFrame(() => {
       programmaticScrollRef.current = false
     })
-  }, [activeIndex, isUserScrolling, listHeight, totalHeight])
+  }, [searching, activeIndex, isUserScrolling, listHeight, totalHeight])
 
   const visibleDanmaku = useMemo(
-    () => allDanmaku.slice(visibleStart, visibleEnd),
-    [allDanmaku, visibleStart, visibleEnd]
+    () => shown.slice(visibleStart, visibleEnd),
+    [shown, visibleStart, visibleEnd]
   )
-
-  const modalVisibleDanmaku = useMemo(
-    () => filteredDanmaku.slice(modalVisibleStart, modalVisibleEnd),
-    [filteredDanmaku, modalVisibleStart, modalVisibleEnd]
+  const openItem = useCallback(
+    (item: RealtimeDanmakuItem, event: { currentTarget: HTMLElement }) => {
+      setPicked(item)
+      menu.show(event)
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- show 只写 ref 和 state
+    []
   )
 
   const handleBlock = useCallback(
@@ -407,317 +305,107 @@ export function RealtimeDanmakuCard() {
     [restoreTrackItem, removeDeletedLog]
   )
 
+  const pickedBlocked = picked !== null && blockKeywords.includes(picked.content)
+  const managed = blockKeywords.length + deletedLog.length
+  const openManage = () => {
+    setManageTab(blockKeywords.length > 0 || deletedLog.length === 0 ? 'blocked' : 'deleted')
+    setManageModalOpen(true)
+  }
+
   return (
-    <section aria-label="实时弹幕" className="flex h-full min-h-0 min-w-0 flex-col gap-3">
-      {allDanmaku.length > 0 && (
-        <div className="flex shrink-0 items-center gap-2">
-          <Text
-            type="secondary"
-            className="mr-auto shrink-0 truncate text-xs"
-            title={`全部弹幕（高亮当前 ±${WINDOW_SIZE}s）`}
-          >
-            {allDanmaku.length} 条弹幕
-          </Text>
-          <Button
-            variant="ghost"
-            size="sm"
-            className="h-6 px-1.5 text-[10px]"
-            icon={<ListX className="h-3 w-3" />}
-            onClick={() => {
-              setManageTab(blockKeywords.length > 0 ? 'blocked' : 'deleted')
-              setManageModalOpen(true)
+    <section aria-label="实时弹幕" className="mx-root">
+      <Card>
+        <Row title="弹幕显示设置" arrow onClick={() => openPlayerSettings('danmaku')} />
+        <Row title="已屏蔽和已删除的弹幕" value={managed > 0 ? `${managed} 条` : '没有'} arrow onClick={openManage} />
+      </Card>
+      <SmallTitle>实时弹幕{allDanmaku.length > 0 && ` ${allDanmaku.length}`}</SmallTitle>
+      <div className="rm-toolbar">
+        <label className="mx-field mx-search">
+          <Icon name="search" />
+          <input
+            type="search"
+            value={searchQuery}
+            aria-label="搜索弹幕"
+            placeholder="搜内容、轨道或时间，如 01:23"
+            onChange={(e) => {
+              setSearchQuery(e.target.value)
+              if (listRef.current) listRef.current.scrollTop = 0
             }}
-          >
-            管理
-          </Button>
-          <Button
-            variant="ghost"
-            size="sm"
-            className="h-6 px-1.5 text-[10px]"
-            icon={<Maximize2 className="h-3 w-3" />}
-            onClick={() => setModalOpen(true)}
-          >
-            查看全部
-          </Button>
-        </div>
-      )}
-
-      <div
-        ref={listRef}
-        onScroll={handleScroll}
-        className="zen-scroll min-h-0 flex-1 overflow-y-auto overflow-x-hidden"
-      >
-        {allDanmaku.length === 0 ? (
-          <div className="flex min-h-full items-center justify-center">
-            <Text type="secondary" className="text-xs">暂无弹幕</Text>
-          </div>
-        ) : (
-          <div
-            className="flex flex-col gap-0.5"
-            style={{
-              paddingTop: topPadding,
-              paddingBottom: bottomPadding,
-              height: totalHeight,
-            }}
-          >
-            {visibleDanmaku.map((item) => (
-              <DanmakuListItem
-                key={item.id}
-                item={item}
-                isHighlighted={
-                  Math.abs(item.actualTime - currentTime) <= WINDOW_SIZE
-                }
-                isBlocked={blockKeywords.includes(item.content)}
-                onBlock={handleBlock}
-                onDelete={handleDelete}
-              />
-            ))}
-          </div>
-        )}
+          />
+        </label>
       </div>
-
-      {blockKeywords.length > 0 && (
-        <div className="flex min-h-0 max-h-[80px] shrink-0 flex-col border-t border-white/10 px-1 pt-2">
-          <div className="mb-1 text-[10px] text-white/40">
-            已屏蔽关键词 ({blockKeywords.length})
-          </div>
-          <div className="flex flex-wrap gap-1 overflow-y-auto">
-            {blockKeywords.slice(0, 10).map((kw) => (
-              <button
-                key={kw}
-                type="button"
-                className="max-w-full truncate rounded-full border border-white/15 bg-white/5 px-2 py-0.5 text-[10px] text-white/70 transition-colors hover:bg-white/10"
-                title={`点击取消屏蔽：${kw}`}
-                onClick={() => {
-                  void removeBlockKeyword(kw)
-                  triggerDanmakuRefresh()
-                }}
-              >
-                {kw}
-              </button>
-            ))}
-            {blockKeywords.length > 10 && (
-              <span className="text-[10px] text-white/40">
-                +{blockKeywords.length - 10}
-              </span>
-            )}
-          </div>
-        </div>
-      )}
-
-      <Modal
-        open={modalOpen}
-        onClose={() => {
-          setModalOpen(false)
-          setSearchQuery('')
-        }}
-        title={`实时弹幕 (${allDanmaku.length} 条)`}
-        className="max-w-2xl"
-      >
-        <div className="flex flex-col gap-2">
-          <div className="relative">
-            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 opacity-50" />
-            <Input
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="搜索弹幕内容、轨道或时间 (如 01:23)"
-              className="pl-8"
-            />
-          </div>
-
-          <div
-            ref={modalListRef}
-            onScroll={handleModalScroll}
-            className="max-h-[60vh] overflow-y-auto overflow-x-hidden rounded-[var(--md-sys-shape-corner)] border p-2"
-            style={{
-              backgroundColor: 'var(--glass-bg)',
-              borderColor: 'var(--md-sys-color-outline-variant)',
-            }}
-          >
-            {filteredDanmaku.length === 0 ? (
-              <div className="flex h-32 items-center justify-center">
-                <Text type="secondary" className="text-xs">
-                  {searchQuery ? '未找到匹配弹幕' : '暂无弹幕'}
-                </Text>
-              </div>
-            ) : (
-              <div
-                className="flex flex-col gap-1"
-                style={{
-                  paddingTop: modalTopPadding,
-                  paddingBottom: modalBottomPadding,
-                  height: modalTotalHeight,
-                }}
-              >
-                {modalVisibleDanmaku.map((item) => (
-                  <DanmakuListItem
-                    key={item.id}
-                    item={item}
-                    isHighlighted={
-                      Math.abs(item.actualTime - currentTime) <= WINDOW_SIZE
-                    }
-                    isBlocked={blockKeywords.includes(item.content)}
-                    onBlock={handleBlock}
-                    onDelete={handleDelete}
-                    expanded
-                  />
-                ))}
-              </div>
-            )}
-          </div>
-
-          {searchQuery && (
-            <Text type="secondary" className="text-[10px]">
-              找到 {filteredDanmaku.length} 条匹配弹幕
-            </Text>
-          )}
-        </div>
-      </Modal>
-
-      <Modal
-        open={manageModalOpen}
-        onClose={() => setManageModalOpen(false)}
-        title="弹幕管理"
-        className="max-w-lg"
-      >
-        <div className="flex flex-col gap-3">
-          <div
-            className="flex gap-1 rounded-lg border p-1"
-            style={{ borderColor: 'var(--md-sys-color-outline-variant)' }}
-          >
-            <button
-              type="button"
-              className={cn(
-                'flex-1 rounded-md px-3 py-1.5 text-xs font-medium transition-colors',
-                manageTab === 'blocked'
-                  ? 'bg-[var(--md-sys-color-primary-container)] text-[var(--md-sys-color-on-primary-container)]'
-                  : 'text-[var(--md-sys-color-on-surface-variant)] hover:bg-white/5'
-              )}
-              onClick={() => setManageTab('blocked')}
-            >
-              已屏蔽 ({blockKeywords.length})
-            </button>
-            <button
-              type="button"
-              className={cn(
-                'flex-1 rounded-md px-3 py-1.5 text-xs font-medium transition-colors',
-                manageTab === 'deleted'
-                  ? 'bg-[var(--md-sys-color-primary-container)] text-[var(--md-sys-color-on-primary-container)]'
-                  : 'text-[var(--md-sys-color-on-surface-variant)] hover:bg-white/5'
-              )}
-              onClick={() => setManageTab('deleted')}
-            >
-              已删除 ({deletedLog.length})
-            </button>
-          </div>
-
-          {manageTab === 'blocked' && (
-            <div
-              className="flex max-h-[50vh] min-h-[120px] flex-col gap-1.5 overflow-y-auto rounded-[var(--md-sys-shape-corner)] border p-2"
-              style={{ borderColor: 'var(--md-sys-color-outline-variant)' }}
-            >
-              {blockKeywords.length === 0 ? (
-                <div className="flex h-24 items-center justify-center">
-                  <Text type="secondary" className="text-xs">
-                    暂无屏蔽关键词
-                  </Text>
-                </div>
-              ) : (
-                blockKeywords.map((kw) => (
-                  <div
-                    key={kw}
-                    className="flex items-center gap-2 rounded-md border px-2 py-1.5"
-                    style={{
-                      borderColor: 'var(--md-sys-color-outline-variant)',
-                    }}
-                  >
-                    <Ban
-                      size={12}
-                      className="shrink-0 text-[var(--md-sys-color-primary)]"
-                    />
-                    <Text
-                      className="min-w-0 flex-1 truncate text-xs"
-                      title={kw}
-                    >
-                      {kw}
-                    </Text>
-                    <button
-                      type="button"
-                      className="shrink-0 rounded p-1 text-[10px] text-[var(--md-sys-color-on-surface-variant)] transition-colors hover:bg-white/10 hover:text-red-400"
-                      title="取消屏蔽"
-                      onClick={() => {
-                        void removeBlockKeyword(kw)
-                        triggerDanmakuRefresh()
-                      }}
-                    >
-                      取消
-                    </button>
-                  </div>
-                ))
-              )}
-            </div>
-          )}
-
-          {manageTab === 'deleted' && (
-            <div
-              className="flex max-h-[50vh] min-h-[120px] flex-col gap-1.5 overflow-y-auto rounded-[var(--md-sys-shape-corner)] border p-2"
-              style={{ borderColor: 'var(--md-sys-color-outline-variant)' }}
-            >
-              {deletedLog.length === 0 ? (
-                <div className="flex h-24 items-center justify-center">
-                  <Text type="secondary" className="text-xs">
-                    暂无已删除弹幕
-                  </Text>
-                </div>
-              ) : (
-                <>
-                  {deletedLog.map((entry) => (
-                    <div
-                      key={`${entry.trackId}-${entry.item.id}`}
-                      className="flex items-center gap-2 rounded-md border px-2 py-1.5"
-                      style={{
-                        borderColor: 'var(--md-sys-color-outline-variant)',
-                      }}
-                    >
-                      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                        <Text
-                          className="truncate text-xs"
-                          title={entry.item.content}
-                        >
-                          {entry.item.content}
-                        </Text>
-                        <Text type="secondary" className="text-[10px]">
-                          {formatDuration(entry.item.time)} · {entry.trackLabel}
-                        </Text>
-                      </div>
-                      <button
-                        type="button"
-                        className="flex shrink-0 items-center gap-1 rounded p-1 text-[10px] text-[var(--md-sys-color-on-surface-variant)] transition-colors hover:bg-white/10 hover:text-green-400"
-                        title="恢复该弹幕"
-                        onClick={() => handleRestore(entry.trackId, entry.item)}
-                      >
-                        <RotateCcw size={12} />
-                        恢复
-                      </button>
-                    </div>
-                  ))}
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    className="mt-1 h-7 w-full text-[10px] text-red-400 hover:bg-red-400/10"
-                    onClick={() => {
-                      void clearDeletedLog()
-                      message.success('已清空删除记录')
-                    }}
-                  >
-                    清空删除记录
-                  </Button>
-                </>
-              )}
+      <Card>
+        <div ref={listRef} onScroll={handleScroll} className="rm-dm-list" data-empty={shown.length === 0 ? '' : undefined}>
+          {shown.length === 0 ? (
+            <div className="mx-empty">{searching ? '没有匹配的弹幕' : '还没有弹幕'}</div>
+          ) : (
+            <div style={{ paddingTop: topPadding, paddingBottom: bottomPadding, height: totalHeight, boxSizing: 'border-box' }}>
+              {visibleDanmaku.map((item) => (
+                <DanmakuListItem
+                  key={item.id}
+                  item={item}
+                  isHighlighted={Math.abs(item.actualTime - currentTime) <= WINDOW_SIZE}
+                  isBlocked={blockKeywords.includes(item.content)}
+                  onOpen={openItem}
+                />
+              ))}
             </div>
           )}
         </div>
-      </Modal>
+      </Card>
+
+      <Popup
+        open={menu.open}
+        anchor={menu.anchor}
+        fit="content"
+        onClose={menu.hide}
+        items={picked ? [
+          { key: 'info', title: picked.content, sub: `${formatDuration(picked.actualTime)}，${picked.trackLabel}，${getDanmakuTypeLabel(picked.mode, picked.color)}`, disabled: true, onSelect: () => {} },
+          { key: 'block', title: pickedBlocked ? '取消屏蔽' : '屏蔽这条内容', onSelect: () => handleBlock(picked.content) },
+          { key: 'delete', title: '删除', sub: '只在本机生效', danger: true, onSelect: () => handleDelete(picked.trackId, picked.itemId) },
+        ] : []}
+      />
+
+      <Sheet open={manageModalOpen} title="弹幕管理" onClose={() => setManageModalOpen(false)}>
+        <div className="mx-inset">
+          <Seg<'blocked' | 'deleted'>
+            label="弹幕管理"
+            value={manageTab}
+            onChange={setManageTab}
+            options={[
+              { value: 'blocked', label: `已屏蔽 ${blockKeywords.length}` },
+              { value: 'deleted', label: `已删除 ${deletedLog.length}` },
+            ]}
+          />
+        </div>
+        {manageTab === 'blocked' ? (
+          blockKeywords.length === 0 ? <div className="mx-empty">没有屏蔽的内容</div> : (
+            <Card>
+              {blockKeywords.map((kw) => (
+                <Row
+                  key={kw}
+                  title={kw}
+                  end={<PillBtn aria-label={`取消屏蔽 ${kw}`} onClick={() => { void removeBlockKeyword(kw); triggerDanmakuRefresh() }}>取消屏蔽</PillBtn>}
+                />
+              ))}
+            </Card>
+          )
+        ) : deletedLog.length === 0 ? <div className="mx-empty">没有删除的弹幕</div> : (
+          <>
+            <Card>
+              {deletedLog.map((entry) => (
+                <div className="mx-row" key={`${entry.trackId}-${entry.item.id}`}>
+                  <RowMain title={entry.item.content} sub={`${formatDuration(entry.item.time)}，${entry.trackLabel}`} />
+                  <PillBtn aria-label={`恢复 ${entry.item.content}`} onClick={() => handleRestore(entry.trackId, entry.item)}>恢复</PillBtn>
+                </div>
+              ))}
+            </Card>
+            <Card>
+              <Row title="清空删除记录" danger onClick={() => { void clearDeletedLog(); message.success('已清空删除记录') }} />
+            </Card>
+          </>
+        )}
+      </Sheet>
     </section>
   )
 }

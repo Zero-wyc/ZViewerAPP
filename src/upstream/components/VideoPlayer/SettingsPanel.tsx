@@ -56,6 +56,8 @@ const PANEL_GAP = 8
 
 interface SettingsPanelProps {
   isHost: boolean
+  /** 打开时先显示哪一页 */
+  initialTab?: 'subtitle' | 'danmaku'
   mobile?: boolean
   onClose?: () => void
   danmakuStyle?: DanmakuStyleState
@@ -117,6 +119,7 @@ interface SettingsPanelProps {
 export function SettingsPanel(props: SettingsPanelProps) {
   const {
     isHost,
+    initialTab = 'danmaku',
     mobile = false,
     onClose,
     danmakuStyle,
@@ -160,9 +163,7 @@ export function SettingsPanel(props: SettingsPanelProps) {
 
   /** 是否勾选兼容模式（用内置 HTML 渲染） */
   const compatMode = subtitleRendererPreference === 'compat'
-  const [settingsTab, setSettingsTab] = useState<'subtitle' | 'danmaku'>(
-    'danmaku'
-  )
+  const [settingsTab, setSettingsTab] = useState(initialTab)
   const [advancedOpen, setAdvancedOpen] = useState(false)
   const [fontPanelOpen, setFontPanelOpen] = useState(false)
   const [showSubtitleLoader, setShowSubtitleLoader] = useState(false)

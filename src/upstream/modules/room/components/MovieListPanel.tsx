@@ -7,11 +7,11 @@ import { logicalConnectionUrl } from '../../../../platform/connectionTransport'
 import { canReorderPlaylist, movePlaylistItem } from './playlistOrder'
 import { useAuthStore } from '@/store/authStore'
 import { useState, useMemo, useEffect, useRef } from 'react'
-import { Play, Trash2, Film, Monitor, ListVideo, Maximize, ArrowUp, ArrowDown } from 'lucide-react'
-import { Button } from '@/components/ui/Button'
-import { Input } from '@/components/ui/Input'
-import { Text, Paragraph } from '@/components/ui/Typography'
-import { Tag } from '@/components/ui/Tag'
+import { Dialog, Popup, type PopupItem } from '../../../../mobile/miuix/layers'
+import { MoviePoster } from '../../../../mobile/miuix/room/MoviePoster'
+import { useMenu } from '../../../../mobile/miuix/room/useMenu'
+import { Card, Icon, IconBtn, Note, PillBtn, Row, RowMain, SmallTitle, Spinner } from '../../../../mobile/miuix/ui'
+import { formatDuration } from '@/lib/utils'
 import { Select } from '@/components/ui/Select'
 import { Modal } from '@/components/ui/Modal'
 import { message } from '@/components/ui/message'
@@ -52,7 +52,6 @@ import { getBilibiliResolveSource } from '../../../../platform/bilibiliResolvePr
 import { NativeQualitySelect } from '@/modules/bilibili/NativeQualitySelect'
 import { MovieRuntimeSettings } from './MovieRuntimeSettings'
 import { TwitchRouteSettings } from './TwitchRouteSettings'
-import { AutoContinueToggle } from './AutoContinueToggle'
 import { getNativeQualityPolicy } from '@/modules/bilibili/nativeQualityPolicy'
 
 interface MovieListPanelProps {
@@ -64,6 +63,8 @@ interface MovieListPanelProps {
    * 这些保持房主专属，房管不接管。
    */
   canManage?: boolean
+  /** 有添加影片权限时传入，工具栏显示加号 */
+  onAdd?: () => void
 }
 
 const SOURCE_LABELS: Record<string, string> = {
@@ -95,10 +96,16 @@ const FORMAT_LABELS: Record<string, string> = {
 export function MovieListPanel({
   isHost,
   canManage = false,
+  onAdd,
 }: MovieListPanelProps) {
   const { showFullNames } = useFullMediaNames()
   const operationSeq = useRef(0)
-  const { socket } = useSocket()
+  const { socket, connected } = useSocket()
+  const menu = useMenu()
+  const [settingsId, setSettingsId] = useState<number | null>(null)
+  const [removeTarget, setRemoveTarget] = useState<Movie | null>(null)
+  const autoContinue = useRoomStore((state) => state.autoContinueEnabled)
+  const setAutoContinue = useRoomStore((state) => state.setAutoContinueEnabled)
   const movies = useRoomStore((state) => state.movies)
   const currentMovieId = useRoomStore((state) => state.currentMovieId)
   const roomId = useRoomStore((state) => state.roomId)
@@ -119,8 +126,7 @@ export function MovieListPanel({
   const mode = useRoomStore((state) => state.mode)
   const clearMovies = useRoomStore(state => state.clearMovies)
   const clearingRef = useRef(false)
-  const confirmTimer = useRef<ReturnType<typeof setTimeout>>()
-  const [clearConfirming, setClearConfirming] = useState(false)
+  const [clearOpen, setClearOpen] = useState(false)
   const [clearingAll, setClearingAll] = useState(false)
   const [search, setSearch] = useState('')
   const user = useAuthStore(state => state.user)
@@ -148,10 +154,7 @@ export function MovieListPanel({
     return controller
   }
 
-  // 弹窗显示完整影片列表
-  const [showListModal, setShowListModal] = useState(false)
-
-  useEffect(() => { setOrderOpen(false); setSearch(''); setClearConfirming(false); ++operationSeq.current; return () => { ++operationSeq.current; clearTimeout(confirmTimer.current) } }, [roomId])
+  useEffect(() => { setOrderOpen(false); setSearch(''); setClearOpen(false); setSettingsId(null); ++operationSeq.current; return () => { ++operationSeq.current } }, [roomId])
 
   const moveMovie = async (movieId: number, direction: -1 | 1) => {
     if (sortingRef.current || !canSort || isScreenShare || !roomId) return
@@ -192,7 +195,6 @@ export function MovieListPanel({
     return movies.filter((m) => m.title.toLowerCase().includes(keyword))
   }, [movies, search])
 
-  const moviePresence = usePresenceList(movies, (movie) => movie.id)
   const filteredMoviePresence = usePresenceList(filteredMovies, (movie) => movie.id)
 
   const handlePlay = (movieId: number) => {
@@ -278,8 +280,7 @@ export function MovieListPanel({
   }
 
   /**
-   * 移除全部影片（卡片与展开弹窗共用，权限由服务端校验）。
-   * 二次确认：首次点击进入「确认清空」态（3s 超时回退），再次点击才执行。
+   * 移除全部影片，包括被搜索隐藏的（权限由服务端校验）。调用前已在对话框里确认。
    */
   const handleClearAll = async () => {
     if (
@@ -298,12 +299,6 @@ export function MovieListPanel({
       message.error('未连接房间')
       return
     }
-    if (!clearConfirming) {
-      setClearConfirming(true)
-      confirmTimer.current = setTimeout(() => setClearConfirming(false), 3000)
-      return
-    }
-    setClearConfirming(false)
     setClearingAll(true)
     clearingRef.current = true
     ++operationSeq.current
@@ -321,21 +316,6 @@ export function MovieListPanel({
       setClearingAll(false)
     }
   }
-
-  const renderClearButton = () =>
-    canSort && !isScreenShare ? (
-      <Button
-        size="sm"
-        variant={clearConfirming ? 'danger' : 'secondary'}
-        icon={<Trash2 className="h-3.5 w-3.5" />}
-        onClick={handleClearAll}
-        loading={clearingAll}
-        disabled={movies.length === 0 || removingId !== null || !roomId || !socket?.connected || clearingAll}
-        title="清空房间影片列表，包括搜索隐藏的影片"
-      >
-        {clearingAll ? '清空中…' : clearConfirming ? '确认清空全部？' : '清空全部'}
-      </Button>
-    ) : null
 
   const handleQualityChange = async (movie: Movie, value: string) => {
     if (!isHost || isScreenShare || !roomId) return
@@ -758,325 +738,221 @@ export function MovieListPanel({
     }
   }
 
-  // 影片列表内容（卡片和弹窗共用）
-  const renderMovieList = (expanded: boolean) => (
-    <>
-      {isScreenShare && (
-        <div
-          className="flex items-center gap-2 rounded-[var(--md-sys-shape-corner)] p-2"
-          style={{
-            backgroundColor:
-              'color-mix(in srgb, var(--md-sys-color-secondary-container) calc(var(--glass-strength) * 100%), transparent)',
-          }}
-        >
-          <Monitor
-            className="h-4 w-4 flex-shrink-0"
-            style={{ color: 'var(--md-sys-color-secondary)' }}
-          />
-          <Paragraph type="secondary" className="m-0 text-xs">
-            当前为远程共享模式，影片播放已暂停
-          </Paragraph>
-        </div>
-      )}
+  const canPlay = (isHost || canManage) && !isScreenShare
+  const ordering = orderOpen && canSort && !isScreenShare && !search.trim()
+  const listMenu: PopupItem[] = [
+    ...(isHost && mode === 'watch-together' ? [{
+      key: 'auto', title: '自动连播', sub: '放完一部接着放下一部，到末尾停止', checked: autoContinue, disabled: !connected,
+      onSelect: () => setAutoContinue(!autoContinue),
+    }] : []),
+    ...(canSort && !isScreenShare ? [{
+      key: 'order', title: '调整顺序', disabled: !!search.trim() || sorting || movies.length < 2,
+      sub: search.trim() ? '清空搜索后才能调整' : undefined,
+      onSelect: () => setOrderOpen(true),
+    }] : []),
+    ...(canSort && !isScreenShare ? [{
+      key: 'clear', title: clearingAll ? '正在清空' : '清空片单', danger: true,
+      disabled: movies.length === 0 || removingId !== null || !roomId || !connected || clearingAll,
+      onSelect: () => setClearOpen(true),
+    }] : []),
+  ]
 
-      {expanded && <div className="flex flex-wrap items-center gap-2 px-2.5">
-        <AutoContinueToggle isHost={isHost} />
-        {!isScreenShare && <Button size="sm" variant={orderOpen ? 'primary' : 'secondary'} disabled={!canSort || !!search.trim() || sorting} title="仅 root 或房间所有者可排序；搜索时不可排序" onClick={() => setOrderOpen(value => !value)}>{orderOpen ? '完成排序' : '调整顺序'}</Button>}
-        {!canSort && !isScreenShare && <Text type="secondary" className="text-xs">排序仅限 root 或房间所有者</Text>}
-      </div>}
-      {expanded && <Input
-        size="sm"
-        value={search}
-        onChange={(e) => setSearch(e.target.value)}
-        placeholder="搜索影片…"
-        className="px-2.5"
-      />}
+  const describe = (movie: Movie, isActive: boolean) => {
+    const isLive = extractLiveRoomId(movie.url) > 0 ||
+      (movie.sourceType === 'twitch' && isTwitchLiveUrl(movie.url))
+    const pages = movie.pages && movie.pages.length > 1
+      ? `${movie.sourceType === 'bilibili' ? 'P' : ''}${movie.currentPage ?? 1}/${movie.pages.length}` : ''
+    return [
+      isActive && '正在播放',
+      isLive && '直播',
+      movie.sourceType === 'mp4' && movie.format
+        ? FORMAT_LABELS[movie.format] || movie.format.toUpperCase()
+        : SOURCE_LABELS[movie.sourceType] || movie.sourceType,
+      pages,
+      !isLive && !!movie.duration && movie.duration > 0 && formatDuration(movie.duration),
+    ].filter(Boolean).join('，')
+  }
 
-      {/* 影片列表滚动区域 — pl-2.5 平衡左右剩余宽度，
-          scrollbar-gutter:stable 占右侧 10px，pl-2.5 补左侧 10px，
-          使视频卡片左右距面板边缘宽度一致 */}
-      <div className="movie-list-scroll min-h-[120px] min-w-0 flex-1 overflow-y-auto rounded-[var(--md-sys-shape-corner)] pl-2.5">
-        <div className="flex flex-col">
-          {(expanded ? filteredMoviePresence : moviePresence).map(({ item: movie, key, state }, idx) => {
-            const isExiting = state === 'exiting'
-            const isActive = !isExiting && movie.id === currentMovieId
-            const row = (
-              <div
-                {...(state === 'exiting' ? { inert: '' } : {})}
-                // Select 的 portal 不在 inert 的 DOM 子树内。
-                onClickCapture={isExiting ? (event) => event.stopPropagation() : undefined}
-                className={cn(
-                  'zen-item-enter rounded-[var(--md-sys-shape-corner)] border p-2.5 transition-all',
-                  isActive
-                    ? 'border-[var(--md-sys-color-primary)] bg-[var(--md-sys-color-primary-container)] shadow-md'
-                    : 'glass border-transparent hover:-translate-y-0.5 hover:border-[var(--md-sys-color-outline-variant)] hover:shadow-md'
-                )}
-                style={
-                  {
-                    '--item-delay': `${idx * 50}ms`,
-                  } as React.CSSProperties
-                }
-              >
-                <div
-                  draggable={false}
-                  className={cn(
-                    'grid items-center gap-2',
-                    isHost || canManage
-                      ? 'grid-cols-[auto_1fr_auto_auto]'
-                      : 'grid-cols-[auto_1fr]'
-                  )}
-                >
-                  <div
-                    className="flex h-6 w-6 shrink-0 items-center justify-center rounded-[var(--md-sys-shape-corner)]"
-                    style={{
-                      backgroundColor:
-                        'var(--md-sys-color-secondary-container)',
-                      color: 'var(--md-sys-color-on-secondary-container)',
-                    }}
-                  >
-                    <Film className="h-3 w-3" />
-                  </div>
-                  <div className="min-w-0 overflow-hidden">
-                    <Paragraph
-                      className="m-0 whitespace-normal break-words text-xs font-medium leading-relaxed [overflow-wrap:anywhere]"
-                      title={movie.title}
-                    >
-                      {movie.title}
-                    </Paragraph>
-                    <div className="mt-1 flex items-center gap-1.5">
-                      <Tag
-                        color="primary"
-                        className="inline-flex min-w-0 max-w-full truncate"
-                      >
-                        {movie.sourceType === 'mp4' && movie.format
-                          ? FORMAT_LABELS[movie.format] ||
-                            movie.format.toUpperCase()
-                          : SOURCE_LABELS[movie.sourceType] || movie.sourceType}
-                      </Tag>
-                      {(extractLiveRoomId(movie.url) > 0 ||
-                        (movie.sourceType === 'twitch' && isTwitchLiveUrl(movie.url))) && (
-                        <Tag
-                          className="inline-flex items-center gap-1"
-                          style={{
-                            backgroundColor:
-                              'color-mix(in srgb, var(--md-sys-color-error-container) calc(var(--glass-strength) * 100%), transparent)',
-                            color: 'var(--md-sys-color-on-error-container)',
-                          }}
-                        >
-                          <span className="h-1.5 w-1.5 rounded-full bg-current" />
-                          {"直播"}
-                        </Tag>
-                      )}
-                      {movie.pages && movie.pages.length > 1 && (
-                        <Tag
-                          className="inline-flex items-center gap-1"
-                          style={{
-                            backgroundColor:
-                              'color-mix(in srgb, var(--md-sys-color-tertiary-container) calc(var(--glass-strength) * 100%), transparent)',
-                            color: 'var(--md-sys-color-on-tertiary-container)',
-                          }}
-                        >
-                          <ListVideo className="h-2.5 w-2.5" />
-                          {movie.sourceType === 'bilibili' ? 'P' : ''}
-                          {movie.currentPage ?? 1}/{movie.pages.length}
-                        </Tag>
-                      )}
-                    </div>
-                    {movie.sourceType === 'bilibili' &&
-                      (isEmbeddedBilibiliHost() || (movie.acceptQuality && movie.acceptQuality.length > 0)) && (
-                        <BilibiliQualitySelect
-                          movie={movie}
-                          isHost={isHost}
-                          isScreenShare={isScreenShare}
-                          qualityLoadingId={qualityLoadingId}
-                          bilibiliVip={bilibiliVip}
-                          selectedQn={
-                            viewerCliResolvedSource?.movieId === movie.id
-                              ? viewerCliResolvedSource.resolved.currentQn
-                              : undefined
-                          }
-                          onChange={(value) =>
-                            isHost
-                              ? handleQualityChange(movie, value)
-                              : handleViewerQualityChange(movie, value)
-                          }
-                        />
-                      )}
-                    {isHost &&
-                      (movie.sourceType === 'bilibili' ||
-                        movie.sourceType === 'emby' ||
-                        movie.sourceType === 'jellyfin') &&
-                      movie.pages &&
-                      movie.pages.length > 1 && (
-                        <Select
-                          className="mt-1.5"
-                          size="sm"
-                          wrapLabels={showFullNames}
-                          aria-label={`选择分集 ${movie.title}`}
-                          value={String(movie.currentPage ?? 1)}
-                          options={movie.pages.map((p) => ({
-                            label:
-                              movie.sourceType === 'bilibili'
-                                ? `P${p.page} ${p.part}${
-                                    p.badge ? ` · ${p.badge}` : ''
-                                  }`
-                                : p.part,
-                            value: String(p.page),
-                          }))}
-                          disabled={
-                            !isHost ||
-                            isScreenShare ||
-                            pageLoadingId === movie.id
-                          }
-                          onChange={(value) => handlePageChange(movie, value)}
-                        />
-                      )}
-                    {isHost &&
-                      !isScreenShare &&
-                      (movie.sourceType === 'emby' ||
-                        movie.sourceType === 'jellyfin') && (
-                        <EmbyVersionSelect
-                          movie={movie}
-                          api={
-                            movie.sourceType === 'emby' ? 'emby' : 'jellyfin'
-                          }
-                        />
-                      )}
-                  </div>
-                  {(isHost || canManage) && (
-                    <Button
-                      variant={isActive ? 'primary' : 'secondary'}
-                      size="sm"
-                      className="h-7 flex-shrink-0 px-2"
-                      icon={<Play className="h-3.5 w-3.5" />}
-                      onClick={() => void handlePlay(movie.id)}
-                      loading={switchingId === movie.id}
-                      disabled={(!isHost && !canManage) || isScreenShare || switchingId !== null}
-                      title={
-                        isScreenShare
-                          ? '远程共享模式下不可播放'
-                          : isHost || canManage
-                            ? '播放'
-                            : '没有影片切换权限'
-                      }
-                    />
-                  )}
-                  {canSort && (
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      className="h-7 flex-shrink-0 px-2"
-                      icon={<Trash2 className="h-3.5 w-3.5" />}
-                      onClick={() => handleRemove(movie.id)}
-                      loading={removingId === movie.id}
-                      disabled={!canSort || isScreenShare}
-                      title={
-                        isScreenShare
-                          ? '远程共享模式下不可删除'
-                          : canSort
-                            ? '删除'
-                            : '没有影片删除权限'
-                      }
-                    />
-                  )}
-                </div>
-                {expanded && orderOpen && canSort && !isScreenShare && !search.trim() && <div className="flex items-center justify-end gap-2">
-                  <Button size="sm" variant="secondary" icon={<ArrowUp className="h-4 w-4" />} disabled={isExiting || sorting || movies[0]?.id === movie.id} onClick={() => void moveMovie(movie.id, -1)}>上移</Button>
-                  <Button size="sm" variant="secondary" icon={<ArrowDown className="h-4 w-4" />} disabled={isExiting || sorting || movies[movies.length - 1]?.id === movie.id} onClick={() => void moveMovie(movie.id, 1)}>下移</Button>
-                </div>}
-                {movie.sourceType !== 'bilibili' && movie.sourceType !== 'twitch' && !isScreenShare && <MovieRuntimeSettings movie={movie} isHost={isHost} />}
-                {/* Twitch 直播与往期直播：影片级播放线路（中转 / 电脑端 CLI），不提供浏览器转码 */}
-                {movie.sourceType === 'twitch' && !isScreenShare && <TwitchRouteSettings movie={movie} isHost={isHost} />}
-                {/* B站解析设置：每个 B站 影片独享一份配置；房主可操作，观众可查看并独立开启 CLI 代理 */}
-                {movie.sourceType === 'bilibili' && !isScreenShare && (
-                  extractLiveRoomId(movie.url) > 0 ? <BilibiliLiveSettings movieId={movie.id} isHost={isHost} /> : <BilibiliParseSettings movieId={movie.id} isHost={isHost} />
-                )}
+  /** 单部影片的清晰度、分集、播放设置和删除。关闭后仍保持挂载：切换画质、线路等操作可能还在进行。 */
+  const renderMovieSettings = (movie: Movie, isActive: boolean, isExiting: boolean) => (
+    <Modal
+      variant="sheet"
+      keepMounted
+      open={!isExiting && settingsId === movie.id}
+      title="影片"
+      onClose={() => setSettingsId(null)}
+      footer={null}
+    >
+      <div className="mx-root mx-inlay">
+        <Card>
+          <Row title={movie.title} sub={describe(movie, isActive)} />
+          {canPlay && (
+            <Row
+              title={isActive ? '重新播放' : '播放'}
+              primary
+              disabled={switchingId !== null}
+              onClick={() => { setSettingsId(null); handlePlay(movie.id) }}
+            />
+          )}
+        </Card>
+        <div className="rm-options">
+          {movie.sourceType === 'bilibili' &&
+            (isEmbeddedBilibiliHost() || (movie.acceptQuality && movie.acceptQuality.length > 0)) && (
+              <div className="rm-option"><span>清晰度</span>
+                <BilibiliQualitySelect
+                  movie={movie}
+                  isHost={isHost}
+                  isScreenShare={isScreenShare}
+                  qualityLoadingId={qualityLoadingId}
+                  bilibiliVip={bilibiliVip}
+                  selectedQn={
+                    viewerCliResolvedSource?.movieId === movie.id
+                      ? viewerCliResolvedSource.resolved.currentQn
+                      : undefined
+                  }
+                  onChange={(value) =>
+                    isHost
+                      ? handleQualityChange(movie, value)
+                      : handleViewerQualityChange(movie, value)
+                  }
+                />
               </div>
-            )
-            return (
-              <div key={key} className="zv-presence" data-state={state}>
-                <div className="zv-presence-inner pb-1.5">{row}</div>
+            )}
+          {isHost &&
+            (movie.sourceType === 'bilibili' ||
+              movie.sourceType === 'emby' ||
+              movie.sourceType === 'jellyfin') &&
+            movie.pages &&
+            movie.pages.length > 1 && (
+              <div className="rm-option"><span>分集</span>
+                <Select
+                  size="sm"
+                  wrapLabels={showFullNames}
+                  aria-label={`选择分集 ${movie.title}`}
+                  value={String(movie.currentPage ?? 1)}
+                  options={movie.pages.map((p) => ({
+                    label:
+                      movie.sourceType === 'bilibili'
+                        ? `P${p.page} ${p.part}${
+                            p.badge ? ` · ${p.badge}` : ''
+                          }`
+                        : p.part,
+                    value: String(p.page),
+                  }))}
+                  disabled={
+                    !isHost ||
+                    isScreenShare ||
+                    pageLoadingId === movie.id
+                  }
+                  onChange={(value) => handlePageChange(movie, value)}
+                />
               </div>
-            )
-          })}
+            )}
+          {isHost &&
+            !isScreenShare &&
+            (movie.sourceType === 'emby' ||
+              movie.sourceType === 'jellyfin') && (
+              <div className="rm-option"><span>版本</span>
+                <EmbyVersionSelect
+                  movie={movie}
+                  api={
+                    movie.sourceType === 'emby' ? 'emby' : 'jellyfin'
+                  }
+                />
+              </div>
+            )}
         </div>
-        {(expanded ? filteredMovies : movies).length === 0 && (
-          <div className="flex flex-col items-center justify-center gap-2 py-8 text-center">
-            <div
-              className="flex h-10 w-10 items-center justify-center rounded-full"
-              style={{
-                backgroundColor: 'var(--glass-bg)',
-              }}
-            >
-              <Film
-                className="h-5 w-5 opacity-40"
-                style={{ color: 'var(--md-sys-color-on-surface-variant)' }}
-              />
-            </div>
-            <Paragraph type="secondary" className="m-0 text-xs">
-              {search ? '未找到匹配的影片' : '暂无影片，请在右侧添加'}
-            </Paragraph>
-          </div>
+        {movie.sourceType !== 'bilibili' && movie.sourceType !== 'twitch' && !isScreenShare && <MovieRuntimeSettings movie={movie} isHost={isHost} />}
+        {/* Twitch 直播与往期直播：影片级播放线路（中转 / 电脑端 CLI），不提供浏览器转码 */}
+        {movie.sourceType === 'twitch' && !isScreenShare && <TwitchRouteSettings movie={movie} isHost={isHost} />}
+        {/* B站解析设置：每个 B站 影片独享一份配置；房主可操作，观众可查看并独立开启 CLI 代理 */}
+        {movie.sourceType === 'bilibili' && !isScreenShare && (
+          extractLiveRoomId(movie.url) > 0 ? <BilibiliLiveSettings movieId={movie.id} isHost={isHost} /> : <BilibiliParseSettings movieId={movie.id} isHost={isHost} />
+        )}
+        {canSort && !isScreenShare && (
+          <Card>
+            <Row title={removingId === movie.id ? '正在删除' : '从片单删除'} danger disabled={removingId === movie.id} onClick={() => setRemoveTarget(movie)} />
+          </Card>
         )}
       </div>
-    </>
+    </Modal>
   )
 
   return (
-    <div className="glass-card zen-card flex h-full min-w-0 flex-col overflow-hidden rounded-[var(--md-sys-shape-corner)]">
-      {/* 卡片头部：图标 + 标题 + 影片数量 + 清空/全屏按钮 */}
-      <div className="flex items-center gap-2.5 border-b border-[var(--glass-border)] px-4 py-3">
-        <div
-          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[var(--md-sys-shape-corner)]"
-          style={{
-            backgroundColor: 'var(--md-sys-color-primary-container)',
-          }}
-        >
-          <Film
-            className="h-4 w-4"
-            style={{ color: 'var(--md-sys-color-on-primary-container)' }}
+    <div className="mx-root rm-movies">
+      <div className="rm-toolbar">
+        <label className="mx-field mx-search">
+          <Icon name="search" />
+          <input
+            type="search"
+            value={search}
+            aria-label="搜索影片"
+            placeholder="搜索影片"
+            onChange={(e) => setSearch(e.target.value)}
           />
-        </div>
-        <div className="flex min-w-0 flex-1 flex-col">
-          <Text className="text-sm font-semibold leading-tight">影片列表</Text>
-          <Text
-            type="secondary"
-            className="text-[10px] uppercase tracking-wide"
-          >
-            {movies.length} 部影片
-          </Text>
-        </div>
-        {renderClearButton()}
-        <button
-          type="button"
-          onClick={() => setShowListModal(true)}
-          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[var(--md-sys-shape-corner)] transition-colors hover:bg-[var(--md-sys-color-surface-container-highest)]"
-          style={{ color: 'var(--md-sys-color-on-surface-variant)' }}
-          title="展开查看完整影片列表"
-          aria-label="展开查看完整影片列表"
-        >
-          <Maximize className="h-3.5 w-3.5" />
-        </button>
+        </label>
+        {onAdd && <IconBtn icon="add" label="添加影片" onClick={onAdd} />}
+        {ordering
+          ? <PillBtn primary onClick={() => setOrderOpen(false)}>完成</PillBtn>
+          : listMenu.length > 0 && <IconBtn icon="more_horiz" label="片单选项" aria-haspopup="menu" aria-expanded={menu.open} onClick={menu.show} />}
+      </div>
+      <div className="movie-list-scroll rm-scroll">
+        {isScreenShare && <Note>当前为远程共享模式，影片播放已暂停。</Note>}
+        {movies.length > 0 && <SmallTitle>{search.trim() ? `找到 ${filteredMovies.length} 部，共 ${movies.length} 部` : `${movies.length} 部影片`}</SmallTitle>}
+        {filteredMoviePresence.length > 0 && (
+          <Card>
+            {filteredMoviePresence.map(({ item: movie, key, state }) => {
+              const isExiting = state === 'exiting'
+              const isActive = !isExiting && movie.id === currentMovieId
+              const content = <>
+                {switchingId === movie.id ? <span className="rm-poster"><Spinner /></span> : <MoviePoster cover={movie.cover} />}
+                <RowMain title={movie.title} sub={describe(movie, isActive)} />
+              </>
+              return (
+                <div key={key} className="zv-presence" data-state={state}>
+                  <div className="zv-presence-inner">
+                    <div
+                      {...(isExiting ? { inert: '' } : {})}
+                      // 弹层的 portal 不在 inert 的 DOM 子树内。
+                      onClickCapture={isExiting ? (event) => event.stopPropagation() : undefined}
+                      className="rm-movie"
+                      data-now={isActive ? '' : undefined}
+                    >
+                      {canPlay && !ordering ? (
+                        <button
+                          type="button"
+                          className="mx-row"
+                          aria-label={isActive ? `正在播放 ${movie.title}，打开设置` : `播放 ${movie.title}`}
+                          disabled={switchingId !== null}
+                          // 正在播放的点了不重新加载，避免误触打断全房间；要重放从设置里选
+                          onClick={() => isActive ? setSettingsId(movie.id) : handlePlay(movie.id)}
+                        >{content}</button>
+                      ) : <div className="mx-row">{content}</div>}
+                      {ordering ? <>
+                        <IconBtn icon="keyboard_arrow_up" label={`上移 ${movie.title}`} disabled={isExiting || sorting || movies[0]?.id === movie.id} onClick={() => void moveMovie(movie.id, -1)} />
+                        <IconBtn icon="keyboard_arrow_down" label={`下移 ${movie.title}`} disabled={isExiting || sorting || movies[movies.length - 1]?.id === movie.id} onClick={() => void moveMovie(movie.id, 1)} />
+                      </> : <IconBtn icon="more_vert" label={`${movie.title} 的操作`} spinning={removingId === movie.id} onClick={() => setSettingsId(movie.id)} />}
+                      {renderMovieSettings(movie, isActive, isExiting)}
+                    </div>
+                  </div>
+                </div>
+              )
+            })}
+          </Card>
+        )}
+        {filteredMovies.length === 0 && (
+          <div className="mx-empty">
+            {search.trim() ? '没有匹配的影片' : '片单还是空的'}
+            {!search.trim() && onAdd && <><br /><PillBtn primary onClick={onAdd}>添加影片</PillBtn></>}
+          </div>
+        )}
       </div>
 
-      {/* 卡片内容 — 外层 px-0.5(2px) + 内层 pl-2.5(10px)/scrollbar-gutter(10px) = 12px 左右剩余 */}
-      <div className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto px-0.5 py-3">
-        {renderMovieList(false)}
-      </div>
-
-      {/* 完整影片列表弹窗 */}
-      <Modal
-        open={showListModal}
-        onClose={() => setShowListModal(false)}
-        title={`影片列表 (${movies.length} 部)`}
-        expandable
-        className="max-w-2xl"
-      >
-        <div className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-hidden">
-          <div className="flex shrink-0 flex-wrap justify-end gap-2">{renderClearButton()}</div>
-          {renderMovieList(true)}
-        </div>
-      </Modal>
+      <Popup open={menu.open} anchor={menu.anchor} items={listMenu} onClose={menu.hide} />
+      <Dialog open={clearOpen} title="清空片单？" text="包括被搜索隐藏的影片，无法恢复" ok="清空" danger
+        onOk={() => { void handleClearAll() }} onClose={() => setClearOpen(false)} />
+      <Dialog open={removeTarget !== null} title="删除这部影片？" text={removeTarget?.title} ok="删除" danger
+        onOk={() => { if (removeTarget) { setSettingsId(null); void handleRemove(removeTarget.id) } }} onClose={() => setRemoveTarget(null)} />
     </div>
   )
 }
@@ -1133,8 +1009,8 @@ function BilibiliQualitySelect({
 
   return (
     <Select
-      className="mt-1.5"
       size="sm"
+      aria-label="清晰度"
       value={String(
         selectedQn ?? movie.currentQn ?? movie.acceptQuality?.[0]?.id
       )}
@@ -1242,7 +1118,6 @@ function EmbyVersionSelect({ movie, api }: EmbyVersionSelectProps) {
   return (
     <div onClickCapture={ensureLoaded}>
       <Select
-        className="mt-1.5"
         size="sm"
         value={currentId}
         placeholder={loading ? '加载清晰度...' : '选择清晰度'}

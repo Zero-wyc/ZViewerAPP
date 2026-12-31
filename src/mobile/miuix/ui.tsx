@@ -148,12 +148,13 @@ export function AddressRow({ id, title, value, placeholder, disabled, end, onCha
       }} />{end}</label>
 }
 
-export function SliderRow({ title, value, min, max, step = 1, unit = '', disabled, onChange }: {
+export function SliderRow({ title, value, min, max, step = 1, unit = '', format, disabled, onChange }: {
+  format?: (value: number) => string
   title: string; value: number; min: number; max: number; step?: number; unit?: string; disabled?: boolean; onChange: (value: number) => void
 }) {
   return <div className="mx-slider-row" data-off={disabled ? '1' : undefined}>
-    <div className="mx-slider-head"><b>{title}</b><span className="mx-tnum">{value}{unit}</span></div>
-    <div className="mx-slider"><i style={{ '--p': (value - min) / (max - min) } as CSSProperties} />
+    <div className="mx-slider-head"><b>{title}</b><span className="mx-tnum">{format ? format(value) : `${value}${unit}`}</span></div>
+    <div className="mx-slider"><i style={{ '--p': Math.min(1, Math.max(0, (value - min) / (max - min))) } as CSSProperties} />
       <input type="range" aria-label={title} min={min} max={max} step={step} value={value} disabled={disabled} onChange={event => onChange(Number(event.target.value))} /></div>
   </div>
 }

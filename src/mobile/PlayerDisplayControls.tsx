@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type RefObject } from 'react'
-import { Maximize, Minimize, Smartphone, RectangleHorizontal, LockKeyholeOpen } from 'lucide-react'
+import { Icon } from './miuix/ui'
 import { message } from '@/components/ui/message'
 import { getOrientationLocked, getVideoFullscreenLandscape, playerDisplay, restorePlayerDisplay, setPlayerFullscreen, subscribeOrientationLock } from '../platform/playerDisplay'
 
@@ -31,7 +31,7 @@ export function ScreenOrientationButton({ className = 'player-tool' }: { classNa
   return <button type="button" className={className} title={label}
       aria-label={label} aria-pressed={locked} disabled={busy}
       onClick={event => { event.stopPropagation(); void rotate() }}>
-      {locked ? <LockKeyholeOpen size={20} /> : landscape ? <Smartphone size={20} /> : <RectangleHorizontal size={20} />}
+      <Icon name={locked ? 'screen_rotation_alt' : 'mobile_rotate'} />
     </button>
 }
 
@@ -82,7 +82,7 @@ export function PlayerDisplayControls({ fullscreen = false, onFullscreen, videoR
         if (document.fullscreenElement) void document.exitFullscreen()
         else onFullscreen?.()
       }}>
-      {active ? <Minimize size={20} /> : <Maximize size={20} />}
+      <Icon name={active ? 'fullscreen_exit' : 'fullscreen'} />
     </button>
   </div>
 }

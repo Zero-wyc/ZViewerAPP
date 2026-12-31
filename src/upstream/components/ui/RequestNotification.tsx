@@ -1,9 +1,12 @@
 import { usePortalHost } from '@/lib/portal-host'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
 import { createPortal } from 'react-dom'
 import { X, Check, ChevronRight } from 'lucide-react'
 import { Button } from './Button'
 import { cn } from '@/lib/utils'
+import { useSocket } from '@/hooks/useSocket'
+import { Notice, YesNo } from '../../../mobile/miuix/room/Notice'
+import { noticeHost, watchNoticeHost } from '../../../mobile/miuix/room/noticeHost'
 
 export interface RequestNotificationItem {
   /** 唯一标识，用于 React key 与状态管理 */
@@ -50,6 +53,7 @@ export function RequestNotification({
   onClose,
 }: RequestNotificationProps) {
   const portalHost = usePortalHost()
+  const strip = useSyncExternalStore(watchNoticeHost, noticeHost)
   // ESC 关闭最新一条（仅当有通知时）
   useEffect(() => {
     if (items.length === 0) return
@@ -69,6 +73,9 @@ export function RequestNotification({
 
   if (items.length === 0) return null
 
+  // 一起看页面有自己的提示区，申请排在标签下面，不盖住视频
+  if (strip) return createPortal(items.map((item) => <NotificationCard key={item.id} item={item} onClose={onClose} strip />), strip)
+
   return createPortal(
     <div
       className="zen-request-container fixed left-1/2 z-[300] flex w-96 max-w-[calc(100vw-2rem)] -translate-x-1/2 flex-col gap-2"
@@ -85,9 +92,11 @@ export function RequestNotification({
 interface NotificationCardProps {
   item: RequestNotificationItem
   onClose: (id: string) => void
+  strip?: boolean
 }
 
-function NotificationCard({ item, onClose }: NotificationCardProps) {
+function NotificationCard({ item, onClose, strip = false }: NotificationCardProps) {
+  const { connected } = useSocket()
   const [leaving, setLeaving] = useState(false)
   const { autoCloseMs = 8000 } = item
 
@@ -115,6 +124,8 @@ function NotificationCard({ item, onClose }: NotificationCardProps) {
     }, autoCloseMs)
     return () => clearTimeout(timer)
   }, [autoCloseMs, handleAction])
+
+  if (strip) return <Notice timeout={autoCloseMs} end={<YesNo yes={item.okText} no={item.cancelText} disabled={leaving || !connected} onAnswer={handleAction} />}>{item.content}</Notice>
 
   return (
     <div

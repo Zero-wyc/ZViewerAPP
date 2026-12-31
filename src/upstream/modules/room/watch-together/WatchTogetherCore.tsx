@@ -18,6 +18,7 @@ import { createPortal } from 'react-dom'
 import type Artplayer from 'artplayer'
 import { cn, formatDuration } from '@/lib/utils'
 import { PlayerControlBar } from './PlayerControlBar'
+import { onOpenPlayerSettings, type PlayerSettingsTab } from '../../../../mobile/miuix/room/playerSettings'
 import { Text } from '@/components/ui/Typography'
 import { message } from '@/components/ui/message'
 import { Spinner } from '@/components/ui/Spinner'
@@ -468,6 +469,13 @@ export function WatchTogetherCore({
 
   // ── 面板开关 ─────────────────────────────────────────
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [settingsTab, setSettingsTab] = useState<PlayerSettingsTab>('danmaku')
+  const openSettings = useCallback((tab: PlayerSettingsTab) => {
+    setSettingsTab(tab)
+    setSettingsOpen(true)
+  }, [])
+  // 弹幕页的“弹幕显示设置”也打开这里
+  useEffect(() => onOpenPlayerSettings(openSettings), [openSettings])
 
   // ── 播放器内通知（左上角文字提示）────────────────────────
   const [playerNotices, setPlayerNotices] = useState<
@@ -1810,7 +1818,7 @@ export function WatchTogetherCore({
           房主与观众共用同一 UI（数据来自 roomStore.bufferProgress）。 */}
       {bufferProgress &&
         createPortal(
-          <div className="absolute inset-0 flex flex-col items-center justify-center gap-4 bg-black/60 backdrop-blur-sm">
+          <div className="absolute inset-0 flex flex-col items-center justify-center gap-4 bg-black/75">
             <div className="flex flex-col items-center gap-2">
               <Spinner size={28} />
               <Text className="text-sm font-medium text-white">
@@ -1880,6 +1888,7 @@ export function WatchTogetherCore({
           {settingsOpen && (
             <SettingsPanel
               key={JSON.stringify([roomId, currentMovieId, watchTogether.sourceUrl, embyMediaSourceId])}
+              initialTab={settingsTab}
               isHost={isHost}
               mobile={!!stageRef.current?.closest('.mobile-room')}
               onClose={() => setSettingsOpen(false)}

@@ -223,6 +223,7 @@ html[data-mobile-appearance-theme="dark"] .mx-nav button[aria-current="page"] { 
 .mx-handle::after { content: ""; width: 45px; height: 4px; border-radius: 2px; background: var(--mx-text); opacity: .2; transition: width .15s, opacity .15s; }
 .mx-handle:active::after { width: 55px; opacity: .35; }
 .mx-sheet-head { flex: none; position: relative; display: flex; align-items: center; justify-content: space-between; min-height: 44px; padding: 0 12px; margin: 2px 0 12px; }
+.mx-sheet-close { order: -1; } .mx-sheet-head .mx-iconbtn:first-child:not(.mx-sheet-close) ~ .mx-sheet-close { order: 1; }
 .mx-sheet-head h2 { position: absolute; left: 64px; right: 64px; text-align: center; font-size: var(--mx-fs-title4); font-weight: var(--mx-fw-medium); }
 .mx-sheet-head .mx-iconbtn { background: rgba(var(--mx-card-rgb), .6); }
 html[data-mobile-appearance-theme="dark"] .mx-sheet-head .mx-iconbtn { background: rgba(255,255,255,.1); }

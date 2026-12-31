@@ -1,23 +1,11 @@
 import { useState, useRef } from 'react'
-import {
-  Plus,
-  Trash2,
-  Film,
-  Search,
-  Loader2,
-  Eye,
-  EyeOff,
-  Upload,
-} from 'lucide-react'
-import { Button } from '@/components/ui/Button'
-import { Input } from '@/components/ui/Input'
-import { Slider } from '@/components/ui/Slider'
-import { Text } from '@/components/ui/Typography'
+import { Switch } from '@/components/ui/Switch'
 import { message } from '@/components/ui/message'
+import { Sheet } from '../../../../mobile/miuix/layers'
+import { Card, IconBtn, InputRow, Note, Row, RowMain, SliderRow, SmallTitle, Spinner } from '../../../../mobile/miuix/ui'
 import { DanmakuSearchModal } from './DanmakuSearchModal'
 import { useDanmakuStore } from '@/store/danmakuStore'
 import { useRoomStore } from '@/store/roomStore'
-import { cn } from '@/lib/utils'
 import { extractMediaTitle } from '@/lib/mediaTitleParser'
 import { getDanmakuEpisodes, fetchDanmaku } from '@/modules/danmaku/api'
 import { MAX_LOCAL_DANMAKU_BYTES, parseLocalDanmaku } from '@/modules/danmaku/localImport'
@@ -47,14 +35,6 @@ const SOURCE_LABELS: Record<DanmakuSource, string> = {
   local: '本地',
 }
 
-const SOURCE_COLORS: Record<DanmakuSource, string> = {
-  'bilibili-video': 'var(--md-sys-color-primary)',
-  'bilibili-bangumi': 'var(--md-sys-color-tertiary)',
-  bahamut: 'var(--md-sys-color-secondary)',
-  dandanplay: 'var(--md-sys-color-error)',
-  local: 'var(--md-sys-color-on-surface-variant)',
-}
-
 export function DanmakuTrackCard() {
   const tracks = useDanmakuStore((state) => state.tracks)
   const addTrack = useDanmakuStore((state) => state.addTrack)
@@ -72,6 +52,9 @@ export function DanmakuTrackCard() {
   >(undefined)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const [importing, setImporting] = useState(false)
+  const [adding, setAdding] = useState(false)
+  const [editingId, setEditingId] = useState<string | null>(null)
+  const editing = tracks.find((track) => track.trackId === editingId)
 
   /** 导入本地弹幕文件（B站 XML / B站 JSON / dandanplay JSON） */
   const handleImportFile = async (file: File) => {
@@ -86,6 +69,7 @@ export function DanmakuTrackCard() {
       const trackId = `local:${crypto.randomUUID()}`
       await addTrack(trackId, file.name, 'local', items, 0)
       if (useDanmakuStore.getState().roomId !== currentRoomId) return
+      setAdding(false)
       message.success(
         `${useDanmakuStore.getState().roomId ? '已保存到房间' : '已导入本机'}「${file.name}」弹幕轨道（共 ${items.length} 条${
           truncated > 0 ? `，超出上限截断 ${truncated} 条` : ''
@@ -127,10 +111,12 @@ export function DanmakuTrackCard() {
           `已添加 ${episode.title} 弹幕轨道（共 ${items.length} 条）`
         )
         setBvInput('')
+        setAdding(false)
       } else {
         // 多集：打开搜索弹窗预填 BV 号并自动搜索
         setModalInitialKeyword(bvid)
         setDanmakuSource('bilibili-video')
+        setAdding(false)
         setSearchOpen(true)
         setBvInput('')
       }
@@ -166,6 +152,7 @@ export function DanmakuTrackCard() {
 
   const handleOpenSearch = () => {
     setModalInitialKeyword(resolveDefaultKeyword())
+    setAdding(false)
     setSearchOpen(true)
   }
 
@@ -175,262 +162,187 @@ export function DanmakuTrackCard() {
   }
 
   return (
-    <section aria-label="弹幕轨道" className="flex h-full min-h-0 min-w-0 flex-col gap-3">
-      {tracks.length > 0 && (
-        <Text type="secondary" className="text-xs">{tracks.length} 条轨道</Text>
-      )}
+    <section aria-label="弹幕轨道" className="mx-root">
+      <SmallTitle>弹幕轨道{tracks.length > 0 && ` ${tracks.length}`}</SmallTitle>
+      <Card>
+        {tracks.map((track) => (
+          <div className="mx-split" key={track.trackId}>
+            <button type="button" className="mx-row" onClick={() => setEditingId(track.trackId)}>
+              <RowMain
+                title={track.label}
+                sub={[
+                  SOURCE_LABELS[track.source],
+                  `${track.items.length} 条`,
+                  track.offset !== 0 && `偏移 ${formatOffset(track.offset)}`,
+                ].filter(Boolean).join('，')}
+              />
+            </button>
+            <Switch
+              aria-label={`显示 ${track.label}`}
+              checked={!track.hidden}
+              onChange={() => void toggleTrackHidden(track.trackId)}
+            />
+          </div>
+        ))}
+        <Row title="添加弹幕轨道" primary onClick={() => setAdding(true)} />
+      </Card>
 
-      <div className="flex items-center gap-1.5">
-        <Button
-          variant="primary"
-          size="sm"
-          className="h-8 min-w-0 flex-1"
-          onClick={handleOpenSearch}
-          icon={<Search className="h-4 w-4" />}
+      {/* 选文件期间弹层可能收起，输入框放在外面，不随它卸载 */}
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept=".xml,.json,application/xml,text/xml,application/json"
+        hidden
+        onChange={(e) => {
+          const file = e.target.files?.[0]
+          if (file) void handleImportFile(file)
+          // 允许连续选择同一文件（不触发 onChange 的浏览器默认去重）
+          e.target.value = ''
+        }}
+      />
+
+      <Sheet open={adding} title="添加弹幕轨道" onClose={() => setAdding(false)}>
+        <form
+          className="rm-toolbar"
+          onSubmit={(e) => {
+            e.preventDefault()
+            if (bvInput.trim() && !bvLoading) void handleQuickAddBv()
+          }}
         >
-          搜索添加弹幕
-        </Button>
-        <Button
-          variant="secondary"
-          size="sm"
-          className="min-h-11 min-w-11 shrink-0 p-0"
-          loading={importing}
-          disabled={importing}
-          title="导入本地弹幕文件（B站 XML/JSON、dandanplay JSON）"
-          onClick={() => fileInputRef.current?.click()}
-          icon={
-            importing ? (
-              <Loader2 className="h-4 w-4 animate-spin" />
-            ) : (
-              <Upload className="h-4 w-4" />
-            )
-          }
-        />
-        <input
-          ref={fileInputRef}
-          type="file"
-          accept=".xml,.json,application/xml,text/xml,application/json"
-          className="hidden"
-          onChange={(e) => {
-            const file = e.target.files?.[0]
-            if (file) void handleImportFile(file)
-            // 允许连续选择同一文件（不触发 onChange 的浏览器默认去重）
-            e.target.value = ''
-          }}
-        />
-      </div>
+          <label className="mx-field">
+            <input
+              value={bvInput}
+              aria-label="BV 号"
+              placeholder="输入 BV 号快速添加"
+              autoCapitalize="none"
+              spellCheck={false}
+              disabled={bvLoading}
+              onChange={(e) => setBvInput(e.target.value)}
+            />
+          </label>
+          <IconBtn type="submit" icon="add" label="添加这个 BV 号" spinning={bvLoading} disabled={!bvInput.trim() || bvLoading} />
+        </form>
+        <Card>
+          <Row title="搜索弹幕" sub="B站视频和番剧、巴哈、弹弹" arrow onClick={handleOpenSearch} />
+          <Row
+            title={importing ? '正在导入' : '导入本地文件'}
+            sub="B站 XML 或 JSON、弹弹 JSON，不超过 5 MB"
+            value={importing ? <Spinner /> : undefined}
+            arrow
+            disabled={importing}
+            onClick={() => fileInputRef.current?.click()}
+          />
+        </Card>
+      </Sheet>
 
-      <div className="flex items-center gap-1.5">
-        <Input
-          size="sm"
-          value={bvInput}
-          onChange={(e) => setBvInput(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') {
-              e.preventDefault()
-              void handleQuickAddBv()
-            }
-          }}
-          placeholder="输入 BV 号快速添加"
-          className="flex-1"
-          disabled={bvLoading}
-        />
-        <Button
-          variant="secondary"
-          size="sm"
-          className="min-h-11 min-w-11 shrink-0 p-0"
-          loading={bvLoading}
-          disabled={!bvInput.trim() || bvLoading}
-          onClick={() => void handleQuickAddBv()}
-          icon={
-            bvLoading ? (
-              <Loader2 className="h-4 w-4 animate-spin" />
-            ) : (
-              <Plus className="h-4 w-4" />
-            )
-          }
-        />
-      </div>
-
-      <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-hidden">
-        <div className="zen-scroll min-h-0 flex-1 overflow-y-auto pr-1">
-          {tracks.length === 0 && (
-            <div className="flex min-h-full items-center justify-center">
-              <Text type="secondary" className="text-xs">
-                暂无弹幕轨道
-              </Text>
-            </div>
-          )}
-          {tracks.map((track) => (
-            <div
-              key={track.trackId}
-              className={cn(
-                'glass mb-2 flex flex-col gap-1.5 rounded-[var(--md-sys-radius-small)] p-2',
-                track.hidden && 'opacity-60'
-              )}
-            >
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex min-w-0 items-center gap-1.5">
-                  <Film className="h-3 w-3 shrink-0 opacity-70" />
-                  <Text className="truncate text-[11px] font-medium">
-                    {track.label}
-                  </Text>
-                </div>
-                <div className="flex shrink-0 items-center gap-1">
-                  <span
-                    className="rounded-full px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide"
-                    style={{
-                      backgroundColor: `color-mix(in srgb, ${SOURCE_COLORS[track.source]} 15%, transparent)`,
-                      color: SOURCE_COLORS[track.source],
-                    }}
-                  >
-                    {SOURCE_LABELS[track.source]}
-                  </span>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    className="h-5 w-5 shrink-0 p-0 text-[var(--md-sys-color-on-surface-variant)]"
-                    title={track.hidden ? '显示该轨道弹幕' : '隐藏该轨道弹幕'}
-                    onClick={() => void toggleTrackHidden(track.trackId)}
-                    icon={
-                      track.hidden ? (
-                        <EyeOff className="h-3 w-3" />
-                      ) : (
-                        <Eye className="h-3 w-3" />
-                      )
-                    }
-                  />
-                  {track.trackId !== 'default' && (
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      className="h-5 w-5 shrink-0 p-0 text-[var(--md-sys-color-error)]"
-                      onClick={() => void removeTrack(track.trackId)}
-                      icon={<Trash2 className="h-3 w-3" />}
-                    />
-                  )}
-                </div>
-              </div>
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex min-w-0 items-center gap-1">
-                  <Text className="text-[10px] tabular-nums">
-                    {formatOffset(track.offset)}
-                  </Text>
-                  <Text className="text-[9px] text-[var(--md-sys-color-primary)]">
-                    当前
-                  </Text>
-                </div>
-                <div className="flex shrink-0 items-center gap-1">
-                  <Input
-                    type="number"
-                    size="sm"
-                    step={1}
-                    min={-999}
-                    max={999}
-                    value={String(Math.trunc(track.offset / 60))}
-                    onChange={(e) => {
-                      const value = e.target.value
-                      if (value === '' || value === '-') return
-                      const minutes = Number(value)
-                      if (Number.isNaN(minutes)) return
-                      const seconds = Math.round(
-                        track.offset - Math.trunc(track.offset / 60) * 60
-                      )
-                      const clampedMinutes = Math.min(
-                        999,
-                        Math.max(-999, minutes)
-                      )
-                      void updateTrackOffset(
-                        track.trackId,
-                        clampedMinutes * 60 + seconds
-                      )
-                    }}
-                    onBlur={(e) => {
-                      const value = e.target.value
-                      if (value === '' || value === '-') {
-                        const seconds = Math.round(
-                          track.offset - Math.trunc(track.offset / 60) * 60
-                        )
-                        void updateTrackOffset(track.trackId, seconds)
-                      }
-                    }}
-                    className="h-6 w-[88px] px-1 text-right text-[11px] [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
-                  />
-                  <Text type="secondary" className="text-[10px]">
-                    m
-                  </Text>
-                  <Input
-                    type="number"
-                    size="sm"
-                    step={1}
-                    min={-60}
-                    max={60}
-                    value={String(
-                      Math.round(
-                        track.offset - Math.trunc(track.offset / 60) * 60
-                      )
-                    )}
-                    onChange={(e) => {
-                      const value = e.target.value
-                      if (value === '' || value === '-') return
-                      const seconds = Number(value)
-                      if (Number.isNaN(seconds)) return
-                      const minutes = Math.trunc(track.offset / 60)
-                      void updateTrackOffset(
-                        track.trackId,
-                        minutes * 60 + seconds
-                      )
-                    }}
-                    onBlur={(e) => {
-                      const value = e.target.value
-                      const minutes = Math.trunc(track.offset / 60)
-                      if (value === '' || value === '-') {
-                        void updateTrackOffset(track.trackId, minutes * 60)
-                        return
-                      }
-                      let seconds = Number(value)
-                      if (Number.isNaN(seconds)) return
-                      // 将秒数规范化到 [-59, 59]，并向分钟进位
-                      let normalizedMinutes = minutes
-                      if (seconds >= 60) {
-                        normalizedMinutes += Math.floor(seconds / 60)
-                        seconds = seconds % 60
-                      } else if (seconds <= -60) {
-                        normalizedMinutes += Math.ceil(seconds / 60)
-                        seconds = seconds % 60
-                      }
-                      normalizedMinutes = Math.min(
-                        999,
-                        Math.max(-999, normalizedMinutes)
-                      )
-                      void updateTrackOffset(
-                        track.trackId,
-                        normalizedMinutes * 60 + seconds
-                      )
-                    }}
-                    className="h-6 w-[72px] px-1 text-right text-[11px] [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
-                  />
-                  <Text type="secondary" className="text-[10px]">
-                    s
-                  </Text>
-                </div>
-              </div>
-              <Slider
-                size="sm"
-                value={track.offset}
+      <Sheet open={Boolean(editing)} title="弹幕轨道" onClose={() => setEditingId(null)}>
+        {editing && (
+          <>
+            <Card>
+              <Row title={editing.label} sub={`${SOURCE_LABELS[editing.source]}，共 ${editing.items.length} 条弹幕`} />
+            </Card>
+            <SmallTitle>时间偏移</SmallTitle>
+            <Card>
+              <SliderRow
+                title="偏移"
+                value={editing.offset}
                 min={-MAX_OFFSET_SECONDS}
                 max={MAX_OFFSET_SECONDS}
-                step={1}
-                valueFormatter={(v) => formatOffset(v)}
-                onChange={(v) => void updateTrackOffset(track.trackId, v)}
+                format={formatOffset}
+                onChange={(v) => void updateTrackOffset(editing.trackId, v)}
               />
-              <Text type="secondary" className="text-[10px]">
-                共 {track.items.length} 条弹幕
-              </Text>
-            </div>
-          ))}
-        </div>
-      </div>
+              <InputRow
+                title="分钟"
+                type="number"
+                inputMode="numeric"
+                step={1}
+                min={-999}
+                max={999}
+                value={String(Math.trunc(editing.offset / 60))}
+                onChange={(e) => {
+                  const value = e.target.value
+                  if (value === '' || value === '-') return
+                  const minutes = Number(value)
+                  if (Number.isNaN(minutes)) return
+                  const seconds = Math.round(
+                    editing.offset - Math.trunc(editing.offset / 60) * 60
+                  )
+                  const clampedMinutes = Math.min(
+                    999,
+                    Math.max(-999, minutes)
+                  )
+                  void updateTrackOffset(
+                    editing.trackId,
+                    clampedMinutes * 60 + seconds
+                  )
+                }}
+                onBlur={(e) => {
+                  const value = e.target.value
+                  if (value === '' || value === '-') {
+                    const seconds = Math.round(
+                      editing.offset - Math.trunc(editing.offset / 60) * 60
+                    )
+                    void updateTrackOffset(editing.trackId, seconds)
+                  }
+                }}
+              />
+              <InputRow
+                title="秒"
+                type="number"
+                inputMode="numeric"
+                step={1}
+                min={-60}
+                max={60}
+                value={String(Math.round(editing.offset - Math.trunc(editing.offset / 60) * 60))}
+                onChange={(e) => {
+                  const value = e.target.value
+                  if (value === '' || value === '-') return
+                  const seconds = Number(value)
+                  if (Number.isNaN(seconds)) return
+                  const minutes = Math.trunc(editing.offset / 60)
+                  void updateTrackOffset(
+                    editing.trackId,
+                    minutes * 60 + seconds
+                  )
+                }}
+                onBlur={(e) => {
+                  const value = e.target.value
+                  const minutes = Math.trunc(editing.offset / 60)
+                  if (value === '' || value === '-') {
+                    void updateTrackOffset(editing.trackId, minutes * 60)
+                    return
+                  }
+                  let seconds = Number(value)
+                  if (Number.isNaN(seconds)) return
+                  // 将秒数规范化到 [-59, 59]，并向分钟进位
+                  let normalizedMinutes = minutes
+                  if (seconds >= 60) {
+                    normalizedMinutes += Math.floor(seconds / 60)
+                    seconds = seconds % 60
+                  } else if (seconds <= -60) {
+                    normalizedMinutes += Math.ceil(seconds / 60)
+                    seconds = seconds % 60
+                  }
+                  normalizedMinutes = Math.min(
+                    999,
+                    Math.max(-999, normalizedMinutes)
+                  )
+                  void updateTrackOffset(
+                    editing.trackId,
+                    normalizedMinutes * 60 + seconds
+                  )
+                }}
+              />
+            </Card>
+            <Note>正数让弹幕晚出现，负数让弹幕早出现。</Note>
+            {editing.trackId !== 'default' && (
+              <Card>
+                <Row title="删除这条轨道" danger onClick={() => { setEditingId(null); void removeTrack(editing.trackId) }} />
+              </Card>
+            )}
+          </>
+        )}
+      </Sheet>
 
       <DanmakuSearchModal
         open={searchOpen}

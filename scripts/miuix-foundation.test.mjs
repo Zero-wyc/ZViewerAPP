@@ -353,3 +353,34 @@ test('dialogs leave the open list as soon as they start closing; menus and full 
   assert.equal(changes, 4)
   stop()
 })
+
+test('control requests move into the room notice area and fall back when it goes away', async () => {
+  const { noticeHost, setNoticeHost, watchNoticeHost } = await load('mobile/miuix/room/noticeHost.ts')
+  let changes = 0
+  const stop = watchNoticeHost(() => { changes += 1 }), area = {}
+  setNoticeHost(area); setNoticeHost(area)
+  assert.equal(noticeHost(), area); assert.equal(changes, 1)
+  setNoticeHost(null)
+  assert.equal(noticeHost(), null, 'full screen puts requests back at the top of the screen')
+  stop(); setNoticeHost(area); assert.equal(changes, 2)
+})
+
+test('the danmaku page opens the player settings only while a player is mounted', async () => {
+  const { onOpenPlayerSettings, openPlayerSettings } = await load('mobile/miuix/room/playerSettings.ts')
+  const opened = []
+  openPlayerSettings('danmaku')
+  const first = onOpenPlayerSettings(tab => opened.push('old ' + tab)), second = onOpenPlayerSettings(tab => opened.push(tab))
+  first() // a remounted player must not be unregistered by the previous one
+  openPlayerSettings('subtitle'); second(); openPlayerSettings('danmaku')
+  assert.deepEqual(opened, ['subtitle'])
+})
+
+test('nothing is blurred while a video room is open', async () => {
+  const read = path => readFile(resolve(root, path), 'utf8')
+  const css = await read('mobile/miuix/room.css'), room = await read('mobile/MobileRoom.tsx')
+  assert.match(css, /html\[data-over-video\] \*, html\[data-over-video\] \*::before, html\[data-over-video\] \*::after \{[^}]*backdrop-filter: none !important;/)
+  assert.match(room, /root\.toggleAttribute\('data-over-video', overVideo\)/)
+  for (const file of ['ViewerCliRequiredOverlay.tsx', 'WatchTogetherCore.tsx']) {
+    assert.doesNotMatch(await read(`upstream/modules/room/watch-together/${file}`), /backdrop-blur/)
+  }
+})

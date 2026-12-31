@@ -4,7 +4,7 @@ import { canRequestMovie } from '@/store/moviePermission'
 import { usePosterRefresh } from '@/hooks/usePosterRefresh'
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
 import { useLocation } from 'react-router-dom'
-import { ArrowLeft, Cast, Check, Film, Headphones, MessageCircle, MonitorPlay, Music2, Palette, Plus, RefreshCw, UsersRound, WifiOff, X } from 'lucide-react'
+import { Cast, MonitorPlay, Music2, Palette, X } from 'lucide-react'
 import { useSocket, reconnectSocket } from '@/hooks/useSocket'
 import { useRoomStore } from '@/store/roomStore'
 import { useAuthStore } from '@/store/authStore'
@@ -12,11 +12,12 @@ import { canRoomViewerPerform, useSystemSettingsStore } from '@/store/systemSett
 import { WatchTogetherPanel } from '@/modules/room/watch-together/WatchTogetherPanel'
 import { usePlayerRemountKey } from '@/modules/room/watch-together/usePlayerRemountKey'
 import { MovieListPanel } from '@/modules/room/components/MovieListPanel'
-import { AutoContinueToggle } from '@/modules/room/components/AutoContinueToggle'
 import { MoviePushPanel } from '@/modules/room/components/MoviePushPanel'
 import { RoomInfoPanel } from '@/modules/room/components/RoomInfoPanel'
 import { useRoomModeSwitch } from '@/modules/room/components/useRoomModeSwitch'
-import { CommentPanel } from '@/components/CommentPanel'
+import { DanmakuTrackCard } from '@/modules/room/watch-together/DanmakuTrackCard'
+import { RealtimeDanmakuCard } from '@/modules/room/watch-together/RealtimeDanmakuCard'
+import { usePortalHost } from '@/lib/portal-host'
 import { MusicAppShell } from '@/modules/music/components/MusicAppShell'
 import { MusicPlayerProvider } from '@/modules/music/MusicPlayerContext'
 import { useMusicStore } from '@/modules/music/store'
@@ -35,8 +36,14 @@ import { BilibiliAccount } from './BilibiliAccount'
 import { isGlobalAppearanceRuntime } from '../platform/runtime'
 import MobileScreenShareHost from './MobileScreenShareHost'
 import { useScreenShareCapabilities } from './useScreenShareCapabilities'
+import { Dialog } from './miuix/layers'
+import { ChatPanel } from './miuix/room/ChatPanel'
+import { Notice, YesNo } from './miuix/room/Notice'
+import { setNoticeHost } from './miuix/room/noticeHost'
+import { Btn, Card, Icon, IconBtn, PillBtn, Spinner, SwitchRow } from './miuix/ui'
 
-type Tab = 'chat' | 'movies'
+type Tab = 'chat' | 'danmaku' | 'movies'
+const TABS: { value: Tab; label: string }[] = [{ value: 'chat', label: '聊天' }, { value: 'danmaku', label: '弹幕' }, { value: 'movies', label: '片单' }]
 
 export default function MobileRoom({ roomId, onLeave }: { roomId: string; onLeave: () => void }) {
   usePosterRefresh(roomId)
@@ -72,6 +79,9 @@ export default function MobileRoom({ roomId, onLeave }: { roomId: string; onLeav
   const [fullscreen, setFullscreen] = useState(false)
   const [requests, setRequests] = useState<{ viewerSocketId: string; username: string }[]>([])
   const roomElement = useRef<HTMLElement>(null)
+  const hostOffline = useRoomStore(s => s.hostOffline)
+  const portalHost = usePortalHost()
+  const [noticeArea, setNoticeArea] = useState<HTMLElement | null>(null)
   useLayoutEffect(() => {
     const root = roomElement.current, header = root?.querySelector<HTMLElement>('.mobile-room-header')
     if (!root || !header) return
@@ -92,6 +102,7 @@ export default function MobileRoom({ roomId, onLeave }: { roomId: string; onLeav
       root.style.removeProperty('--mobile-room-header-bottom')
     }
   }, [])
+  const [chatFollow, setChatFollow] = useState(true)
   const [approvalBusy, setApprovalBusy] = useState<string | null>(null)
   const userId = user?.id != null ? Number(user.id) : 0
   const loggedInModerator = userId > 0 && moderators.includes(userId)
@@ -193,6 +204,20 @@ export default function MobileRoom({ roomId, onLeave }: { roomId: string; onLeav
       })
   }
 
+  // 全屏时看不到标签下面的提示区，控播申请回到屏幕顶部
+  const noticeVisible = !fullscreen && (portalHost === null || portalHost === document.body)
+  useLayoutEffect(() => {
+    setNoticeHost(noticeVisible ? noticeArea : null)
+    return () => setNoticeHost(null)
+  }, [noticeVisible, noticeArea])
+  // 有视频的房间里不做任何背景模糊：样式据此统一关掉，新加的元素也不会漏
+  const overVideo = room.phase === 'ready' && mode !== 'listen-together'
+  useLayoutEffect(() => {
+    const root = document.documentElement
+    root.toggleAttribute('data-over-video', overVideo)
+    return () => root.removeAttribute('data-over-video')
+  }, [overVideo])
+
   const leave = () => {
     room.cancel()
     dispatchRoomMediaTeardown(true)
@@ -206,35 +231,41 @@ export default function MobileRoom({ roomId, onLeave }: { roomId: string; onLeav
   const modeOptions = screenShareCapability?.video
     ? ['watch-together', 'screen-share', 'listen-together']
     : ['watch-together', 'listen-together']
+  const watching = mode === 'watch-together'
+  const role = room.isHost ? '房主' : isModerator ? '房管' : '观众'
+  const notices = <>
+    {!connected && <Notice pre={recoveryError ? <Icon name="error_f" className="mx-st-warn" /> : <Spinner />}
+      end={recoveryError ? <PillBtn onClick={reconnectSocket}>重试连接</PillBtn> : undefined}>{recoveryError || '连接已断开，正在重连'}</Notice>}
+    {ready && watching && hostOffline && !room.isHost && <Notice pre={<Icon name="info_f" />}>房主不在线，正在跟随服务器进度播放</Notice>}
+    {ready && requests.map(request => <Notice key={request.viewerSocketId}
+      end={<YesNo yesLabel={`批准 ${request.username}`} noLabel={`拒绝 ${request.username}`} disabled={approvalBusy !== null || !connected}
+        onAnswer={accepted => approve(request.viewerSocketId, accepted)} />}>{request.username} 申请加入</Notice>)}
+  </>
   return (
     <main ref={roomElement} data-room-mode={ready ? mode : undefined} className={`mobile-room ${music && ready ? 'mobile-room-music' : ''}`}>
-      <header className="mobile-room-header">
-        <button className="icon-button" aria-label="离开房间" title="离开房间" onClick={() => setLeaveOpen(true)}><ArrowLeft size={22} /></button>
-        <div className="mobile-room-title"><strong>{name || roomId}</strong><span>{room.isHost ? '房主' : '观众'} · {music ? '一起听' : mode === 'screen-share' ? '屏幕共享' : '同步观影'}</span></div>
-        {ready && <ScreenOrientationButton className="icon-button mobile-orientation-button" />}
-        {ready && showVoiceChatButton && <button className={`icon-button mobile-voice-trigger ${voiceJoined ? 'is-connected' : ''}`} title={voiceJoined ? '语音已连接' : '语音聊天'} aria-label="语音聊天" aria-expanded={voiceOpen} onClick={() => setVoiceOpen(value => !value)}><Headphones size={20} /></button>}
-        <button className="icon-button" title="房间设置" aria-label="房间设置" onClick={() => setSettingsOpen(true)}><UsersRound size={20} /></button>
+      <header className="mobile-room-header mx-root">
+        <IconBtn icon="arrow_back" label="离开房间" onClick={() => setLeaveOpen(true)} />
+        <div className="mobile-room-title"><strong>{name || roomId}</strong><span>{role}，{music ? '一起听' : mode === 'screen-share' ? '投屏' : '一起看'}</span></div>
+        {ready && <ScreenOrientationButton className="mx-iconbtn mobile-orientation-button" />}
+        {ready && showVoiceChatButton && <IconBtn icon="headphones_f" label="语音聊天" className={`mobile-voice-trigger ${voiceJoined ? 'is-connected' : ''}`} title={voiceJoined ? '语音已连接' : '语音聊天'} aria-expanded={voiceOpen} onClick={() => setVoiceOpen(value => !value)} />}
+        <IconBtn icon="group_f" label="房间设置" onClick={() => setSettingsOpen(true)} />
       </header>
-      {!connected && <div className="mobile-status" role="status"><WifiOff size={15} />{recoveryError || '连接已断开，正在重连'}{recoveryError && <button onClick={reconnectSocket}>重试连接</button>}</div>}
+      {(!ready || music) && <div className="rm-notes mx-root">{notices}</div>}
       {!ready ? (
-        <section className="mobile-join">
-          {(room.phase === 'joining' || room.phase === 'connecting' || room.phase === 'waiting') ? <RefreshCw className="spin" size={28} /> : <MonitorPlay size={36} />}
+        <section className="rm-join mx-root">
+          {(room.phase === 'joining' || room.phase === 'connecting' || room.phase === 'waiting') && <Spinner />}
           <h1>{room.phase === 'password' ? '输入房间密码' : room.phase === 'waiting' ? '等待房主批准' : room.phase === 'closed' ? '房间已关闭' : room.phase === 'error' ? '无法加入房间' : '正在加入房间'}</h1>
+          {room.phase === 'waiting' && !room.error && <p>房主同意后会自动进入</p>}
           {room.error && <p role="alert">{room.error}</p>}
           {room.phase === 'password' && <form onSubmit={event => { event.preventDefault(); room.join(password) }}>
-            <input aria-label="房间密码" autoFocus type="password" value={password} onChange={event => setPassword(event.target.value)} className="mobile-text-input" />
-            <button className="primary-button" type="submit" disabled={!connected}>进入房间</button>
+            <label className="mx-field"><input aria-label="房间密码" placeholder="房间密码" autoFocus type="password" value={password} onChange={event => setPassword(event.target.value)} /></label>
+            <Btn primary type="submit" disabled={!connected}>进入房间</Btn>
           </form>}
-          {room.phase === 'error' && <button className="primary-button" onClick={() => room.join()} disabled={!connected}><RefreshCw size={18} />重试</button>}
-          <button className="mobile-text-button" onClick={leave}>返回房间列表</button>
+          {room.phase === 'error' && <Btn primary onClick={() => room.join()} disabled={!connected}>重试</Btn>}
+          <Btn primary={room.phase === 'closed'} onClick={leave}>返回房间列表</Btn>
         </section>
       ) : music ? (
         <div className="mobile-music-content" data-snack-avoid=".music-widget-bar">
-          {requests.map(request => <div className="mobile-approval" key={request.viewerSocketId}>
-            <span>{request.username} 申请加入</span>
-            <button className="icon-button" aria-label={`批准 ${request.username}`} disabled={approvalBusy !== null} onClick={() => approve(request.viewerSocketId, true)}><Check size={20} /></button>
-            <button className="icon-button" aria-label={`拒绝 ${request.username}`} disabled={approvalBusy !== null} onClick={() => approve(request.viewerSocketId, false)}><X size={20} /></button>
-          </div>)}
           <MusicPlayerProvider socket={socket} roomId={roomId} isHost={room.isHost} username={displayName}>
             <MusicAppShell voiceManagedExternally socket={socket} roomId={roomId} isHost={room.isHost} username={displayName}
               canManage={canQueue} isModeSwitching={isModeSwitching} commentsOnlyDock />
@@ -242,11 +273,6 @@ export default function MobileRoom({ roomId, onLeave }: { roomId: string; onLeav
         </div>
       ) : (
         <div className="mobile-watch-layout">
-          {requests.map(request => <div className="mobile-approval" key={request.viewerSocketId}>
-            <span>{request.username} 申请加入</span>
-            <button className="icon-button" aria-label={`批准 ${request.username}`} disabled={approvalBusy !== null} onClick={() => approve(request.viewerSocketId, true)}><Check size={20} /></button>
-            <button className="icon-button" aria-label={`拒绝 ${request.username}`} disabled={approvalBusy !== null} onClick={() => approve(request.viewerSocketId, false)}><X size={20} /></button>
-          </div>)}
           <div className="mobile-player-stage"><div className="mobile-player" data-testid="player">
             {mode === 'screen-share'
               ? room.isHost
@@ -255,15 +281,15 @@ export default function MobileRoom({ roomId, onLeave }: { roomId: string; onLeav
               : <WatchTogetherPanel key={`${room.isHost}:${playerKey}`} roomId={roomId} isHost={room.isHost}
                   isWebFullscreen={fullscreen} onToggleWebFullscreen={() => setFullscreen(value => !value)} initialPlayback={playerKey === 'init' ? room.playback : null} />}
           </div></div>
-          <section className="mobile-room-details" data-snack-avoid=".comment-composer">
-            <nav className="mobile-room-tabs" aria-label="房间面板" style={{ '--zv-tab-count': mode === 'watch-together' ? 2 : 1, '--zv-tab-index': tab === 'movies' && mode === 'watch-together' ? 1 : 0 } as CSSProperties}>
-              <button aria-selected={tab === 'chat'} onClick={() => setTab('chat')}><MessageCircle size={18} />聊天</button>
-              {mode === 'watch-together' && <button aria-selected={tab === 'movies'} onClick={() => setTab('movies')}><Film size={18} />片单</button>}
-            </nav>
-            <div className="mobile-tab-panel" data-tab="chat" hidden={tab !== 'chat'}><CommentPanel socket={socket} roomId={roomId} commentsOnly={mode === 'screen-share'} /></div>
-            {mode === 'watch-together' && <div className="mobile-tab-panel" data-tab="movies" hidden={tab !== 'movies'}>
-              {(canAdd || room.isHost) && <div className="mobile-panel-actions"><AutoContinueToggle isHost={room.isHost} />{canAdd && <button className="mobile-text-button ml-auto" onClick={() => setAddOpen(true)}><Plus size={18} />添加影片</button>}</div>}
-              <MovieListPanel isHost={room.isHost} canManage={canManage} />
+          <section className="mobile-room-details mx-root" data-snack-avoid=".comment-composer">
+            {watching && <nav className="mx-tabs rm-tabs" role="tablist" aria-label="房间面板">
+              {TABS.map(item => <button key={item.value} type="button" role="tab" aria-selected={tab === item.value} onClick={() => setTab(item.value)}>{item.label}</button>)}
+            </nav>}
+            <div className="rm-notes" data-slim={tab === 'chat' ? undefined : ''}>{notices}<div ref={setNoticeArea} className="rm-notes-more" /></div>
+            <div className="rm-panel" hidden={tab !== 'chat'}><ChatPanel socket={socket} roomId={roomId} active={tab === 'chat'} follow={chatFollow} /></div>
+            {watching && tab === 'danmaku' && <div className="rm-panel rm-scroll"><DanmakuTrackCard /><RealtimeDanmakuCard /></div>}
+            {watching && <div className="rm-panel" hidden={tab !== 'movies'}>
+              <MovieListPanel isHost={room.isHost} canManage={canManage} onAdd={canAdd ? () => setAddOpen(true) : undefined} />
             </div>}
           </section>
         </div>
@@ -288,13 +314,12 @@ export default function MobileRoom({ roomId, onLeave }: { roomId: string; onLeav
         }}><Palette size={18} />外观设置</button>}
         {ready && <BilibiliAccount className="mobile-bilibili-entry" />}
         </div>
+        {ready && !music && <div className="mx-root mx-inlay"><Card><SwitchRow title="聊天自动滚动" checked={chatFollow} onChange={event => setChatFollow(event.target.checked)} /></Card></div>}
         {ready && <><RoomInfoPanel roomId={roomId} isHost={room.isHost} />
           <div className="mobile-room-footer"><span>房间号 {roomId} · {viewers.length} 位观众</span><button className="mobile-text-button" onClick={() => { setSettingsOpen(false); setLeaveOpen(true) }}>离开房间</button></div>
         </>}
       </Modal>
-      <Modal open={leaveOpen} title="离开房间？" onClose={() => setLeaveOpen(false)} footer={<div className="mobile-dialog-actions"><button className="mobile-text-button" onClick={() => setLeaveOpen(false)}>取消</button><button className="mobile-text-button" onClick={leave}>离开</button></div>}>
-        <p>{room.isHost ? '离开后将停止本机播放，房间按服务器的离线规则保留。' : '离开后将停止本机播放。'}</p>
-      </Modal>
+      <Dialog open={leaveOpen} title="离开房间？" text={room.isHost ? '本机会停止播放，房间按服务器的离线规则保留' : '会停止本机播放'} ok="离开" danger onOk={leave} onClose={() => setLeaveOpen(false)} />
     </main>
   )
 }

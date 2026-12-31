@@ -12,13 +12,7 @@
  * 并独立开启自己的 CLI 高画质代理以降低服务器带宽和提升画质。
  */
 import { useCallback, useEffect, useState } from 'react'
-import {
-  Settings2,
-  ChevronDown,
-  MonitorSmartphone,
-  ExternalLink,
-  LockKeyhole,
-} from 'lucide-react'
+import { Card, PickRow, Row, SmallTitle, SwitchRow } from '../../../../mobile/miuix/ui'
 import { useRoomStore } from '@/store/roomStore'
 import { message } from '@/components/ui/message'
 import {
@@ -33,7 +27,6 @@ import {
 import { useCliAgent } from '@/hooks/useCliAgent'
 import { useAuthStore } from '@/store/authStore'
 import { getApiUrl } from '@/lib/api'
-import { cn } from '@/lib/utils'
 import { useSystemSettingsStore } from '@/store/systemSettingsStore'
 import { isEmbeddedBilibiliHost } from '../../../../platform/bilibiliProxy'
 
@@ -48,7 +41,6 @@ export function BilibiliParseSettings({
   movieId,
   isHost,
 }: BilibiliParseSettingsProps) {
-  const [expanded, setExpanded] = useState(false)
   const [pendingCliReload, setPendingCliReload] = useState(false)
   const [cliOnlySaving, setCliOnlySaving] = useState(false)
   const { bufferMode, cliEnabled } = useBilibiliParsePreferences(movieId)
@@ -226,363 +218,75 @@ export function BilibiliParseSettings({
     ]
   )
 
-  const renderSegmented = (
-    value: boolean,
-    onChange: (next: boolean) => void,
-    leftLabel: string,
-    rightLabel: string,
-    disabled = false
-  ) => (
-    <div
-      className={cn(
-        'grid grid-cols-2 gap-1 rounded-lg p-0.5',
-        disabled && 'opacity-40'
-      )}
-      style={{
-        backgroundColor: 'var(--md-sys-color-surface-container-high)',
-      }}
-    >
-      <button
-        type="button"
-        disabled={disabled}
-        onClick={() => onChange(false)}
-        className={cn(
-          'rounded-md py-1 text-[10px] font-semibold transition-all',
-          !value
-            ? 'bg-[var(--md-sys-color-primary)] text-[var(--md-sys-color-on-primary)] shadow-sm'
-            : 'text-[var(--md-sys-color-on-surface-variant)] hover:bg-[var(--md-sys-color-surface-container-highest)]'
-        )}
-      >
-        {leftLabel}
-      </button>
-      <button
-        type="button"
-        disabled={disabled}
-        onClick={() => onChange(true)}
-        className={cn(
-          'rounded-md py-1 text-[10px] font-semibold transition-all',
-          value
-            ? 'bg-[var(--md-sys-color-primary)] text-[var(--md-sys-color-on-primary)] shadow-sm'
-            : 'text-[var(--md-sys-color-on-surface-variant)] hover:bg-[var(--md-sys-color-surface-container-highest)]'
-        )}
-      >
-        {rightLabel}
-      </button>
-    </div>
-  )
+  const embedded = isEmbeddedBilibiliHost()
+  const cliHint = displayCliEnabled
+    ? cliAgent.available
+      ? embedded ? '使用本机代理解析和播放 B 站影片' : `已连接本地代理 ${cliAgent.agentInfo?.version ?? ''}`
+      : embedded ? '本机解析不可用或未登录，回退服务器 MP4；登录 B 站后可使用本机高画质' : 'CLI 未连接，回退服务器 MP4；请启动本地代理获取高画质'
+    : embedded ? '使用服务器解析；登录 B 站并开启本机解析后可使用账号支持的画质' : '使用本地 zcontrol-cli 获取高画质'
+  const modeHint = dashLocked
+    ? '服务器已禁用 DASH 模式，当前强制 MP4 播放'
+    : cliEnabled
+      ? cliAgent.available
+        ? embedded ? '使用本机 DASH 画质解析' : 'CLI 代理已启用，当前使用本地 DASH 高画质解析'
+        : embedded ? '本机解析不可用或未登录，回退服务器 MP4' : 'CLI 未连接，回退服务器 MP4 直链'
+      : displayPreferMp4
+        ? 'MP4 直链，拖动流畅，默认请求 720P，实际画质以片源返回为准'
+        : 'DASH 分离流，支持 1080P 和 4K，拖动后需要缓冲'
 
   return (
-    <div className="w-full">
-      <button
-        type="button"
-        onClick={() => setExpanded((prev) => !prev)}
-        className="flex w-full items-center justify-between rounded-[var(--md-sys-shape-corner)] px-1.5 py-1 text-[10px] transition-colors hover:bg-[var(--md-sys-color-surface-container-highest)]"
-        style={{ color: 'var(--md-sys-color-on-surface-variant)' }}
-        aria-expanded={expanded}
-      >
-        <span className="flex items-center gap-1 font-medium">
-          <Settings2 className="h-3 w-3" />
-          B站解析设置
-        </span>
-        <ChevronDown
-          className={cn(
-            'h-3 w-3 transition-transform',
-            expanded && 'rotate-180'
-          )}
+    <>
+      <SmallTitle>B站解析设置</SmallTitle>
+      <Card>
+        {/* CLI 本地高画质代理：每个人各自设置 */}
+        <SwitchRow
+          title={embedded ? '本机 B 站解析' : 'CLI 高画质代理'}
+          sub={<span className={cliUnavailable ? 'mx-st-bad' : undefined}>{cliHint}</span>}
+          checked={displayCliEnabled}
+          onChange={(event) => handleCliChange(event.target.checked)}
         />
-      </button>
-      {expanded && (
-        <div
-          className="mt-1 flex flex-col gap-2.5 rounded-[var(--md-sys-shape-corner)] p-2"
-          style={{
-            backgroundColor: 'var(--md-sys-color-surface-container)',
-            border: '1px solid var(--md-sys-color-outline-variant)',
-          }}
-        >
-          {/* CLI 本地高画质代理 */}
-          <div
-            className="rounded-[var(--md-sys-shape-corner)] p-1.5 transition-opacity"
-            style={{
-              backgroundColor: 'var(--md-sys-color-surface-container-high)',
-            }}
-          >
-            <div className="flex items-center gap-1.5">
-              <div
-                className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md"
-                style={{
-                  background:
-                    'linear-gradient(135deg, color-mix(in srgb, var(--md-sys-color-tertiary) 22%, transparent), color-mix(in srgb, var(--md-sys-color-secondary) 18%, transparent))',
-                }}
-              >
-                <MonitorSmartphone
-                  className="h-3 w-3"
-                  style={{ color: 'var(--md-sys-color-tertiary)' }}
-                />
-              </div>
-              <div className="flex min-w-0 flex-1 flex-col">
-                <span
-                  className="text-[10px] font-bold leading-tight"
-                  style={{ color: 'var(--md-sys-color-on-surface)' }}
-                >
-                  {isEmbeddedBilibiliHost() ? '本机 B 站解析' : 'CLI 高画质代理'}
-                </span>
-                <span
-                  className="text-[8px] font-medium uppercase tracking-wide"
-                  style={{ color: 'var(--md-sys-color-on-surface-variant)' }}
-                >
-                  {isEmbeddedBilibiliHost() ? 'DEVICE PROXY' : 'LOCAL PROXY'}
-                </span>
-              </div>
-              <div className="flex items-center gap-1">
-                <span
-                  className="inline-block h-1 w-1 rounded-full"
-                  style={{
-                    backgroundColor: cliAgent.available
-                      ? 'var(--md-sys-color-tertiary)'
-                      : displayCliEnabled
-                        ? 'var(--md-sys-color-error)'
-                        : 'var(--md-sys-color-outline)',
-                    boxShadow: cliAgent.available
-                      ? '0 0 4px var(--md-sys-color-tertiary)'
-                      : 'none',
-                  }}
-                />
-                <span
-                  className="text-[9px] font-medium"
-                  style={{ color: 'var(--md-sys-color-on-surface-variant)' }}
-                >
-                  {cliAgent.available
-                    ? '已连接'
-                    : displayCliEnabled
-                      ? '未连接'
-                      : '未启用'}
-                </span>
-              </div>
-            </div>
-
-            <div className="mt-1.5 grid grid-cols-2 gap-1">
-              <button
-                type="button"
-                onClick={() => handleCliChange(false)}
-                className={cn(
-                  'rounded-md py-1 text-[10px] font-semibold transition-all',
-                  !displayCliEnabled
-                    ? 'bg-[var(--md-sys-color-primary)] text-[var(--md-sys-color-on-primary)] shadow-sm'
-                    : 'bg-[var(--md-sys-color-surface-container)] text-[var(--md-sys-color-on-surface-variant)] hover:bg-[var(--md-sys-color-surface-container-highest)]'
-                )}
-              >
-                关闭
-              </button>
-              <button
-                type="button"
-                onClick={() => handleCliChange(true)}
-                className={cn(
-                  'rounded-md py-1 text-[10px] font-semibold transition-all',
-                  displayCliEnabled
-                    ? 'bg-[var(--md-sys-color-primary)] text-[var(--md-sys-color-on-primary)] shadow-sm'
-                    : 'bg-[var(--md-sys-color-surface-container)] text-[var(--md-sys-color-on-surface-variant)] hover:bg-[var(--md-sys-color-surface-container-highest)]'
-                )}
-              >
-                启用
-              </button>
-            </div>
-
-            <div
-              className={cn(
-                'mt-1 text-[9px] leading-snug',
-                cliUnavailable && 'text-[var(--md-sys-color-error)]'
-              )}
-              style={
-                cliUnavailable
-                  ? undefined
-                  : { color: 'var(--md-sys-color-on-surface-variant)' }
-              }
-            >
-              {displayCliEnabled
-                ? cliAgent.available
-                  ? isEmbeddedBilibiliHost() ? '使用本机代理解析和播放 B 站影片' : `已连接本地代理 ${cliAgent.agentInfo?.version ?? ''}`
-                  : isEmbeddedBilibiliHost() ? '本机解析不可用或未登录，回退服务器 MP4；登录 B 站后可使用本机高画质' : 'CLI 未连接，回退服务器 MP4；请启动本地代理获取高画质'
-                : isEmbeddedBilibiliHost() ? '使用服务器解析；登录 B 站并开启本机解析后可使用账号支持的画质' : '使用本地 zcontrol-cli 获取高画质'}
-            </div>
-
-            {!isEmbeddedBilibiliHost() && <button
-              type="button"
-              onClick={handleOpenCliSetup}
-              className="mt-1.5 flex w-full items-center justify-center gap-1 rounded-md bg-[var(--md-sys-color-surface-container)] px-2 py-1 text-[10px] font-semibold text-[var(--md-sys-color-on-surface-variant)] transition-all hover:bg-[var(--md-sys-color-surface-container-highest)]"
-              style={{
-                border: '1px solid var(--md-sys-color-outline)',
-              }}
-            >
-              <ExternalLink className="h-3 w-3" />
-              打开 CLI 配置页
-            </button>}
-          </div>
-
-          {/* 仅允许CLI模式（仅番剧/影视 PGC 显示） */}
-          {isPgc && (
-            <div
-              className="rounded-[var(--md-sys-shape-corner)] p-1.5 transition-opacity"
-              style={{
-                backgroundColor: 'var(--md-sys-color-surface-container-high)',
-                border: cliOnly
-                  ? '1px solid color-mix(in srgb, var(--md-sys-color-tertiary) 45%, transparent)'
-                  : undefined,
-              }}
-            >
-              <div className="flex items-center gap-1.5">
-                <div
-                  className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md"
-                  style={{
-                    background:
-                      'linear-gradient(135deg, color-mix(in srgb, var(--md-sys-color-primary) 22%, transparent), color-mix(in srgb, var(--md-sys-color-tertiary) 18%, transparent))',
-                  }}
-                >
-                  <LockKeyhole
-                    className="h-3 w-3"
-                    style={{ color: 'var(--md-sys-color-primary)' }}
-                  />
-                </div>
-                <div className="flex min-w-0 flex-1 flex-col">
-                  <span
-                    className="text-[10px] font-bold leading-tight"
-                    style={{ color: 'var(--md-sys-color-on-surface)' }}
-                  >
-                    仅允许CLI模式
-                  </span>
-                  <span
-                    className="text-[8px] font-medium uppercase tracking-wide"
-                    style={{ color: 'var(--md-sys-color-on-surface-variant)' }}
-                  >
-                    CLI ONLY
-                  </span>
-                </div>
-                <span
-                  className="text-[9px] font-medium"
-                  style={{
-                    color: cliOnly
-                      ? 'var(--md-sys-color-tertiary)'
-                      : 'var(--md-sys-color-on-surface-variant)',
-                  }}
-                >
-                  {cliOnly ? '已开启' : '未开启'}
-                </span>
-              </div>
-
-              {isHost ? (
-                <div className="mt-1.5 grid grid-cols-2 gap-1">
-                  <button
-                    type="button"
-                    disabled={cliOnlySaving}
-                    onClick={() => handleCliOnlyChange(false)}
-                    className={cn(
-                      'rounded-md py-1 text-[10px] font-semibold transition-all disabled:opacity-50',
-                      !cliOnly
-                        ? 'bg-[var(--md-sys-color-primary)] text-[var(--md-sys-color-on-primary)] shadow-sm'
-                        : 'bg-[var(--md-sys-color-surface-container)] text-[var(--md-sys-color-on-surface-variant)] hover:bg-[var(--md-sys-color-surface-container-highest)]'
-                    )}
-                  >
-                    关闭
-                  </button>
-                  <button
-                    type="button"
-                    disabled={cliOnlySaving}
-                    onClick={() => handleCliOnlyChange(true)}
-                    className={cn(
-                      'rounded-md py-1 text-[10px] font-semibold transition-all disabled:opacity-50',
-                      cliOnly
-                        ? 'bg-[var(--md-sys-color-primary)] text-[var(--md-sys-color-on-primary)] shadow-sm'
-                        : 'bg-[var(--md-sys-color-surface-container)] text-[var(--md-sys-color-on-surface-variant)] hover:bg-[var(--md-sys-color-surface-container-highest)]'
-                    )}
-                  >
-                    开启
-                  </button>
-                </div>
-              ) : null}
-
-              <div
-                className="mt-1 text-[9px] leading-snug"
-                style={{ color: 'var(--md-sys-color-on-surface-variant)' }}
-              >
-                {isHost
-                  ? cliOnly
-                    ? '全房间成员（含房主）必须各自连接 ZViewer CLI 才能观看，媒体流不经服务器转发；未连接 CLI 的观众将看到安装引导'
-                    : '开启后全房间成员必须各自连接 ZViewer CLI 观看，服务器仅同步信令、零媒体流量（适合番剧/影视等高码率内容）'
-                  : cliOnly
-                    ? '房主已开启：本影片需自行安装并连接 ZViewer CLI 后才能观看'
-                    : null}
-              </div>
-            </div>
-          )}
-
-          {/* 播放模式 */}
-          <div>
-            <div
-              className="mb-1 text-[10px] font-bold uppercase tracking-wide"
-              style={{ color: 'var(--md-sys-color-on-surface-variant)' }}
-            >
-              播放模式
-            </div>
-            {renderSegmented(
-              displayPreferMp4,
-              handlePreferMp4Change,
-              'DASH 高清',
-              'MP4 流畅',
-              !isHost || cliEnabled || dashLocked
-            )}
-            <div
-              className="mt-1 text-[10px] leading-snug"
-              style={{ color: 'var(--md-sys-color-on-surface-variant)' }}
-            >
-              {' '}
-              {dashLocked
-                ? '服务器已禁用 DASH 模式，当前强制 MP4 播放'
-                : cliEnabled
-                  ? cliAgent.available
-                    ? isEmbeddedBilibiliHost() ? '使用本机 DASH 画质解析' : 'CLI 代理已启用，当前使用本地 DASH 高画质解析'
-                    : isEmbeddedBilibiliHost() ? '本机解析不可用或未登录，回退服务器 MP4' : 'CLI 未连接，回退服务器 MP4 直链'
-                  : displayPreferMp4
-                    ? 'MP4 直链，seek 流畅，默认请求 720P，实际画质以片源返回为准'
-                    : 'DASH 分离流，支持 1080P/4K，seek 需缓冲'}
-            </div>
-          </div>
-
-          {/* 缓冲模式（仅服务器 DASH 可用时显示） */}
-          {!dashDisabled && (
-            <div
-              className={cn(
-                'transition-opacity',
-                effectivePreferMp4 && 'pointer-events-none opacity-40'
-              )}
-            >
-              <div
-                className="mb-1 text-[10px] font-bold uppercase tracking-wide"
-                style={{ color: 'var(--md-sys-color-on-surface-variant)' }}
-              >
-                缓冲模式
-              </div>
-              {renderSegmented(
-                Boolean(displayBufferMode),
-                handleBufferModeChange,
-                '关闭',
-                '开启',
-                !isHost || effectivePreferMp4
-              )}
-              <div
-                className="mt-1 text-[10px] leading-snug"
-                style={{ color: 'var(--md-sys-color-on-surface-variant)' }}
-              >
-                {!isHost
-                  ? '缓冲模式由房主统一管理'
-                  : effectivePreferMp4
-                    ? 'MP4 模式不支持缓冲，请切换到 DASH'
-                    : displayBufferMode
-                      ? '进入房间先缓存完整视频到本地，避免 URL 过期与卡顿'
-                      : '直接流式播放，无需等待缓存'}
-              </div>
-            </div>
-          )}
-        </div>
-      )}
-    </div>
+        {!embedded && <Row title="打开 CLI 配置页" arrow onClick={handleOpenCliSetup} />}
+        {/* 仅允许CLI模式（仅番剧/影视 PGC 显示） */}
+        {isPgc && (
+          <SwitchRow
+            title="仅允许CLI模式"
+            sub={isHost
+              ? cliOnly
+                ? '全房间成员（含房主）必须各自连接 ZViewer CLI 才能观看，媒体流不经服务器转发；未连接 CLI 的观众将看到安装引导'
+                : '开启后全房间成员必须各自连接 ZViewer CLI 观看，服务器仅同步信令、零媒体流量（适合番剧/影视等高码率内容）'
+              : cliOnly
+                ? '房主已开启：本影片需自行安装并连接 ZViewer CLI 后才能观看'
+                : undefined}
+            checked={cliOnly}
+            disabled={!isHost || cliOnlySaving}
+            onChange={(event) => void handleCliOnlyChange(event.target.checked)}
+          />
+        )}
+        <PickRow<'dash' | 'mp4'>
+          title="播放模式"
+          sub={modeHint}
+          value={displayPreferMp4 ? 'mp4' : 'dash'}
+          options={[{ value: 'dash', label: 'DASH 高清' }, { value: 'mp4', label: 'MP4 流畅' }]}
+          disabled={!isHost || cliEnabled || dashLocked}
+          onPick={(value) => handlePreferMp4Change(value === 'mp4')}
+        />
+        {/* 缓冲模式（仅服务器 DASH 可用时显示） */}
+        {!dashDisabled && (
+          <SwitchRow
+            title="缓冲模式"
+            sub={!isHost
+              ? '缓冲模式由房主统一管理'
+              : effectivePreferMp4
+                ? 'MP4 模式不支持缓冲，请切换到 DASH'
+                : displayBufferMode
+                  ? '进入房间先缓存完整视频到本地，避免地址过期与卡顿'
+                  : '直接流式播放，无需等待缓存'}
+            checked={Boolean(displayBufferMode)}
+            disabled={!isHost || effectivePreferMp4}
+            onChange={(event) => handleBufferModeChange(event.target.checked)}
+          />
+        )}
+      </Card>
+    </>
   )
 }

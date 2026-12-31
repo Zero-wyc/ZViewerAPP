@@ -11,7 +11,7 @@ export function ViewerCliRequiredOverlay() {
   const proxy = useEmbeddedProxyStatus()
   useEffect(() => { if (movieId != null && proxy.ready && proxy.loggedIn) reload() }, [movieId, proxy.ready, proxy.loggedIn, proxy.sessionVersion, reload])
   if (movieId == null) return null
-  return <div className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-3 bg-black/80 px-6 text-center backdrop-blur-sm">
+  return <div className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-3 bg-black/80 px-6 text-center">
     <LockKeyhole className="h-10 w-10" />
     <p>「{movie?.title || '当前影片'}」要求每位成员使用本机 B 站账号播放。</p>
     <p className="text-sm">请登录 B 站并启动内置代理后重试。播放资格取决于本机账号。</p>

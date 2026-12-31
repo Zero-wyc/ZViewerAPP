@@ -1,9 +1,8 @@
-import { Laptop, Server } from 'lucide-react'
 import { useAuthStore } from '@/store/authStore'
 import { useRoomStore, type Movie } from '@/store/roomStore'
 import { message } from '@/components/ui/message'
 import { isTwitchVodUrl } from '@/modules/twitch/live'
-import { PlaybackOptionButton } from './PlaybackOptionButton'
+import { Card, Icon, PickRow, PillBtn, Row, SmallTitle } from '../../../../mobile/miuix/ui'
 
 /**
  * Twitch 直播 / 往期直播的播放线路（对齐服务端 v5.4.3 的 LiveRouteSettings）。
@@ -25,22 +24,17 @@ export function TwitchRouteSettings({ movie, isHost }: { movie: Movie; isHost: b
     catch (error) { message.error(error instanceof Error ? error.message : '切换播放线路失败') }
   }
   const title = isTwitchVodUrl(movie.url) ? 'Twitch 往期直播线路' : 'Twitch 直播线路'
-  return <div className="flex min-w-0 flex-col gap-1.5 pb-1">
-    <div className="flex flex-wrap items-center gap-2" aria-label={title}>
-      <PlaybackOptionButton icon={Server} label="服务器中转" pressed={serverProxy}
-        disabled={!canEdit || busy} busy={busy && !serverProxy} onPressedChange={() => void apply(true)} />
-      <PlaybackOptionButton icon={Laptop} label="电脑端 CLI" pressed={!serverProxy}
-        disabled={!canEdit || busy} busy={busy && serverProxy} onPressedChange={() => void apply(false)} />
-    </div>
-    <p className="text-xs text-[var(--md-sys-color-on-surface-variant)]">
-      {serverProxy
-        ? '媒体流经本服务器转发；观众越多，服务器出口带宽占用越大'
-        : '已连接 ZViewer CLI 的电脑端直连 Twitch；手机端和未开 CLI 的一端自动经服务器中转'}
-    </p>
-    {operation?.error && <div role="alert" className="flex flex-wrap items-center gap-2 text-xs text-[var(--md-sys-color-error)]">
-      <span>{operation.error}</span>
-      <button type="button" disabled={!canEdit || busy} className="min-h-11 font-bold underline"
-        onClick={() => void apply(operation.requested?.serverProxy ?? serverProxy)}>重试</button>
-    </div>}
-  </div>
+  return <>
+    <SmallTitle>{title}</SmallTitle>
+    <Card>
+      <PickRow<'server' | 'cli'> title="线路" value={serverProxy ? 'server' : 'cli'} disabled={!canEdit || busy}
+        sub={serverProxy
+          ? '媒体流经本服务器转发；观众越多，服务器出口带宽占用越大'
+          : '已连接 ZViewer CLI 的电脑端直连 Twitch；手机端和未开 CLI 的一端自动经服务器中转'}
+        options={[{ value: 'server', label: '服务器中转' }, { value: 'cli', label: '电脑端 CLI' }]}
+        onPick={value => void apply(value === 'server')} />
+    </Card>
+    {operation?.error && <Card><Row role="alert" pre={<Icon name="error_f" className="mx-st-bad" />} title={operation.error}
+      end={<PillBtn disabled={!canEdit || busy} onClick={() => void apply(operation.requested?.serverProxy ?? serverProxy)}>重试</PillBtn>} /></Card>}
+  </>
 }
