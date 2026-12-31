@@ -969,6 +969,26 @@ test('a blocked native start cannot delay the hard deadline or the original chan
   assert.equal(app.logins[0][0], 'https://fixture.invalid/api/auth/login')
 })
 
+test('one click re-detects after a login network failure past the mesh deadline', async t => {
+  const app = await appHost(undefined, {
+    easyTierSupported: true, autoMesh: true, deadlineMs: 60,
+    login: () => Promise.reject(new TypeError('channel down')),
+  })
+  t.after(() => app.cleanup())
+  app.change('server-url', 'https://fixture.invalid')
+  app.change('username', 'fixture'); app.change('password', 'fixture-password')
+  await app.settle(650)
+  await app.settle(120)
+  assert.ok(app.submitButton().children.includes('登录并选择房间'))
+  await app.submit()
+  await app.settle(0)
+  assert.ok(app.submitButton().children.includes('连接并检测'))
+  assert.equal(app.checked.length, 1)
+  await app.submit()
+  await app.settle(650)
+  assert.equal(app.checked.length, 2, 'the first click must start a new detection')
+})
+
 test('a completed manual login survives a late saved-session result', async t => {
   let releaseResume
   const previous = { serverUrl: 'https://fixture.invalid', user: { ...fixtureUser, username: 'old-account' }, accessToken: 'old-access', refreshToken: 'old-refresh' }

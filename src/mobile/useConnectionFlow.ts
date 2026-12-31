@@ -873,6 +873,7 @@ export function useConnectionFlow(): ConnectionFlow {
     if (connectPhase === 'idle' || connectPhase === 'failed') {
       setError('')
       if (!serverUrl.trim()) { setError('请输入服务端地址'); return }
+      directLoginReleased.current = false // 组网计时器可能留下“跳过下次检测”标记，主动重试必须真正检测
       setDetectNonce(value => value + 1)
       return
     }
