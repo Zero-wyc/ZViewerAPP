@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import fs from 'node:fs/promises'
+import { existsSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+import { dirname, relative, resolve } from 'node:path'
 import { parse } from '@babel/parser'
 import { transformSync } from 'rolldown/experimental'
 import { createContext, SourceTextModule, SyntheticModule } from 'node:vm'
@@ -11,6 +14,9 @@ const candidate = {
   hasPassword: true, lastUsedAt: 1,
 }
 const fixtureUser = { id: 1, username: 'fixture', role: 'user' }
+const sourceRoot = fileURLToPath(new URL('../src/', import.meta.url))
+// 这些模块按真实代码运行：连接逻辑，以及界面组件目录。其余 import 一律用替身。
+const isRealModule = path => path === 'mobile/useConnectionFlow.ts' || path.startsWith('mobile/miuix/')
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
 
 function createFakeEasyTier(options = {}) {
@@ -98,11 +104,17 @@ async function appHost(storedSession, options = {}) {
       return (parsed.hostname === '127.0.0.1' || parsed.hostname === 'localhost') && port >= 19333 && port <= 19400
     } catch { return false }
   }
+  // 查找元素时会就地展开子组件。子组件的状态与 App 的状态分开：每次都取初始值，也不执行它的副作用。
+  let expanding = 0
+  const runEffect = (fn, deps) => { if (!expanding) renderEffects.push({ index: effectCursor++, fn, deps }) }
   const mocks = {
-    useEffect: (fn, deps) => { renderEffects.push({ index: effectCursor++, fn, deps }) },
-    useMemo: fn => holder(fn),
-    useRef: value => holder(() => ({ current: value })),
+    useEffect: runEffect, useLayoutEffect: runEffect,
+    useMemo: fn => expanding ? fn() : holder(fn),
+    useCallback: fn => expanding ? fn : holder(() => fn),
+    useRef: value => expanding ? { current: value } : holder(() => ({ current: value })),
+    useId: () => 'fixture-id', createPortal: node => node,
     useState: initial => {
+      if (expanding) return [typeof initial === 'function' ? initial() : initial, () => {}]
       const index = cursor
       const value = holder(() => typeof initial === 'function' ? initial() : initial)
       return [value, next => { states[index] = typeof next === 'function' ? next(states[index]) : next }]
@@ -226,33 +238,42 @@ async function appHost(storedSession, options = {}) {
     Event: globalThis.Event, window: windowShim,
   })
 
-  const source = await fs.readFile(new URL('../src/App.tsx', import.meta.url), 'utf8')
-  const imports = new Map([['react/jsx-runtime', ['jsx', 'jsxs', 'Fragment']]])
-  const collectImports = text => {
-    const ast = parse(text, { sourceType: 'module', plugins: ['typescript', 'jsx'] })
-    for (const statement of ast.program.body) {
-      if (statement.type !== 'ImportDeclaration') continue
+  const realComponents = new Set()
+  const modules = new Map()
+  const load = async path => {
+    if (modules.has(path)) return modules.get(path)
+    const file = resolve(sourceRoot, path)
+    const source = await fs.readFile(file, 'utf8')
+    const imports = new Map([['react/jsx-runtime', ['jsx', 'jsxs', 'Fragment']]])
+    for (const statement of parse(source, { sourceType: 'module', plugins: ['typescript', 'jsx'] }).program.body) {
+      if ((statement.type !== 'ImportDeclaration' && statement.type !== 'ExportNamedDeclaration') || !statement.source) continue
       const names = statement.specifiers.map(item => item.type === 'ImportDefaultSpecifier' ? 'default' : item.imported?.name || item.local.name)
-      const previous = imports.get(statement.source.value) || []
-      imports.set(statement.source.value, [...new Set([...previous, ...names])])
+      imports.set(statement.source.value, [...new Set([...(imports.get(statement.source.value) || []), ...names])])
     }
+    const output = transformSync(path, source, { lang: 'tsx', target: 'es2022', jsx: { runtime: 'automatic' } })
+    const module = new SourceTextModule(output.code, {
+      context, identifier: file,
+      initializeImportMeta: meta => { meta.env = { BASE_URL: './' } },
+    })
+    modules.set(path, module)
+    module.real = new Map()
+    for (const [specifier, names] of imports) {
+      const base = specifier.startsWith('.') ? relative(sourceRoot, resolve(dirname(file), specifier)).replaceAll('\\', '/') : ''
+      const target = base && ['', '.ts', '.tsx'].map(extension => base + extension).find(item => /\.tsx?$/.test(item) && existsSync(resolve(sourceRoot, item)))
+      module.real.set(specifier, target && isRealModule(target) ? await load(target) : new SyntheticModule(names, function () {
+        for (const name of names) this.setExport(name, mocks[name] ?? (() => {}))
+      }, { context }))
+    }
+    return module
   }
-  collectImports(source)
-  const output = transformSync('App.tsx', source, { lang: 'tsx', target: 'es2022', jsx: { runtime: 'automatic' } })
-  const hookSource = await fs.readFile(new URL('../src/mobile/useConnectionFlow.ts', import.meta.url), 'utf8')
-  collectImports(hookSource)
-  const hookOutput = transformSync('useConnectionFlow.ts', hookSource, { lang: 'tsx', target: 'es2022', jsx: { runtime: 'automatic' } })
-  const hookModule = new SourceTextModule(hookOutput.code, { context })
-  await hookModule.link(specifier => new SyntheticModule(imports.get(specifier), function () {
-    for (const name of imports.get(specifier)) this.setExport(name, mocks[name] ?? (() => {}))
-  }, { context }))
-  const appModule = new SourceTextModule(output.code, { context })
-  await appModule.link(specifier => specifier === './mobile/useConnectionFlow'
-    ? hookModule
-    : new SyntheticModule(imports.get(specifier), function () {
-      for (const name of imports.get(specifier)) this.setExport(name, mocks[name] ?? (() => {}))
-    }, { context }))
+  const appModule = await load('App.tsx')
+  await appModule.link((specifier, referencing) => referencing.real.get(specifier) ?? new SyntheticModule([], () => {}, { context }))
   await appModule.evaluate()
+  const hookModule = modules.get('mobile/useConnectionFlow.ts')
+  for (const [path, module] of modules) {
+    if (!path.startsWith('mobile/miuix/')) continue
+    for (const value of Object.values(module.namespace)) if (typeof value === 'function') realComponents.add(value)
+  }
 
   function commitEffects() {
     const pending = renderEffects
@@ -276,10 +297,25 @@ async function appHost(storedSession, options = {}) {
     commitEffects()
     return tree
   }
+  // 界面组件按它实际渲染出的内容查找；其他元素除了 children，也查看放在别的属性里的元素（如行尾按钮）。
   function find(predicate, tree = render()) {
-    if (!tree || typeof tree !== 'object') return
+    if (Array.isArray(tree)) {
+      for (const item of tree) { const found = find(predicate, item); if (found) return found }
+      return
+    }
+    if (!tree || typeof tree !== 'object' || !tree.props) return
     if (predicate(tree)) return tree
-    for (const child of [tree.props?.children].flat(Infinity)) { if (child == null) continue; const found = find(predicate, child); if (found) return found }
+    if (realComponents.has(tree.type)) {
+      let output
+      expanding += 1
+      try { output = tree.type(tree.props) } finally { expanding -= 1 }
+      return find(predicate, output)
+    }
+    for (const value of Object.values(tree.props)) {
+      if (!value || typeof value !== 'object') continue
+      const found = find(predicate, value)
+      if (found) return found
+    }
   }
   const clickLabel = label => find(n => n.props['aria-label'] === label).props.onClick()
   // Let queued microtasks / timers drive state changes, then commit the next render.
