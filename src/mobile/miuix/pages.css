@@ -50,6 +50,7 @@ html[data-mobile-appearance-theme="dark"] .mx-st-warn { color: #F0A530; }
 .mx-home { position: absolute; inset: 0; display: flex; flex-direction: column; }
 /* 整页弹出的“外观与背景”：盖住大厅和房间，自带壁纸 */
 .mx-page { position: fixed; inset: 0; z-index: 1250; display: flex; flex-direction: column; overflow: hidden; background: var(--mx-surface); }
+.mx-page:focus { outline: none; }
 .mx-page > .mx-wall { z-index: 0; } .mx-page > :not(.mx-wall) { z-index: 1; } .mx-page > .mx-bar { z-index: 20; } .mx-page > .mx-scroll { position: relative; }
 .mx-page[data-anim="in"] { animation: mx-page-in var(--mx-t-page) var(--mx-e-page) backwards; }
 .mx-page[data-anim="out"] { animation: mx-page-out var(--mx-t-page) var(--mx-e-page) forwards; pointer-events: none; }
@@ -57,7 +58,7 @@ html[data-mobile-appearance-theme="dark"] .mx-st-warn { color: #F0A530; }
 @keyframes mx-page-out { to { transform: translateX(100%); } }
 /* 弹层、提示挂在 body 下 */
 .mx-layer { position: fixed; z-index: 1300; }
-.mx-snacks { position: fixed; z-index: 1400; --snack-b: 87px; }
+.mx-snacks { position: fixed; z-index: 1400; --snack-b: 87px; } .mx-snacks[data-low="1"] { --snack-b: 12px; }
 .mx-popup-close { position: absolute; inset: 0; }
 html[data-mobile-reduced-motion="true"] .mx-spin { animation-duration: .8s !important; animation-iteration-count: infinite !important; }
 
@@ -82,7 +83,7 @@ html[data-keyboard="1"] .mx-snacks { --snack-b: 12px; }
 
 /* 沿用旧类名的元素：测试和其他页面仍按这些类名查找，这里只改外观 */
 .mx-root .rooms-view { display: contents; }
-.mx-root .mobile-loading { flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: center; gap: 14px; padding: 0 32px 120px; text-align: center; font-size: var(--mx-fs-body1); color: var(--mx-text-2); }
+.mx-root .mobile-loading { min-height: 0; display: flex; flex-direction: column; justify-content: center; gap: 12px; padding: 72px 32px; text-align: center; font-size: var(--mx-fs-body1); color: var(--mx-text-2); }
 .mx-root .mobile-loading .mx-spin { width: 26px; height: 26px; color: var(--mx-primary); } .mx-root .mobile-loading .mx-spin::after { left: 9px; }
 .mx-root .mobile-loading small { font-size: var(--mx-fs-foot1); overflow-wrap: anywhere; }
 .mx-root .mobile-loading .mx-pillbtn { min-height: 40px; padding: 0 22px !important; border-radius: 20px; }
@@ -92,9 +93,11 @@ html[data-keyboard="1"] .mx-snacks { --snack-b: 12px; }
 .mx-root .server-candidate-main > span { display: block; white-space: normal; overflow-wrap: anywhere; font-weight: var(--mx-fw-medium); }
 .mx-root .server-candidate-main > small { display: block; white-space: normal; font-size: var(--mx-fs-summary); color: var(--mx-text-summary); }
 .mx-root .server-candidate-main:active { background: var(--mx-press); }
-.mx-split > .mx-ic { color: var(--mx-primary); margin: 0 4px; }
+.mx-split > .mx-ic { color: var(--mx-primary); margin: 0 4px; } .mx-split > .mx-ic:last-child { margin-right: 16px; }
 
 /* 更新说明原文、二维码 */
 .mx-notes { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 15px; color: var(--mx-text-2); padding: 14px 16px; }
 img.mx-qr { display: block; padding: 10px; }
 .mx-inset { padding: 0 12px 12px; }
+.mx-iconbtn.is-turning .mx-ic { animation: mx-rot .8s linear infinite; }
+.mx-iconbtn.is-turning[disabled] { color: inherit; }

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { existsSync } from 'node:fs'
-import { readFile } from 'node:fs/promises'
+import { readFile, readdir } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import { dirname, resolve } from 'node:path'
 import { createContext, SourceTextModule, SyntheticModule } from 'node:vm'
@@ -143,4 +143,70 @@ test('danmaku saved with the old default font moves to HarmonyOS Sans; a chosen 
   const migrate = fontFamily => persisted.migrate({ style: { advanced: { fontFamily, density: 2 } } }, 2).style.advanced
   assert.deepEqual({ ...migrate('"Microsoft YaHei", "PingFang SC", "Helvetica Neue", Arial, sans-serif') }, { fontFamily: '"HarmonyOS Sans SC", "HarmonyOS Sans", "PingFang SC", sans-serif', density: 2 })
   assert.equal(migrate('Georgia, serif').fontFamily, 'Georgia, serif')
+})
+
+test('the connection page derives all eleven states from the flow without guessing', async () => {
+  const { connStateOf } = await load('mobile/miuix/connState.ts')
+  const base = { loading: false, restoring: false, connectPhase: 'ready', error: '', meshAdvertised: false, meshCompleted: false, meshSupported: true }
+  const mesh = { meshAdvertised: true }
+  for (const [expected, facts] of [
+    ['logging', { loading: true, connectPhase: 'meshing' }], ['logging', { loading: true, error: 'x' }],
+    ['resume', { restoring: true, connectPhase: 'meshing', ...mesh }], ['restore', { restoring: true, connectPhase: 'idle' }],
+    ['restore', { restoring: true, connectPhase: 'ready', ...mesh, meshCompleted: true }],
+    ['idle', { connectPhase: 'idle' }], ['detecting', { connectPhase: 'detecting' }], ['meshing', { connectPhase: 'meshing', ...mesh }],
+    ['failed', { connectPhase: 'failed', error: 'x' }], ['loginerr', { error: 'x', ...mesh, meshCompleted: true }],
+    ['meshok', { ...mesh, meshCompleted: true }], ['meshok', { meshCompleted: true, meshAdvertised: false }], ['meshfail', mesh], ['ready', {}], ['ready', { ...mesh, meshSupported: false }],
+  ]) assert.equal(connStateOf({ ...base, ...facts }), expected, JSON.stringify(facts))
+})
+
+test('the server page reports a finished mesh even when the advertisement was not read', async () => {
+  const { meshLabel, autoLoginText } = await load('mobile/miuix/connState.ts')
+  assert.equal(meshLabel({ meshCompleted: true, meshAdvertised: false }), '已连接')
+  assert.equal(meshLabel({ meshCompleted: false, meshAdvertised: true }), '后台连接中')
+  assert.equal(meshLabel({ meshCompleted: false, meshAdvertised: false }), '服务器未开启')
+  assert.equal(autoLoginText('linxia'), '完成后用 linxia 自动登录')
+  assert.equal(autoLoginText(''), '完成后自动登录', 'guests have no user name')
+})
+
+test('the keyboard flag clears on blur without flashing while moving between two fields', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const target = () => { const map = new Map(); return { addEventListener: (type, fn) => map.set(type, fn), removeEventListener: type => map.delete(type), emit: type => map.get(type)?.(), map } }
+  const input = { matches: () => true, scrollIntoView() {} }, viewport = Object.assign(target(), { height: 780 })
+  const window = Object.assign(target(), { innerWidth: 360, innerHeight: 780, visualViewport: viewport })
+  const document = { documentElement: { dataset: {} }, activeElement: input }
+  const { watchKeyboard, KEYBOARD_BLUR_DELAY } = await load('mobile/miuix/keyboard.ts', { globals: { window, document, requestAnimationFrame: run => run(), setTimeout, clearTimeout } })
+  const open = () => document.documentElement.dataset.keyboard === '1'
+  const stop = watchKeyboard()
+  viewport.height = 480; viewport.emit('resize')
+  assert.equal(open(), true)
+  document.activeElement = null; window.emit('focusout')
+  assert.equal(open(), true)
+  document.activeElement = input; window.emit('focusin')
+  t.mock.timers.tick(KEYBOARD_BLUR_DELAY * 2)
+  assert.equal(open(), true, 'the second field keeps the bar hidden')
+  document.activeElement = null; window.emit('focusout')
+  t.mock.timers.tick(KEYBOARD_BLUR_DELAY)
+  assert.equal(open(), false, 'the bar returns even if no resize was reported')
+  stop()
+  assert.equal(window.map.size + viewport.map.size, 0)
+})
+
+test('a menu opens on the value, flips up near the bottom and never leaves the safe area', async () => {
+  const { placePopup } = await load('mobile/miuix/placement.ts')
+  const area = { left: 12, right: 348, top: 48, bottom: 754 }
+  const value = top => ({ left: 260, right: 332, top, bottom: top + 20 })
+  assert.deepEqual({ ...placePopup(value(200), 200, 180, area) }, { x: 132, y: 200, origin: '100% 0%' })
+  assert.deepEqual({ ...placePopup(value(700), 200, 180, area) }, { x: 132, y: 540, origin: '100% 100%' })
+  const tall = placePopup(value(300), 200, 706, area)
+  assert.equal(tall.y, area.top)
+  const notch = { left: 56, right: 700, top: 12, bottom: 348 }
+  assert.equal(placePopup({ left: 20, right: 60, top: 100, bottom: 120 }, 200, 100, notch).x, 56)
+})
+
+test('snacks have exactly one container and it outlives the lobby', async () => {
+  const hosts = []
+  for (const name of await readdir(resolve(root, 'mobile'), { recursive: true })) {
+    if (name.endsWith('.tsx') && (await readFile(resolve(root, 'mobile', name), 'utf8')).includes('<Snacks')) hosts.push(name.replaceAll('\\', '/'))
+  }
+  assert.deepEqual(hosts, ['miuix/MiuixAppearance.tsx'], 'rooms unmount the lobby but keep the appearance shell')
 })

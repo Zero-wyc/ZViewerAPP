@@ -1,9 +1,8 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { registerOverlayBack } from '@/components/ui/overlayBack'
 import { RADIUS_PRESETS, useThemeStore, type GlassEffect, type RadiusPreset, type ThemeColorMode } from '@/store/themeStore'
 import { readGlassEnvironment, resolveGlass } from './glass'
-import { Dialog } from './layers'
+import { Dialog, useOverlay } from './layers'
 import { wallpaperOf } from './look'
 import { snack } from './snack'
 import { Wallpaper } from './Wallpaper'
@@ -21,16 +20,15 @@ const percent = (value: number) => Math.round(value * 100)
 /** “外观与背景”：大厅和房间里都以整页形式打开，自带壁纸，不透出下面的内容。 */
 export function LookPage({ open, onClose }: { open: boolean; onClose: () => void }) {
   const [mounted, setMounted] = useState(open)
-  const close = useRef(onClose)
-  close.current = onClose
+  const root = useRef<HTMLElement>(null)
   useLayoutEffect(() => {
     if (open) { setMounted(true); return }
     const timer = window.setTimeout(() => setMounted(false), 500)
     return () => window.clearTimeout(timer)
   }, [open])
-  useEffect(() => open ? registerOverlayBack(() => close.current()) : undefined, [open])
+  useOverlay(open, onClose, root)
   if (!mounted && !open) return null
-  return createPortal(<section className="mx-root mx-page" data-anim={open ? 'in' : 'out'} role="dialog" aria-modal="true" aria-label="外观与背景">
+  return createPortal(<section ref={root} tabIndex={-1} className="mx-root mx-page" data-anim={open ? 'in' : 'out'} role="dialog" aria-modal="true" aria-label="外观与背景">
     <Wallpaper />
     <Page title="外观与背景" back={onClose}><LookSettings /></Page>
   </section>, document.body)
@@ -73,6 +71,7 @@ function LookSettings() {
       {image && <span className="mx-wp-prev" style={{ backgroundImage: `url("${image}")` }} role="img" aria-label="当前背景图" />}
       <Row title="从相册选择" sub="不超过 2 MB" arrow onClick={() => upload.current?.click()} />
       <Row title="使用图片链接" arrow onClick={() => { setLinkError(''); setLinkOpen(true) }} />
+      {!image && theme.backgroundImage && <Row title="使用原来的图片" onClick={() => theme.setBackgroundMode('image')} />}
       {image && <Row title="使用纯色背景" onClick={() => theme.setBackgroundMode('plain')} />}
       {(!image || theme.backgroundImage) && <Row title="恢复默认背景" primary onClick={() => { theme.setBackgroundImage(null); snack('已恢复默认背景') }} />}
     </Card>

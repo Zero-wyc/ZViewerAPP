@@ -1,7 +1,7 @@
 /* 桥接：让还没改版的页面（房间、一起听等）沿用新配色和字体，不改它们的结构。
    选择器比 appearance.css 的主题变量多一级，写在后面加载。 */
 html[data-ui="miuix"] { font-family: var(--mx-font); background: var(--mx-surface); --md-sys-font-family: var(--mx-font); }
-html[data-ui="miuix"] :is(body, #root) { background: var(--mx-surface); }
+html[data-ui="miuix"] :is(body, #root) { background: var(--mx-surface); transition: none; }
 html[data-ui="miuix"][data-mobile-appearance-theme],
 html[data-ui="miuix"][data-mobile-appearance-theme] .app-shell {
   --appearance-text: var(--mx-text);

@@ -113,11 +113,11 @@ async function distFixture(t, html) {
 }
 
 test('HarmonyOS resources leave out the 20.6 MB font and its stylesheet but keep other fonts', async t => {
-  const f = await distFixture(t, '<html><head>\n    <link rel="stylesheet" href="./fonts/harmonyos-sans.css" />\n    <link rel="icon" href="/favicon.jpg" /></head></html>')
+  const f = await distFixture(t, '<html><head>\n    <link rel="preload" href="./fonts/HarmonyOS_Sans_SC.ttf" as="font" type="font/ttf" crossorigin />\n    <link rel="stylesheet" href="./fonts/harmonyos-sans.css" />\n    <link rel="icon" href="/favicon.jpg" /></head></html>')
   await copyWebAssets(f.dist, f.web, 'window.$& = 1')
   assert.deepEqual((await readdir(join(f.web, 'fonts'))).sort(), ['LICENSE-HarmonyOS-Sans.txt', 'NotoSansSC-Regular.woff2'])
   const html = await readFile(join(f.web, 'index.html'), 'utf8')
-  assert.doesNotMatch(html, /harmonyos-sans/)
+  assert.doesNotMatch(html, /harmonyos/i)
   assert.match(html, /href="\.\/favicon\.jpg"/)
   assert.ok(html.includes('<script>window.$& = 1</script></head>'), 'the bridge is injected verbatim')
 })
