@@ -9,19 +9,7 @@ import { usePointerVolumeDrag } from '@/modules/music/hooks/useVolumeSliderDrag'
  * - 竖屏是叠在视频底部的渐变条，低频操作收进“更多”；横屏保持原来的面板样式。
  */
 import { forwardRef, useCallback, useEffect, useRef, useState } from 'react'
-import {
-  Play,
-  Pause,
-  SkipForward,
-  Volume2,
-  Volume1,
-  VolumeX,
-  Settings,
-  RotateCcw,
-  RotateCw,
-  Check,
-  MessageSquare,
-} from 'lucide-react'
+
 import { Popup, type PopupItem } from '../../../../mobile/miuix/layers'
 import type { PlayerSettingsTab } from '../../../../mobile/miuix/room/playerSettings'
 import { Icon } from '../../../../mobile/miuix/ui'
@@ -501,8 +489,7 @@ export function PlayerControlBar({
   )
   /* eslint-enable react-hooks/preserve-manual-memoization */
 
-  const VolumeIcon =
-    muted || volume === 0 ? VolumeX : volume < 0.5 ? Volume1 : Volume2
+  const volumeIcon = muted || volume === 0 ? 'volume_off' : 'volume_up'
   const keepControlsVisible = moreOpen || rateOpen || composerOpen
   const rateOptions = RATES.map((rate) => {
     const active = Math.abs(playbackRate - rate) < 0.01
@@ -522,7 +509,7 @@ export function PlayerControlBar({
         )}
       >
         <span>{rate}x</span>
-        {active && <Check size={14} />}
+        {active && <Icon name="check" />}
       </button>
     )
   })
@@ -695,7 +682,7 @@ export function PlayerControlBar({
             disabled={!canControl && (isPlaying ? pausePending : playPending)}
             onClick={handlePlayPauseClick}
           >
-            {isPlaying ? <Pause size={18} /> : <Play size={18} />}
+            {isPlaying ? <Icon name="pause_f" /> : <Icon name="play_arrow_f" />}
           </ControlButton>
           {onNextMovie && (
             <ControlButton
@@ -703,7 +690,7 @@ export function PlayerControlBar({
               disabled={!nextMovieAvailable || nextMoviePending}
               onClick={onNextMovie}
             >
-              <SkipForward size={18} fill="currentColor" strokeWidth={1.5} />
+              <Icon name="skip_next_f" />
             </ControlButton>
           )}
 
@@ -742,7 +729,7 @@ export function PlayerControlBar({
             expanded={composerOpen}
             onClick={() => setComposerOpen(value => !value)}
           >
-            <MessageSquare size={18} />
+            <Icon name="comment_f" />
           </ControlButton>
 
           {/* 弹幕输入框（桌面端显示） */}
@@ -786,7 +773,7 @@ export function PlayerControlBar({
               label={muted || volume === 0 ? '取消静音' : '静音'}
               onClick={toggleMute}
             >
-              <VolumeIcon size={18} />
+              <Icon name={volumeIcon} />
             </ControlButton>
             {volumeOpen && (
               <div
@@ -815,7 +802,7 @@ export function PlayerControlBar({
           {isHost && !isLive && (
             <div className="player-secondary hidden md:block">
               <ControlButton label="同步进度" onClick={onSync}>
-                <RotateCcw size={18} />
+                <Icon name="refresh" />
               </ControlButton>
             </div>
           )}
@@ -823,7 +810,7 @@ export function PlayerControlBar({
           {/* 重载视频：桌面端直接显示 */}
           <div className="player-secondary hidden md:block">
             <ControlButton label="重载视频" onClick={onReload}>
-              <RotateCw size={18} />
+              <Icon name="refresh" />
             </ControlButton>
           </div>
 
@@ -834,7 +821,7 @@ export function PlayerControlBar({
             active={settingsOpen}
             onClick={onToggleSettings}
           >
-            <Settings size={18} />
+            <Icon name="settings_f" />
           </ControlButton>
 
           <PlayerDisplayControls fullscreen={fullscreen} videoRef={videoRef}

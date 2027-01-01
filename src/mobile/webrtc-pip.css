@@ -14,7 +14,7 @@ html[data-webrtc-native-pip] [data-native-pip-player] {
   position: fixed !important; inset: 0 !important; width: 100vw !important; height: 100vh !important;
   margin: 0 !important; padding: 0 !important; background: #000 !important;
 }
-html[data-webrtc-native-pip] [data-native-pip-player] .vc-container,
+html[data-webrtc-native-pip] [data-native-pip-player] .mx-watch-controls,
 html[data-webrtc-native-pip] [data-native-pip-player] .art-bottom,
 html[data-webrtc-native-pip] [data-native-pip-player] .art-mask,
 html[data-webrtc-native-pip] [data-native-pip-player] .art-state,
@@ -32,7 +32,7 @@ html[data-webrtc-native-pip] [data-native-pip-player] video { object-fit: contai
   background: #000; border: 1px solid #78878a; border-radius: 12px; overflow: hidden;
   box-shadow: 0 8px 28px #0009;
 }
-.webrtc-inline-pip > .vc-container { display: none; }
+.webrtc-inline-pip > .mx-watch-controls { display: none; }
 .webrtc-inline-pip > div:first-child { position: absolute; inset: 34px 0 0; height: auto; }
 .webrtc-inline-pip .zart-stage { height: 100% !important; }
 .webrtc-pip-heading {

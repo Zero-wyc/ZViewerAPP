@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import type { ButtonHTMLAttributes, CSSProperties, InputHTMLAttributes, ReactNode } from 'react'
+import type { ButtonHTMLAttributes, CSSProperties, HTMLAttributes, InputHTMLAttributes, ReactNode } from 'react'
 import { ICONS, type IconName } from './icons'
 import { Popup, type PopupItem } from './layers'
 
@@ -33,8 +33,8 @@ export function PillBtn({ primary, className, ...rest }: { primary?: boolean } &
   return <button type="button" className={cx('mx-pillbtn', primary && 'is-primary', className)} {...rest} />
 }
 
-export function Card({ children, className }: { children: ReactNode; className?: string }) {
-  return <section className={cx('mx-card', className)}>{children}</section>
+export function Card({ children, className, ...rest }: { children: ReactNode; className?: string } & HTMLAttributes<HTMLElement>) {
+  return <section className={cx('mx-card', className)} {...rest}>{children}</section>
 }
 
 export function SmallTitle({ children }: { children: ReactNode }) {

@@ -4,7 +4,6 @@ import { canRequestMovie } from '@/store/moviePermission'
 import { usePosterRefresh } from '@/hooks/usePosterRefresh'
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { useLocation } from 'react-router-dom'
-import { X } from 'lucide-react'
 import { useSocket, reconnectSocket } from '@/hooks/useSocket'
 import { useRoomStore } from '@/store/roomStore'
 import { useAuthStore } from '@/store/authStore'
@@ -304,7 +303,7 @@ export default function MobileRoom({ roomId, onLeave }: { roomId: string; onLeav
         </div>
       )}
       {voiceAvailable && <section className="mobile-voice-panel" hidden={!showVoiceChatButton || !voiceOpen || !ready} aria-label="语音面板">
-        <div className="mobile-voice-heading"><strong>房间语音</strong><button className="icon-button" aria-label="收起语音面板" title="收起语音面板" onClick={() => setVoiceOpen(false)}><X size={20} /></button></div>
+        <div className="mobile-voice-heading"><strong>房间语音</strong><button className="icon-button" aria-label="收起语音面板" title="收起语音面板" onClick={() => setVoiceOpen(false)}><Icon name="close" /></button></div>
         <VoiceChatPanel embedded socket={socket} roomId={roomId} username={displayName}
           canManageVoice={room.isHost || permissions.isModerator} onConnectionChange={setVoiceJoined}
           onAudioSessionChange={setVoiceAudioActive} />

@@ -1006,4 +1006,23 @@ TypeScript/Vite、Android Debug APK 与 HarmonyOS 未签名 Debug HAP 构建通�
 
 本轮未连接 Android 或 HarmonyOS 设备，未完成实体设备 UI、真实多人房间聊天、真实网络播放、锁屏后台和系统音频路由验收。未构建 iOS，未做第 3 批返工、鸿蒙组网或第 6 批投屏、语音、横屏和平板改动。HarmonyOS 包仍需有效签名后才能安装。
 
+
+## 2027-01-01 Miuix 第 6 批界面维护
+
+本地分支 `codex/feat-batch6` 基于 `008837f` 完成投屏房主页、投屏观众控制栏、语音面板、横屏一起看控制栏和房间平板两栏布局迁移。直接相关入口使用 `src/mobile/miuix/ui.tsx` 与 `icons.ts`，保留投屏协议、语音连接状态机、画中画/全屏回调以及竖屏 `PlayerControlBar` 的 `data-landscape`、`.rm-ctl-row` 入口契约。房间平板规则位于 `src/mobile/miuix/room.css`，覆盖 720px 至 1199.98px 宽度。
+
+本批将 `MIUIX_UI` 保留为兼容导出并移除 `VITE_ZVIEWER_UI` 环境回退逻辑。`ClassicHome`、`appearance.css`、`design.css`、`mobile.css` 仍保留，因为仓库中仍有引用。未清理仍在使用的旧样式。`THIRD-PARTY-NOTICES.md` 已记录 `lucide-react@0.544.0` 的 ISC 许可，依赖继续供未迁移模块使用。
+
+### 回归与构建
+
+- 基线静态/行为回归：目标旧结构失败，7 项中 5 项失败，证明测试能识别旧入口。
+- 迁移后第 6 批回归：7/7 通过。
+- `npm run typecheck`：通过。
+- `npm run test:piik`：80/80 通过。
+- `npm run test:alignment`：203 通过，1 项既有跳过，无失败。
+- `npm run test:maintenance`：309/309 通过。
+- `npm run test:packaging`：9/9 通过。
+- `npm run build`：TypeScript 与 Vite 生产构建通过。构建仍报告上游 dash.js CommonJS 警告、chunk 体积提示和 playsvideo 动态导入提示，未阻断构建。
+
+本轮未启动 iOS、未连接 NAS、未推送远端。安卓和鸿蒙维护文档仅记录源码、测试和构建结果，尚未宣称实体设备视觉验收完成。需要在 Android WebView 109 和 HarmonyOS ArkWeb 上分别检查浅色、深色、背景图、横屏控制栏、投屏房主表单、语音成员列表、720px 左右平板两栏比例，以及 360px 宽和 1.3 倍系统字体下的溢出风险。
 </details>

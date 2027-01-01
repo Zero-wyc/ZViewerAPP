@@ -320,8 +320,6 @@ button:focus-visible, input:focus-visible { outline: 2px solid #65d59b; outline-
 .player-mobile-composer.is-open { display: flex; }
 .mobile-room .vc-icon-btn { min-width: 44px; height: 44px; }
 .mobile-room .vc-icon-btn svg { width: 20px; height: 20px; }
-.mobile-room .vc-container > .glass-strong { padding: 6px; border-radius: var(--zv-r-ctl, 12px); }
-.mobile-room .vc-container .vc-gap { gap: 2px; }
 
 @container player-controls (max-width: 820px) {
   .player-controls-row { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 2px; }

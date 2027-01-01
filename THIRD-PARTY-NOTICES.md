@@ -68,6 +68,12 @@ See [the Android SDK distribution](https://github.com/webrtc-sdk/android),
 [third-party notices](https://webrtc.googlesource.com/src/+/refs/heads/main/third_party/).
 The AAR is fetched by Gradle; local binaries and test TURN credentials are not source assets.
 
+## Lucide React
+
+`lucide-react@0.544.0` is an ISC-licensed icon library used by the remaining
+web and desktop-oriented modules. Batch 6 replaces the directly related mobile
+room, screen-sharing, voice and landscape-control entry icons with the local
+Miuix icon set. The dependency remains available to untouched modules.
 ## Interface design (Miuix)
 
 Miuix (https://github.com/compose-miuix-ui/miuix), Copyright 2025-2026,

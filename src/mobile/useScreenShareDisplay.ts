@@ -51,7 +51,7 @@ export function useScreenShareDisplay({ stage, video, fullscreen, enterFullscree
       else player.pause()
     })
     let start: { x: number; y: number; time: number; id: number } | null = null
-    const interactive = (target: EventTarget | null) => target instanceof Element && !!target.closest('button,input,textarea,select,a,[role="button"],[role="slider"],.vc-container,.art-bottom,.webrtc-pip-heading')
+    const interactive = (target: EventTarget | null) => target instanceof Element && !!target.closest('button,input,textarea,select,a,[role="button"],[role="slider"],.mx-watch-controls,.art-bottom,.webrtc-pip-heading')
     const down = (event: PointerEvent) => {
       if (!event.isPrimary || interactive(event.target)) { start = null; taps.cancel(); return }
       start = { x: event.clientX, y: event.clientY, time: performance.now(), id: event.pointerId }

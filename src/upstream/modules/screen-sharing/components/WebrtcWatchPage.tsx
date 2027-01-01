@@ -17,7 +17,7 @@ import {
   isIOSDevice,
   supportsContainerFullscreen,
 } from '@/lib/fullscreen-utils'
-import { Maximize2, Volume2, X } from 'lucide-react'
+import { Icon } from '../../../../mobile/miuix/ui'
 import { getRuntimePlatform } from '../../../../platform/runtime'
 import { enterNativePictureInPicture, hasPictureInPictureFrame, supportsNativePictureInPicture } from '../../../../platform/webrtcPictureInPicture'
 import { ROOM_MEDIA_TEARDOWN_EVENT } from '@/lib/mediaTeardown'
@@ -356,7 +356,7 @@ function WebrtcWatchPage({ roomId, playerOnly }: WebrtcWatchPageProps) {
         <button type="button" onClick={handleUnmute}
           className="absolute left-1/2 top-4 z-20 flex min-h-11 max-w-[90%] -translate-x-1/2 items-center gap-2 rounded-full px-4 py-2 text-sm font-medium text-white shadow-lg"
           style={{ backgroundColor: 'rgba(0, 0, 0, 0.72)' }}>
-          <Volume2 className="h-4 w-4 shrink-0" />
+          <Icon name="volume_up" className="h-4 w-4 shrink-0" />
           点击开启声音
         </button>
       )}
@@ -377,8 +377,8 @@ function WebrtcWatchPage({ roomId, playerOnly }: WebrtcWatchPageProps) {
         }}
         onPointerUp={() => { pipDrag.current = null }} onPointerCancel={() => { pipDrag.current = null }}>
         <span>应用内小窗</span>
-        <button type="button" aria-label="恢复播放画面" onClick={() => setInlinePiP(false)}><Maximize2 size={18} /></button>
-        <button type="button" aria-label="关闭小窗" onClick={() => setInlinePiP(false)}><X size={18} /></button>
+        <button type="button" aria-label="恢复播放画面" onClick={() => setInlinePiP(false)}><Icon name="fullscreen" /></button>
+        <button type="button" aria-label="关闭小窗" onClick={() => setInlinePiP(false)}><Icon name="close" /></button>
       </div>}
       <WatchControlsBar
         isMuted={isMuted}
