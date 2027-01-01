@@ -24,7 +24,8 @@ export interface EmbyMountFormPayload {
   serverUrl: string | null
   apiKey: string | null
   username: string | null
-  password: string | null
+  /** 编辑时不带这个字段表示沿用已保存的密码；传 null 会清除 */
+  password?: string | null
   directLink: boolean
 }
 

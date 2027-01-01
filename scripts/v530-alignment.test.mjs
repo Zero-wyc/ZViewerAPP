@@ -403,19 +403,19 @@ test('F1/F3/F9/F10 crawler workers drain and queue challenges, and only the curr
       this.challenge = { id: site, proxyUrl: `http://127.0.0.1/prefix/${site}` }
     }
   }
-  const icons = Object.fromEntries(['AlertTriangle', 'Check', 'ChevronDown', 'ChevronRight', 'ExternalLink', 'Film', 'Globe', 'ListVideo', 'Loader2', 'Plus', 'RefreshCw', 'Search', 'SearchX', 'ShieldCheck', 'X'].map(name => [name, name]))
+  const names = list => Object.fromEntries(list.map(name => [name, name]))
   const result = { success: true, items: [] }
   const fixture = await load('modules/room/components/CrawlerSearchModal.tsx', {
-    react: ui.react, 'react/jsx-runtime': ui.jsx, 'lucide-react': icons,
-    '@/components/ui/FullscreenOverlay': { FullscreenOverlay: 'Overlay' },
-    '@/components/ui/Button': { Button: 'Button' },
-    '@/components/ui/Input': { Input: 'Input' },
-    '@/components/ui/Typography': { Text: 'Text' },
+    react: ui.react, 'react/jsx-runtime': ui.jsx,
+    '../../../../mobile/miuix/layers': { Sheet: 'Sheet' },
+    '../../../../mobile/miuix/media/SearchBar': { SearchBar: 'SearchBar' },
+    '../../../../mobile/miuix/media/SheetFoot': { SheetFoot: 'SheetFoot' },
+    '../../../../mobile/miuix/media/States': names(['Empty', 'Failed', 'Loading']),
+    '../../../../mobile/miuix/ui': { ...names(['Card', 'Icon', 'IconBtn', 'Note', 'PillBtn', 'SmallTitle', 'Spinner']), Btn: 'Button' },
     '@/components/ui/message': { message: { success: text => successes.push(text) } },
     '@/store/roomStore': { useRoomStore: select => select(state) },
     '@/lib/mediaFormat': { detectMediaFormat: undefined },
     '@/lib/antileech-proxy-url': { buildAntileechProxyUrl: undefined },
-    '@/lib/utils': { cn: (...values) => values.filter(Boolean).join(' ') },
     '../../../../platform/connectionTransport': { logicalConnectionUrl: url => url.replace('http://127.0.0.1/prefix', 'https://server.example') },
     '@/modules/crawler/api': {
       CrawlerChallengeError,
@@ -435,16 +435,19 @@ test('F1/F3/F9/F10 crawler workers drain and queue challenges, and only the curr
   }, { AbortController, window: { open: (...args) => opened.push(args) } })
   const props = { open: true, onClose() { props.open = false } }
   const render = () => ui.render(fixture.CrawlerSearchModal, props)
-  const nodes = () => [...descendants(render())]
+  // 搜索栏在弹层的 top，验证按钮在 foot，都算弹层里的控件
+  const nodes = () => { const sheet = render(); return [...descendants([sheet, sheet.props.top, sheet.props.foot])] }
   const find = (predicate) => {
     const node = nodes().find(predicate)
     assert.ok(node, 'expected control in the modal')
     return node
   }
-  const button = text => find(n => n.type === 'Button' && elementText(n) === text).props
-  const input = () => find(n => n.type === 'Input').props
+  const searchBar = () => find(n => n.type === 'SearchBar').props
+  const button = text => text === '搜索' ? { onClick: searchBar().onSearch, disabled: searchBar().disabled || searchBar().busy }
+    : find(n => n.type === 'Button' && elementText(n) === text).props
+  const input = () => ({ onChange: event => searchBar().onChange(event.target.value) })
   const frame = () => find(n => n.type === 'iframe').props.src
-  const dismiss = () => find(n => n.type === 'button' && n.props.title === '关闭').props.onClick()
+  const dismiss = () => render().props.onBack()
   render()
   await flush()
   input().onChange({ target: { value: '原查询' } })

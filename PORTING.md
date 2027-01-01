@@ -81,16 +81,22 @@ Client-only edits inside `src/upstream/` must be kept when syncing upstream:
 | `components/ui/Modal.tsx` | Back, Escape, scroll lock, focus and the solid style come from `miuix/layers.tsx`; `ConfirmModal` takes an optional `danger`; header, scrim and padding hooks; closing keeps the last content |
 | `components/ui/Tag.tsx` | `data-zv-tag` hook, `--zv-tag-bg` |
 | `components/ui/message.ts` | Uses the client snackbar when its container is mounted, otherwise the original toast |
-| `modules/mounts/MountManager.tsx` | Delete confirmation passes `danger` |
 | `components/CommentPanel.tsx` | Logic moved into `useRoomComments`, shared with the client chat page; re-pins to the last message when the list is resized |
 | `components/ui/RequestNotification.tsx` | Renders into the room notice area when there is one, otherwise the original cards |
 | `components/ui/FontPicker.tsx`, `components/VideoPlayer/SettingsPanel.tsx`, `SettingsDialog.tsx`, `MobileDanmakuSettings.tsx`, `SubtitleBrowser.tsx`, `components/VideoStatsMenu.tsx` | JSX rebuilt on the shared rows and sheets; handlers unchanged. The desktop-only side panels are gone |
 | `modules/room/watch-together/PlayerControlBar.tsx` | Portrait bar rebuilt; landscape keeps the upstream layout |
 | `modules/room/watch-together/WatchTogetherCore.tsx` | Only the settings tab state, two props and one overlay class changed; playback, sync and danmaku are untouched |
 | `modules/room/watch-together/DanmakuTrackCard.tsx`, `RealtimeDanmakuCard.tsx`, `modules/room/components/MovieListPanel.tsx`, `RoomInfoPanel.tsx`, `MovieRuntimeSettings.tsx`, `TwitchRouteSettings.tsx`, `BilibiliParseSettings.tsx`, `BilibiliLiveSettings.tsx` | JSX rebuilt; `RoomInfoPanel` saves the password and the viewer limit separately |
+| `modules/room/components/MoviePushPanel.tsx` | Renders its own sheet (`open`, `onClose`); the source list, link box, mount pages and account row are new JSX. Resolve, quality, part and submit handlers are unchanged. The source is derived from the open page instead of a dropdown |
+| `modules/room/components/BiliSearchModal.tsx`, `TwitchSearchModal.tsx`, `CrawlerSearchModal.tsx`, `modules/room/watch-together/DanmakuSearchModal.tsx` | JSX rebuilt; failures are shown in the page with a retry instead of a toast only |
+| `modules/room/components/AnimeSourceBrowser.tsx`, `modules/emby/EmbyBrowser.tsx`, `modules/jellyfin/JellyfinBrowser.tsx` | One column, no parent pane and no separate multi-select mode; `status`, `sourceError` and `onRetrySource` props |
+| `modules/mounts/*`, `modules/server-files/ServerFilesBrowser.tsx`, `modules/webdav/WebDAVBrowser.tsx`, `modules/openlist/OpenListBrowser.tsx`, `modules/ftp/FTPBrowser.tsx` | Shared `FileSheet`; `MountManager` is a sheet opened from the add-movie panel; Jellyfin gets the API key and direct-play fields; a blank password on edit keeps the saved one |
+| `components/EpisodeCard.css` | Client colours and sizes |
 
 Not ported because the client no longer uses them: `VideoPlayer/AnimatedSidePanel.tsx`,
-`room/components/AutoContinueToggle.tsx`, `room/components/PlaybackOptionButton.tsx` and its CSS.
+`room/components/AutoContinueToggle.tsx`, `AnimeEpisodePicker.tsx`, `PlaybackOptionToggle.tsx`,
+`PlaybackOptionButton.tsx` and its CSS, `components/EpisodeViewToggle.tsx`, `FullMediaNameToggle.tsx`,
+`components/ui/FullscreenOverlay.tsx`.
 
 Props of these components are unchanged; `scripts/miuix-foundation.test.mjs` checks
 the contract. Their look lives in the last section of `miuix/bridge.css`. `Card.tsx`

@@ -1,39 +1,21 @@
 /**
- * Emby 浏览器（双列布局，与 WebDAV/OpenList 浏览框交互一致）
+ * 媒体库浏览（Emby、Jellyfin，以及番剧源、采集源、插件源的搜索结果和选集）。
  *
  * Emby 是媒体库型（itemId 树形），无路径概念，
- * 因此用历史栈（{name, path}）模拟"上级目录"：
- * - 左列 = 上级目录的条目（父级文件夹），点击进入
- * - 右列 = 当前目录条目（文件夹进入，文件选中/添加）
+ * 因此用历史栈（{name, path}）模拟"上级目录"：文件夹进入，文件选中后一起添加。
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import {
-  Folder,
-  Film,
-  ChevronRight,
-  Plus,
-  CheckSquare2,
-  Square,
-  ListChecks,
-  Clapperboard,
-  LayoutGrid,
-  List,
-  Search,
-  X,
-  ListPlus,
-} from 'lucide-react'
-import { Modal } from '@/components/ui/Modal'
-import { FullMediaNameToggle } from '@/components/FullMediaNameToggle'
 import { useFullMediaNames, mediaNameClass } from '@/hooks/useFullMediaNames'
-import { EpisodeViewToggle } from '@/components/EpisodeViewToggle'
 import { EpisodeCard, type EpisodeCoverProps } from '@/components/EpisodeCard'
 import { episodeGridColumns, useEpisodeViewMode } from '@/hooks/useEpisodeViewMode'
-import { Button } from '@/components/ui/Button'
-import { Spinner } from '@/components/ui/Spinner'
-import { Input } from '@/components/ui/Input'
-import { Text } from '@/components/ui/Typography'
+import { Sheet } from '../../../mobile/miuix/layers'
+import { Crumbs } from '../../../mobile/miuix/media/Crumbs'
+import { EpisodeViewButton, NameMenu, ViewButton } from '../../../mobile/miuix/media/DisplayMenu'
+import { SearchBar } from '../../../mobile/miuix/media/SearchBar'
+import { SheetFoot } from '../../../mobile/miuix/media/SheetFoot'
+import { Empty, Failed, Loading } from '../../../mobile/miuix/media/States'
+import { Btn, Card, Icon, PillBtn, Spinner } from '../../../mobile/miuix/ui'
 import { message } from '@/components/ui/message'
-import { cn } from '@/lib/utils'
 import {
   browseEmbyMount,
   buildEmbyImageUrl,
@@ -65,14 +47,17 @@ export interface MediaLibraryBrowserProps {
   browse?: (mountId: number, path?: string) => Promise<EmbyDirectoryEntry[]>
   /** 全库搜索函数（官方 API SearchTerm 递归检索），缺省不显示搜索框 */
   search?: (mountId: number, term: string) => Promise<EmbyDirectoryEntry[]>
-  /** 弹窗标题，默认「浏览 Emby 媒体库」 */
+  /** 弹窗标题，默认「Emby 媒体库」 */
   title?: string
   /** 海报图代理的 API 前缀（Jellyfin 传 'jellyfin'），默认 'emby' */
   imageApi?: 'emby' | 'jellyfin'
-  /** Adapters can reuse the same browser controls for other media libraries. */
-  toolbar?: React.ReactNode
+  /** 搜索框上方的附加行，如选择数据源 */
   searchPrefix?: React.ReactNode
-  showParentDirectory?: boolean
+  /** 数据源读取失败的原因；mountId 为 null 且没有原因时显示加载中 */
+  sourceError?: string
+  onRetrySource?: () => void
+  /** 正在进行的添加步骤，显示在底部按钮上方 */
+  status?: string
   episodeGrid?: boolean
   /** Keep anime keywords while changing sources or browsing episodes. */
   preserveSearchTerm?: boolean
@@ -91,28 +76,6 @@ interface Crumb {
   path: string | undefined
 }
 
-function EntrySkeleton() {
-  return (
-    <div className="flex animate-pulse items-center gap-3 rounded-lg p-2.5">
-      <div className="h-5 w-5 rounded bg-[var(--md-sys-color-surface-container-high)]" />
-      <div className="h-4 flex-1 rounded bg-[var(--md-sys-color-surface-container-high)]" />
-      <div className="h-3 w-12 rounded bg-[var(--md-sys-color-surface-container-high)]" />
-    </div>
-  )
-}
-
-const FOLDER_ICONS: Record<string, React.ReactNode> = {
-  CollectionFolder: (
-    <Folder className="h-5 w-5 shrink-0 text-[var(--md-sys-color-primary)]" />
-  ),
-  Series: (
-    <Clapperboard className="h-5 w-5 shrink-0 text-[var(--md-sys-color-tertiary)]" />
-  ),
-  Season: (
-    <Folder className="h-5 w-5 shrink-0 text-[var(--md-sys-color-tertiary)]" />
-  ),
-}
-
 export default function EmbyBrowser({
   mountId,
   open,
@@ -121,17 +84,18 @@ export default function EmbyBrowser({
   onQuickAddSeries,
   browse = browseEmbyMount,
   search = searchEmbyMount,
-  title = '浏览 Emby 媒体库',
+  title = 'Emby 媒体库',
   imageApi = 'emby',
-  toolbar,
   searchPrefix,
-  showParentDirectory = true,
+  sourceError,
+  onRetrySource,
+  status,
   episodeGrid = false,
   preserveSearchTerm = false,
   searchOnSourceChange = false,
   rootLabel = '媒体库',
-  searchPlaceholder = '搜索媒体库（电影 / 剧集 / 单集）',
-  emptyText = '当前目录为空',
+  searchPlaceholder = '搜索电影、剧集、单集',
+  emptyText = '这里还没有内容',
   renderPoster,
   getEpisodeCover,
   disabled = false,
@@ -140,17 +104,14 @@ export default function EmbyBrowser({
   const { episodeViewMode } = useEpisodeViewMode()
   /** 面包屑历史栈：不含根（根 = 媒体库） */
   const [crumbs, setCrumbs] = useState<Crumb[]>([])
-  /** 右列：当前目录条目 */
+  /** 当前目录条目 */
   const [entries, setEntries] = useState<EmbyDirectoryEntry[]>([])
-  /** 左列：上级目录条目（父级文件夹） */
-  const [parentEntries, setParentEntries] = useState<EmbyDirectoryEntry[]>([])
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [selectedPaths, setSelectedPaths] = useState<Set<string>>(new Set())
-  const [multiSelectMode, setMultiSelectMode] = useState(false)
   const [adding, setAdding] = useState(false)
   const busy = disabled || adding
-  /** 视图模式：list = 双列文件列表，wall = 刮削海报瀑布流 */
+  /** 视图模式：list = 列表，wall = 海报墙 */
   const [viewMode, setViewMode] = useState<'list' | 'wall'>(() => {
     const saved = localStorage.getItem('media-library-view-mode')
     return saved === 'wall' ? 'wall' : 'list'
@@ -160,8 +121,12 @@ export default function EmbyBrowser({
   const [searching, setSearching] = useState(false)
   const [searchResults, setSearchResults] = useState<EmbyDirectoryEntry[]>([])
   const [searchView, setSearchView] = useState(false)
+  /** 结果对应的关键词；输入框里的字可能已经改了 */
+  const [searchedTerm, setSearchedTerm] = useState('')
   const searchRequest = useRef(0)
   const loadRequest = useRef(0)
+  /** 最近一次要打开的目录；失败后重试的是它 */
+  const target = useRef<Crumb[]>([])
   const searchActive = searchView
 
   const switchViewMode = (mode: 'list' | 'wall') => {
@@ -194,38 +159,21 @@ export default function EmbyBrowser({
     async (nextCrumbs: Crumb[]) => {
       if (mountId === null) return
       const request = ++loadRequest.current
+      target.current = nextCrumbs
       setSelectedPaths(new Set())
       searchRequest.current++
       setSearching(false)
       setLoading(true)
       setError('')
       try {
-        const target =
+        const path =
           nextCrumbs.length > 0
             ? nextCrumbs[nextCrumbs.length - 1].path
             : undefined
-        const data = await browse(mountId, target)
+        const data = await browse(mountId, path)
         if (request !== loadRequest.current) return
         setEntries(data)
         setCrumbs(nextCrumbs)
-
-        // 左列：父级目录条目（仅文件夹）
-        const parent =
-          nextCrumbs.length > 1
-            ? nextCrumbs[nextCrumbs.length - 2].path
-            : undefined
-        if (parent !== undefined) {
-          try {
-            const parentData = await browse(mountId, parent)
-            if (request !== loadRequest.current) return
-            setParentEntries(parentData)
-          } catch {
-            if (request !== loadRequest.current) return
-            setParentEntries([])
-          }
-        } else {
-          setParentEntries([])
-        }
       } catch (err) {
         if (request !== loadRequest.current) return
         const msg = err instanceof Error ? err.message : '加载失败'
@@ -251,6 +199,7 @@ export default function EmbyBrowser({
         setSearching(false)
         return
       }
+      setSearchedTerm(trimmed)
       setSearching(true)
       setError('')
       try {
@@ -287,9 +236,7 @@ export default function EmbyBrowser({
       return
     setCrumbs([])
     setEntries([])
-    setParentEntries([])
     setSelectedPaths(new Set())
-    setMultiSelectMode(false)
     setAdding(false)
     setLoading(false)
     setSearching(false)
@@ -328,14 +275,6 @@ export default function EmbyBrowser({
     void load([...crumbs, { name: entry.name, path: entry.path }])
   }
 
-  const openLeftDirectory = (entry: EmbyDirectoryEntry) => {
-    // 左列条目位于父级：进入该条目后，历史 = 父级路径 + 该条目
-    // crumbs 此时为 [父1, 父2...]；左列条目 = 父级目录下的文件夹
-    // 点击后它成为新的当前目录，父级链条保留（去掉当前层级）
-    const base = crumbs.slice(0, -1)
-    void load([...base, { name: entry.name, path: entry.path }])
-  }
-
   const goRoot = () => {
     if (!preserveSearchTerm) setSearchTerm('')
     setSearchView(false)
@@ -361,7 +300,6 @@ export default function EmbyBrowser({
   const allSelected = currentFiles.length > 0 && currentFiles.every(entry => selectedPaths.has(entry.path))
   const toggleSelectAll = () => {
     if (busy || loading || searching) return
-    setMultiSelectMode(true)
     setSelectedPaths(allSelected ? new Set() : new Set(currentFiles.map(entry => entry.path)))
   }
 
@@ -405,35 +343,7 @@ export default function EmbyBrowser({
       (entry.type === 'directory' && entry.embyType !== 'CollectionFolder'))
 
   const quickAddLabel = (entry: EmbyDirectoryEntry) =>
-    entry.embyType === 'Season' ? '添加整季' : '添加整部影片'
-
-  /** 快捷整卡添加按钮（list 行尾 / wall 卡片右下角浮层），阻断条目点击 */
-  const renderQuickAddButton = (
-    entry: EmbyDirectoryEntry,
-    variant: 'row' | 'overlay'
-  ) => {
-    if (!canQuickAdd(entry)) return null
-    return (
-      <button
-        type="button"
-        className={cn(
-          'flex items-center gap-1 rounded-[var(--md-sys-shape-corner)] font-medium transition-all',
-          variant === 'row'
-            ? 'shrink-0 px-2 py-1 text-xs text-[var(--md-sys-color-primary)] opacity-100 hover:bg-[var(--md-sys-color-primary-container)] group-hover:opacity-100'
-            : 'absolute bottom-1.5 right-1.5 bg-black/60 px-1.5 py-1 text-[10px] leading-none text-white opacity-100 hover:bg-[var(--md-sys-color-primary)] group-hover:opacity-100'
-        )}
-        title={quickAddLabel(entry)}
-        disabled={busy}
-        onClick={(e) => {
-          e.stopPropagation()
-          onQuickAddSeries?.(entry)
-        }}
-      >
-        <ListPlus className="h-3.5 w-3.5" />
-        {variant === 'row' ? quickAddLabel(entry) : '整部'}
-      </button>
-    )
-  }
+    `${entry.embyType === 'Season' ? '添加整季' : '添加整部'} ${entry.name}`
 
   /**
    * 条目显示名：Episode 常全部同名（如「Sousou no Frieren」×28），
@@ -457,51 +367,25 @@ export default function EmbyBrowser({
   }
 
   /**
-   * 类型/刮削角标：提升已刮削条目与普通文件的区分度。
-   * Series=总集数（emerald）、Movie=电影（violet）、
-   * 已刮削 Episode=SxEy（sky）、其余文件=文件（灰）。
-   * 误刮削兜底：剧集文件常被 Emby 统一刮成 Movie 类型——文件名能
-   * 解析出集号时按分集显示 EP 角标（sky），不再显示「电影」。
+   * 条目的类型说明。误刮削兜底：剧集文件常被 Emby 统一刮成 Movie 类型——
+   * 文件名能解析出集号时按分集显示，不再显示「电影」。
    */
-  const entryBadge = (
-    entry: EmbyDirectoryEntry
-  ): { text: string; className: string } | null => {
+  const entryKind = (entry: EmbyDirectoryEntry): string => {
     if (entry.embyType === 'Series') {
       const count = entry.recursiveItemCount ?? entry.childCount
-      return {
-        text: count == null ? '剧集' : `${count} 集`,
-        className: 'bg-emerald-600/85',
-      }
+      return count == null ? '剧集' : `${count} 集`
     }
     if (entry.embyType === 'Movie') {
-      if (entry.filePath) {
-        const parsed = parseEpisodeFromFilePath(entry.filePath)
-        if (parsed) {
-          return {
-            text: `EP${parsed.episode}`,
-            className: 'bg-sky-600/85',
-          }
-        }
-      }
-      return { text: '电影', className: 'bg-violet-600/85' }
+      const parsed = entry.filePath ? parseEpisodeFromFilePath(entry.filePath) : null
+      return parsed ? `EP${parsed.episode}` : '电影'
     }
-    if (entry.embyType === 'Episode' && entry.indexNumber != null) {
-      return {
-        text: `S${entry.parentIndexNumber ?? '?'}E${entry.indexNumber}`,
-        className: 'bg-sky-600/85',
-      }
-    }
-    if (entry.type === 'file') {
-      return { text: '文件', className: 'bg-black/60' }
-    }
-    return null
+    if (entry.embyType === 'Episode' && entry.indexNumber != null)
+      return `S${entry.parentIndexNumber ?? '?'}E${entry.indexNumber}`
+    if (entry.type === 'file') return '文件'
+    return entry.childCount ? `${entry.childCount} 项` : ''
   }
-
-  /** 未刮削普通文件：海报墙用虚线边框提示（与刮削条目区分） */
-  const isPlainFile = (entry: EmbyDirectoryEntry) =>
-    entry.type === 'file' &&
-    entry.embyType !== 'Movie' &&
-    entry.embyType !== 'Episode'
+  const describe = (entry: EmbyDirectoryEntry) =>
+    [entryKind(entry), entry.productionYear].filter(Boolean).join('，')
 
   const renderEpisodeCard = (entry: EmbyDirectoryEntry, mode: 'list' | 'grid') => {
     const cover = getEpisodeCover
@@ -518,597 +402,171 @@ export default function EmbyBrowser({
       showFullName={showFullNames}
       disabled={busy || loading || searching}
       onClick={() => toggleSelection(entry.path)}
-      className={!compactEpisodes && mode === 'list' ? 'my-1.5' : undefined}
     />
   }
 
-  const renderEntry = (entry: EmbyDirectoryEntry, side: 'left' | 'right') => {
-    if (side === 'right' && isEpisodeEntry(entry)) {
-      return renderEpisodeCard(entry, compactEpisodes ? episodeViewMode : 'list')
-    }
+  const pick = (entry: EmbyDirectoryEntry) => {
+    if (busy || loading || searching) return
+    if (entry.type === 'directory') openDirectory(entry)
+    else toggleSelection(entry.path)
+  }
+
+  const renderEntry = (entry: EmbyDirectoryEntry) => {
     const isSelected = selectedPaths.has(entry.path)
     const isDirectory = entry.type === 'directory'
-    const showCheckbox = multiSelectMode && side === 'right' && !isDirectory
-    const badge = compactEpisodes ? null : entryBadge(entry)
-    const showActions = !!badge || !!entry.childCount || (side === 'right' && canQuickAdd(entry)) || (!isDirectory && (showCheckbox || isSelected))
-    const folderIcon = (entry.embyType
-      ? FOLDER_ICONS[entry.embyType]
-      : undefined) ?? (
-      <Folder className="h-5 w-5 shrink-0 text-[var(--md-sys-color-primary)]" />
-    )
-
+    const sub = describe(entry)
     return (
-      <div
-        key={`${side}-${entry.path}`}
-        role="button" tabIndex={0} data-media-entry={entry.path} aria-pressed={!isDirectory ? isSelected : undefined} aria-label={`${isDirectory ? '进入' : '选择'} ${entry.name}`}
-        onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); event.currentTarget.click() } }}
-        className={cn(
-          'group cursor-pointer rounded-lg p-2.5 transition-all',
-          'flex items-center gap-3',
-          showFullNames && canQuickAdd(entry) && 'flex-wrap',
-          isSelected
-            ? 'bg-[var(--md-sys-color-primary-container)] shadow-sm'
-            : 'hover:bg-[var(--md-sys-color-surface-container-high)] hover:translate-x-0.5'
-        )}
-        onClick={() => {
-          if (busy || loading || searching) return
-          if (isDirectory) {
-            if (side === 'left') {
-              openLeftDirectory(entry)
-            } else {
-              openDirectory(entry)
-            }
-          } else if (showCheckbox || side === 'right') {
-            toggleSelection(entry.path)
-          }
-        }}
-      >
-        {isDirectory ? (
-          folderIcon
-        ) : (
-          <Film className="h-5 w-5 shrink-0 text-[var(--md-sys-color-on-surface-variant)]" />
-        )}
-
-        <span
-          className={cn('min-w-0 flex-1 text-[15px] font-medium leading-snug', mediaNameClass(showFullNames))}
-          data-media-name
-          title={entryDisplayName(entry)}
-        >
-          {entryDisplayName(entry)}
-        </span>
-
-        {showActions && <div className={cn('flex shrink-0 items-center gap-2',
-          showFullNames && canQuickAdd(entry) && 'ml-8 w-[calc(100%-2rem)] justify-end')}>
-        {badge ? (
-            <span
-              className={cn(
-                'shrink-0 rounded px-1.5 py-0.5 text-[10px] leading-none text-white',
-                badge.className
-              )}
-            >
-              {badge.text}
-            </span>
-          ) : null}
-
-        {entry.childCount !== undefined && entry.childCount > 0 && (
-          <span className="shrink-0 text-[13px] text-[var(--md-sys-color-on-surface-variant)]">
-            {entry.childCount} 项
+      <div key={entry.path} className="md-split">
+        <button type="button" className="mx-row md-file" data-media-entry={entry.path}
+          aria-pressed={isDirectory ? undefined : isSelected} onClick={() => pick(entry)}>
+          <Icon name={isDirectory && entry.embyType !== 'Series' ? 'folder_f' : 'movie_f'} className={isDirectory ? 'md-dir' : undefined} />
+          <span className="mx-row-main">
+            <span data-media-name className={`mx-row-t ${mediaNameClass(showFullNames)}`}>{entryDisplayName(entry)}</span>
+            {sub && <span className="mx-row-s">{sub}</span>}
           </span>
+          {isDirectory
+            ? !canQuickAdd(entry) && <Icon name="chevron_right" />
+            : <i className="md-check" data-on={isSelected ? '' : undefined} aria-hidden="true">{isSelected && <Icon name="check" />}</i>}
+        </button>
+        {canQuickAdd(entry) && (
+          <PillBtn aria-label={quickAddLabel(entry)} disabled={busy} onClick={() => onQuickAddSeries?.(entry)}>
+            {entry.embyType === 'Season' ? '整季' : '整部'}
+          </PillBtn>
         )}
-
-        {side === 'right' && renderQuickAddButton(entry, 'row')}
-
-        {!isDirectory && (showCheckbox || isSelected) && (
-          <span
-            className={cn(
-              'shrink-0 rounded-md p-1.5 text-[var(--md-sys-color-primary)] transition-all',
-              showCheckbox
-                ? 'opacity-100'
-                : 'opacity-0 group-hover:opacity-100',
-              isSelected && 'bg-[var(--md-sys-color-primary-container)]'
-            )}
-            onClick={(e) => {
-              e.stopPropagation()
-              toggleSelection(entry.path)
-            }}
-          >
-            {isSelected ? (
-              <CheckSquare2 className="h-5 w-5" />
-            ) : (
-              <Square className="h-5 w-5" />
-            )}
-          </span>
-        )}
-        </div>}
       </div>
     )
   }
 
-  /** 海报墙卡片：封面(刮削 Primary 海报) + 名称 + 年份 */
+  /** 海报墙卡片：封面(刮削 Primary 海报) + 名称 + 类型和年份 */
   const renderWallCard = (entry: EmbyDirectoryEntry) => {
-    if (isEpisodeEntry(entry)) return renderEpisodeCard(entry, 'grid')
     const isSelected = selectedPaths.has(entry.path)
     const isDirectory = entry.type === 'directory'
-    const badge = entryBadge(entry)
-    const plainFile = isPlainFile(entry)
     return (
-      <div
-        role="button" tabIndex={0} data-media-entry={entry.path} aria-label={`${isDirectory ? "进入" : "选择"} ${entry.name}`} aria-pressed={!isDirectory ? isSelected : undefined}
-        onKeyDown={event => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); event.currentTarget.click() } }}
-        key={entry.path}
-        className={cn(
-          'group relative cursor-pointer overflow-hidden rounded-[var(--md-sys-shape-corner)] border transition-all',
-          isSelected
-            ? 'border-[var(--md-sys-color-primary)] shadow-md'
-            : plainFile
-              ? 'border-dashed border-[var(--md-sys-color-outline-variant)] hover:-translate-y-0.5 hover:shadow-md'
-              : 'border-transparent hover:-translate-y-0.5 hover:shadow-md'
-        )}
-        onClick={() => {
-          if (busy) return
-          if (isDirectory) {
-            openDirectory(entry)
-          } else {
-            toggleSelection(entry.path)
-          }
-        }}
-      >
-        <div className={cn('relative w-full bg-[var(--glass-bg)]', entry.embyType === 'Episode' ? 'aspect-video' : 'aspect-[2/3]')}>
-          {/* 图标兜底层：无 Primary tag 的文件夹经后端回退取子项海报，
-              图片加载失败（onError 隐藏）时露出图标 */}
-          <div className="absolute inset-0 flex items-center justify-center">
-            {isDirectory ? (
-              <Folder className="h-8 w-8 opacity-40" />
+      <div key={entry.path} className="md-poster">
+        <button type="button" data-media-entry={entry.path} aria-pressed={isDirectory ? undefined : isSelected} onClick={() => pick(entry)}>
+          <span className="md-cover" data-wide={entry.embyType === 'Episode' ? '' : undefined}>
+            {/* 图标兜底层：没有封面或加载失败时露出 */}
+            <Icon name={isDirectory ? 'folder_f' : 'movie_f'} />
+            {renderPoster ? (
+              renderPoster(entry)
             ) : (
-              <Film className="h-8 w-8 opacity-40" />
+              <img
+                key={`${mountId}:${entry.path}:${entry.imageTag}`}
+                src={buildEmbyImageUrl(
+                  mountId ?? 0,
+                  entry.path,
+                  entry.imageTag,
+                  imageApi,
+                  300
+                ) || undefined}
+                alt=""
+                loading="lazy"
+                onError={(e) => {
+                  ;(e.target as HTMLImageElement).style.visibility = 'hidden'
+                }}
+              />
             )}
-          </div>
-          {renderPoster ? (
-            renderPoster(entry)
-          ) : (
-            <img
-              key={`${mountId}:${entry.path}:${entry.imageTag}`}
-              src={buildEmbyImageUrl(
-                mountId ?? 0,
-                entry.path,
-                entry.imageTag,
-                imageApi,
-                300
-              ) || undefined}
-              alt={entry.name}
-              loading="lazy"
-              className="relative h-full w-full object-cover"
-              onError={(e) => {
-                ;(e.target as HTMLImageElement).style.visibility = 'hidden'
-              }}
-            />
-          )}
-          {isDirectory && entry.childCount != null && (
-            <div className="absolute right-1.5 top-1.5 rounded-md bg-black/60 px-1.5 py-0.5 text-[10px] leading-none text-white">
-              {entry.childCount ?? 0} 项
-            </div>
-          )}
-          {badge && (
-            <div
-              className={cn(
-                'absolute bottom-1.5 left-1.5 z-10 rounded px-1.5 py-0.5 text-[10px] font-medium leading-none text-white',
-                badge.className
-              )}
-            >
-              {badge.text}
-            </div>
-          )}
-          {renderQuickAddButton(entry, 'overlay')}
-          {multiSelectMode && !isDirectory && (
-            <div
-              className="absolute left-1.5 top-1.5"
-              onClick={(e) => {
-                e.stopPropagation()
-                toggleSelection(entry.path)
-              }}
-            >
-              {isSelected ? (
-                <CheckSquare2 className="h-5 w-5 text-white drop-shadow" />
-              ) : (
-                <Square className="h-5 w-5 text-white/70 drop-shadow" />
-              )}
-            </div>
-          )}
-        </div>
-        <div className="p-1.5">
-          <Text
-            className={cn('block min-w-0 min-h-10 text-sm font-medium leading-5', mediaNameClass(showFullNames, 'card'))}
-            data-media-name
-            title={entryDisplayName(entry)}
-          >
-            {entryDisplayName(entry)}
-          </Text>
-          {entry.productionYear != null && (
-            <Text type="secondary" className="block text-[10px] leading-tight">
-              {entry.productionYear}
-            </Text>
-          )}
-        </div>
+            {!isDirectory && <i className="md-check" data-on={isSelected ? '' : undefined} aria-hidden="true">{isSelected && <Icon name="check" />}</i>}
+          </span>
+          <span data-media-name className={`md-name ${mediaNameClass(showFullNames, 'card')}`}>{entryDisplayName(entry)}</span>
+          <span className="md-sub">{describe(entry)}</span>
+        </button>
+        {canQuickAdd(entry) && (
+          <button type="button" className="md-quick" aria-label={quickAddLabel(entry)} title={quickAddLabel(entry)} disabled={busy} onClick={() => onQuickAddSeries?.(entry)}>
+            <i><Icon name="add" /></i>
+          </button>
+        )}
       </div>
     )
   }
 
   const breadcrumb = useMemo(
-    () => [
-      { name: rootLabel, path: undefined as string | undefined },
-      ...crumbs,
-    ],
-    [crumbs, rootLabel]
+    () =>
+      searchActive
+        // 番剧源的根本来就是搜索结果，不用再加一级
+        ? [...(preserveSearchTerm ? [] : [{ name: rootLabel, path: undefined as string | undefined }]), { name: `搜索“${searchedTerm}”`, path: undefined }]
+        : [{ name: rootLabel, path: undefined as string | undefined }, ...crumbs],
+    [crumbs, rootLabel, preserveSearchTerm, searchActive, searchedTerm]
   )
-
-  const loadingSkeletons = (
-    <>
-      <div className="mb-4 h-5 w-2/3 animate-pulse rounded bg-[var(--md-sys-color-surface-container-high)]" />
-      {viewMode === 'wall' ? (
-        <div className="grid min-h-0 flex-1 grid-cols-3 gap-3 overflow-hidden rounded-2xl border border-[var(--md-sys-color-outline-variant)] p-3 md:grid-cols-4 lg:grid-cols-5">
-          {Array.from({ length: 10 }).map((_, i) => (
-            <div key={i} className="flex animate-pulse flex-col gap-1.5">
-              <div className="aspect-[2/3] w-full rounded-[var(--md-sys-shape-corner)] bg-[var(--md-sys-color-surface-container-high)]" />
-              <div className="h-3 w-3/4 rounded bg-[var(--md-sys-color-surface-container-high)]" />
-            </div>
-          ))}
-        </div>
-      ) : (
-        <div className="grid min-h-0 flex-1 grid-cols-1 gap-4 overflow-hidden rounded-2xl border border-[var(--md-sys-color-outline-variant)] md:grid-cols-2">
-          <div className="hidden min-h-0 flex-col border-r border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-low)]/60 p-3 md:flex">
-            <div className="mb-3 h-4 w-16 animate-pulse rounded bg-[var(--md-sys-color-surface-container-high)]" />
-            <div className="flex-1 space-y-1 overflow-hidden">
-              {Array.from({ length: 8 }).map((_, i) => (
-                <EntrySkeleton key={`left-${i}`} />
-              ))}
-            </div>
-          </div>
-          <div className="flex flex-col bg-[var(--md-sys-color-surface)]/80 p-3">
-            <div className="mb-3 h-4 w-16 animate-pulse rounded bg-[var(--md-sys-color-surface-container-high)]" />
-            <div className="flex-1 space-y-1 overflow-hidden">
-              {Array.from({ length: 8 }).map((_, i) => (
-                <EntrySkeleton key={`right-${i}`} />
-              ))}
-            </div>
-          </div>
-        </div>
-      )}
-    </>
-  )
+  const goTo = (index: number) => {
+    if (busy || (searchActive && preserveSearchTerm)) return
+    if (index === 0) goRoot()
+    else if (!searchActive) void load(crumbs.slice(0, index))
+  }
+  const clearSearch = () => {
+    searchRequest.current++
+    setSearching(false)
+    setSearchView(false)
+    setSearchResults([])
+  }
+  const close = () => {
+    if (!busy) onClose()
+  }
+  const pending = mountId === null || searching || (loading && entries.length === 0)
+  const episodes = displayEntries.filter(isEpisodeEntry)
+  const others = displayEntries.filter((entry) => !isEpisodeEntry(entry))
 
   return (
-    <Modal
+    <Sheet
       open={open}
-      onClose={() => {
-        if (!busy) onClose()
-      }}
       title={title}
-      headerActions={<FullMediaNameToggle />}
-      className="h-[min(740px,90dvh)] max-w-4xl"
-      expandable
-      footer={
-        <div className="flex w-full flex-col items-stretch gap-2 sm:flex-row sm:items-center sm:justify-between">
-          <Text
-            className={cn(
-              'text-sm transition-colors',
-              selectedFiles.length > 0
-                ? 'text-[var(--md-sys-color-primary)]'
-                : 'text-[var(--md-sys-color-on-surface-variant)]'
-            )}
-          >
-            {multiSelectMode
-              ? `已选择 ${selectedFiles.length} 个条目`
-              : '多选模式可批量添加'}
-          </Text>
-          <div className="flex min-w-0 flex-wrap items-center justify-end gap-2">
-            <Button size="sm" variant="secondary" icon={<ListChecks className="h-4 w-4" />} disabled={busy || loading || searching || !currentFiles.length} className={!currentFiles.length ? "hidden" : ""} onClick={toggleSelectAll}>{allSelected ? "取消全选" : `全选 (${currentFiles.length})`}</Button>
-            <Button
-              variant="secondary"
-              size="md"
-              onClick={onClose}
-              disabled={busy}
-            >
-              取消
-            </Button>
-            <Button
-              variant="primary"
-              size="md"
-              icon={<Plus className="h-4 w-4" />}
-              onClick={() => void confirmSelection()}
-              loading={adding}
-              disabled={busy || loading || searching || selectedFiles.length === 0}
-            >
-              {multiSelectMode
-                ? `添加 (${selectedFiles.length})`
-                : '添加当前条目'}
-            </Button>
-          </div>
-        </div>
+      page={JSON.stringify([currentPath ?? '', searchActive, mountId])}
+      height="88%"
+      onClose={close}
+      onBack={searchActive ? (preserveSearchTerm ? undefined : () => goTo(0)) : crumbs.length > 0 ? () => goTo(crumbs.length - 1) : undefined}
+      top={
+        <>
+          {searchPrefix}
+          <SearchBar
+            value={searchTerm}
+            placeholder={searchPlaceholder}
+            busy={searching}
+            disabled={!searchTerm.trim() || mountId === null}
+            locked={busy}
+            onChange={(value) => {
+              setSearchTerm(value)
+              if (!value.trim()) clearSearch()
+            }}
+            onSearch={() => void doSearch(searchTerm)}
+          />
+          <Crumbs items={breadcrumb} disabled={busy} onPick={goTo}>
+            {loading && entries.length > 0 && <Spinner />}
+            {compactEpisodes ? <EpisodeViewButton /> : <ViewButton grid={viewMode === 'wall'} gridName="海报墙" onChange={(wall) => switchViewMode(wall ? 'wall' : 'list')} />}
+            <NameMenu />
+          </Crumbs>
+        </>
       }
+      foot={onSelectFiles && (status || currentFiles.length > 0) && (
+        <SheetFoot status={status || (selectedFiles.length > 0 ? `已选 ${selectedFiles.length} ${compactEpisodes ? '集' : '个'}` : undefined)}>
+          <Btn disabled={busy || loading || searching || !currentFiles.length} onClick={toggleSelectAll}>{allSelected ? '取消全选' : '全选'}</Btn>
+          <Btn primary busy={adding} disabled={busy || loading || searching || selectedFiles.length === 0} onClick={() => void confirmSelection()}>
+            {selectedFiles.length > 1 ? `添加 ${selectedFiles.length} ${compactEpisodes ? '集' : '个'}` : '添加'}
+          </Btn>
+        </SheetFoot>
+      )}
     >
-      <div className="relative flex h-full min-h-0 flex-col">
-        {toolbar && (
-          <fieldset disabled={busy} className="shrink-0">
-            {toolbar}
-          </fieldset>
-        )}
-        {error ? (
-          <div className="flex flex-col items-center gap-3 py-8">
-            <Text className="text-base text-[var(--md-sys-color-error)]">
-              {error}
-            </Text>
-            <Button
-              variant="secondary"
-              size="md"
-              onClick={() => { if (searchActive) void doSearch(searchTerm); else void load(crumbs) }}
-            >
-              重试
-            </Button>
-          </div>
-        ) : loading && entries.length === 0 ? (
-          loadingSkeletons
-        ) : (
-          <>
-            {(
-              <div className="mb-3 flex items-center gap-2">
-                {searchPrefix && (
-                  <fieldset disabled={busy} className="min-w-0 w-24 shrink-0 sm:w-48">
-                    {searchPrefix}
-                  </fieldset>
-                )}
-                <div className="relative min-w-0 flex-1">
-                  <Input
-                    size="md"
-                    value={searchTerm}
-                    onChange={(e) => {
-                      setSearchTerm(e.target.value)
-                      if (!e.target.value.trim()) { ++searchRequest.current; setSearching(false); setSearchView(false); setSearchResults([]) }
-                    }}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') {
-                        e.preventDefault()
-                        void doSearch(searchTerm)
-                      }
-                    }}
-                    placeholder={searchPlaceholder}
-                    disabled={busy}
-                    className="w-full pr-9"
-                  />
-                  {searchTerm && (
-                    <button
-                      type="button"
-                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[var(--md-sys-color-on-surface-variant)] hover:text-[var(--md-sys-color-on-surface)]"
-                      onClick={() => {
-                        searchRequest.current++
-                        setSearching(false)
-                        setSearchTerm('')
-                        setSearchView(false)
-                        setSearchResults([])
-                      }}
-                      aria-label="清除搜索"
-                    >
-                      <X className="h-4 w-4" />
-                    </button>
-                  )}
-                </div>
-                <Button
-                  variant="secondary"
-                  size="md"
-                  icon={<Search className="h-4 w-4" />}
-                  loading={searching}
-                  disabled={busy || !searchTerm.trim()}
-                  onClick={() => void doSearch(searchTerm)}
-                  aria-label="搜索"
-                  className="h-[42px] shrink-0 px-3"
-                >
-                  <span className="hidden sm:inline">搜索</span>
-                </Button>
-              </div>
-            )}
-            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-              <nav aria-label="媒体目录" className="flex w-full min-w-0 items-center gap-1.5 overflow-x-auto text-sm text-[var(--md-sys-color-on-surface-variant)]">
-                {(searchActive
-                  ? [{ name: '搜索结果', path: undefined }]
-                  : breadcrumb
-                ).map((item, index) => (
-                  <span key={item.path ?? 'root'} className="contents">
-                    {index > 0 && <ChevronRight className="h-4 w-4 shrink-0" />}
-                    <button
-                      className="min-w-0 flex-1 truncate rounded-lg px-2 py-1 text-left hover:bg-[var(--md-sys-color-surface-container-high)] hover:text-[var(--md-sys-color-on-surface)]"
-                      title={item.name}
-                      onClick={() => {
-                        if (item.path === undefined) {
-                          goRoot()
-                        } else {
-                          void load(crumbs.slice(0, index))
-                        }
-                      }}
-                    >
-                      {item.name}
-                    </button>
-                  </span>
-                ))}
-              </nav>
-
-              {/* 视图切换：列表 / 海报墙 */}
-              {compactEpisodes ? <EpisodeViewToggle /> : (
-                <div
-                  className="inline-flex rounded-[var(--md-sys-shape-corner)] border p-0.5"
-                  style={{
-                    borderColor: 'var(--md-sys-color-outline-variant)',
-                  }}
-                >
-                  <button
-                    type="button"
-                    onClick={() => switchViewMode('list')}
-                    className={cn(
-                      'flex items-center gap-1.5 rounded-[calc(var(--md-sys-shape-corner)-2px)] px-2.5 py-1 text-xs font-medium transition-all',
-                      viewMode === 'list'
-                        ? 'bg-[var(--md-sys-color-primary-container)] text-[var(--md-sys-color-on-primary-container)]'
-                        : 'text-[var(--md-sys-color-on-surface-variant)] hover:bg-[var(--md-sys-color-surface-container-high)]'
-                    )}
-                    aria-label="列表" title="列表视图"
-                  >
-                    <List className="h-3.5 w-3.5" />
-                    <span className="hidden sm:inline">列表</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => switchViewMode('wall')}
-                    className={cn(
-                      'flex items-center gap-1.5 rounded-[calc(var(--md-sys-shape-corner)-2px)] px-2.5 py-1 text-xs font-medium transition-all',
-                      viewMode === 'wall'
-                        ? 'bg-[var(--md-sys-color-primary-container)] text-[var(--md-sys-color-on-primary-container)]'
-                        : 'text-[var(--md-sys-color-on-surface-variant)] hover:bg-[var(--md-sys-color-surface-container-high)]'
-                    )}
-                    aria-label="海报墙" title="海报墙视图（拉取刮削封面）"
-                  >
-                    <LayoutGrid className="h-3.5 w-3.5" />
-                    <span className="hidden sm:inline">海报墙</span>
-                  </button>
-                </div>
-              )}
-
-              <Button
-                variant={multiSelectMode ? 'primary' : 'secondary'}
-                size="sm"
-                icon={<ListChecks className="h-4 w-4" />}
-                disabled={busy}
-                onClick={() => {
-                  setMultiSelectMode((prev) => {
-                    if (prev) setSelectedPaths(new Set())
-                    return !prev
-                  })
-                }}
-              >
-                {multiSelectMode ? '退出多选' : '多选'}
-              </Button>
+      {mountId === null && sourceError ? (
+        <Failed onRetry={onRetrySource}>{sourceError}</Failed>
+      ) : error ? (
+        <Failed onRetry={() => { if (searchActive) void doSearch(searchTerm); else void load(target.current) }}>{error}</Failed>
+      ) : pending ? (
+        <Loading>{mountId === null ? '正在读取数据源' : searching ? '正在搜索' : '正在加载'}</Loading>
+      ) : displayEntries.length === 0 ? (
+        searchActive
+          ? <Empty>没有找到“{searchedTerm}”</Empty>
+          : <Empty icon={crumbs.length > 0 ? 'folder_f' : 'search'}>{compactEpisodes ? '暂无集数信息' : emptyText}</Empty>
+      ) : (
+        <div data-media-directory>
+          {others.length > 0 && (viewMode === 'wall'
+            ? <div data-media-grid="wall" className="md-wall">{others.map(renderWallCard)}</div>
+            : <Card>{others.map(renderEntry)}</Card>)}
+          {episodes.length > 0 && (
+            <div data-media-grid={episodeViewMode} className="md-eps" style={{ gridTemplateColumns: episodeGridColumns(compactEpisodes ? episodeViewMode : viewMode === 'wall' ? 'grid' : 'list') }}>
+              {episodes.map((entry) => renderEpisodeCard(entry, compactEpisodes ? episodeViewMode : viewMode === 'wall' ? 'grid' : 'list'))}
             </div>
-
-            {compactEpisodes ? (
-              <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface)]/80">
-                <div className="shrink-0 border-b border-[var(--md-sys-color-outline-variant)] px-4 py-2 text-sm font-semibold">
-                  集数（{displayEntries.length}）
-                </div>
-                <div data-media-directory className="zen-scroll min-h-0 flex-1 overflow-y-auto p-2">
-                  <div data-media-grid={episodeViewMode} className="grid items-start gap-1.5" style={{ gridTemplateColumns: episodeGridColumns(episodeViewMode) }}>
-                    {displayEntries.map((entry) => renderEntry(entry, 'right'))}
-                  </div>
-                  {displayEntries.length === 0 && (
-                    <Text className="block py-8 text-center text-sm">
-                      暂无集数信息
-                    </Text>
-                  )}
-                </div>
-              </div>
-            ) : !searchActive ? (
-              <>
-                {viewMode === 'wall' ? (
-                  /* 海报墙视图：直接消费刮削内容（Primary 海报经后端代理）。
-                      auto-fill 按容器宽度自适应列数：网页全屏（分辨率更高）时
-                      显示更多更小的卡片，而不是把固定列数的卡片拉大 */
-                  <div data-media-directory className="zen-scroll min-h-0 flex-1 overflow-y-auto rounded-2xl border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface)]/80 p-3">
-                    {entries.length > 0 ? (
-                      <div data-media-grid="wall" className="grid grid-cols-2 items-stretch sm:grid-cols-3 lg:grid-cols-4 gap-3">
-                        {entries.map(renderWallCard)}
-                      </div>
-                    ) : (
-                      <Text className="py-8 text-center text-sm text-[var(--md-sys-color-on-surface-variant)]">
-                        {emptyText}
-                      </Text>
-                    )}
-                  </div>
-                ) : (
-                  <div
-                    className={cn(
-                      'grid min-h-0 flex-1 grid-cols-1 gap-4 overflow-hidden rounded-2xl border border-[var(--md-sys-color-outline-variant)] backdrop-blur-sm',
-                      showParentDirectory && 'md:grid-cols-2'
-                    )}
-                  >
-                    {/* 左侧：上级目录（小屏单栏时隐藏，导航由面包屑承担） */}
-                    {showParentDirectory && (
-                      <div className="hidden min-h-0 flex-col border-r border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-low)]/60 md:flex">
-                        <div className="shrink-0 border-b border-[var(--md-sys-color-outline-variant)] px-4 py-3 text-sm font-semibold uppercase tracking-wide text-[var(--md-sys-color-on-surface-variant)]">
-                          上级目录
-                        </div>
-                        <div data-media-directory className="zen-scroll min-h-0 flex-1 overflow-y-auto p-3">
-                          {currentPath ? (
-                            parentEntries.length > 0 ? (
-                              parentEntries.map((entry) =>
-                                entry.type === 'directory'
-                                  ? renderEntry(entry, 'left')
-                                  : null
-                              )
-                            ) : (
-                              <Text className="py-8 text-center text-sm text-[var(--md-sys-color-on-surface-variant)]">
-                                上级目录为空
-                              </Text>
-                            )
-                          ) : (
-                            <div className="flex flex-col items-center gap-3 py-10 text-center">
-                              <Folder className="h-8 w-8 text-[var(--md-sys-color-outline)]" />
-                              <Text className="text-sm text-[var(--md-sys-color-on-surface-variant)]">
-                                当前位于媒体库根目录
-                                <br />
-                                在右侧进入媒体库后即可查看上级
-                              </Text>
-                            </div>
-                          )}
-                        </div>
-                      </div>
-                    )}
-
-                    {/* 右侧：当前目录 */}
-                    <div className="flex min-h-0 flex-col bg-[var(--md-sys-color-surface)]/80">
-                      <div className="shrink-0 border-b border-[var(--md-sys-color-outline-variant)] px-4 py-3 text-sm font-semibold uppercase tracking-wide text-[var(--md-sys-color-on-surface-variant)]">
-                        当前目录
-                      </div>
-                      <div data-media-directory className="zen-scroll min-h-0 flex-1 overflow-y-auto p-3">
-                        {entries.length > 0 ? (
-                          entries.map((entry) => renderEntry(entry, 'right'))
-                        ) : (
-                          <Text className="py-8 text-center text-sm text-[var(--md-sys-color-on-surface-variant)]">
-                            {emptyText}
-                          </Text>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                )}
-              </>
-            ) : /* 搜索结果区：列表 = 单列条目；海报墙 = 刮削海报 grid */
-            viewMode === 'wall' ? (
-              <div data-media-directory className="zen-scroll min-h-0 flex-1 overflow-y-auto rounded-2xl border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface)]/80 p-3">
-                {searchResults.length > 0 ? (
-                  <div data-media-grid="wall" className="grid grid-cols-2 items-stretch sm:grid-cols-3 lg:grid-cols-4 gap-3">
-                    {searchResults.map(renderWallCard)}
-                  </div>
-                ) : (
-                  <Text className="py-8 text-center text-sm text-[var(--md-sys-color-on-surface-variant)]">
-                    {searching ? '搜索中...' : '未找到匹配结果'}
-                  </Text>
-                )}
-              </div>
-            ) : (
-              <div data-media-directory className="zen-scroll min-h-0 flex-1 overflow-y-auto rounded-2xl border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface)]/80 p-2">
-                {searchResults.length > 0 ? (
-                  searchResults.map((entry) => renderEntry(entry, 'right'))
-                ) : (
-                  <Text className="py-8 text-center text-sm text-[var(--md-sys-color-on-surface-variant)]">
-                    {searching ? '搜索中...' : '未找到匹配结果'}
-                  </Text>
-                )}
-              </div>
-            )}
-
-            {loading && entries.length > 0 && (
-              <div className="absolute inset-0 flex items-center justify-center rounded-2xl bg-[var(--md-sys-color-surface)]/40 backdrop-blur-md">
-                <Spinner tip="加载中..." size={28} />
-              </div>
-            )}
-          </>
-        )}
-      </div>
-    </Modal>
+          )}
+        </div>
+      )}
+    </Sheet>
   )
 }

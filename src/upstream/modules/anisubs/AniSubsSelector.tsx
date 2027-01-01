@@ -13,7 +13,7 @@ export function AniSubsSelector(props: AnimeSourceBrowserProps) {
     <AnimeSourceBrowser
       {...props}
       kind="anisubs"
-      title="ani-subs 番剧源"
+      title="AniSubs 番剧源"
       getSources={getAniSubsSourcesWithAggregate}
       search={searchAniSubsBySource}
       getEpisodes={getAniSubsEpisodes}

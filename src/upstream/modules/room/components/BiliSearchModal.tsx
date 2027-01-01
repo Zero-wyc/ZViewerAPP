@@ -6,24 +6,21 @@ import { connectionUrl } from '../../../../platform/connectionTransport'
  * 复用音乐模块 B站 页同款后端搜索（/api/stream/bilibili/search，
  * 关键词搜索 + 结果缓存），选中后把 BV 链接回填到添加面板并自动解析。
  *
- * UI 对标 Kazumi / ani-subs 番剧源面板（FullscreenOverlay 大面板），
- * 结果区采用自适应网格，按行保持搜索结果顺序。
+ * 结果区采用自适应网格，按行保持搜索结果顺序；多 P 视频进入下一级选择分 P。
  *
  * - 标题清洗：B站 搜索接口的 title 含 <em class="keyword"> 高亮标记，展示前剥离
  * - 封面经 buildBilibiliImageProxyUrl 代理（hdslb.com 防盗链）
  * - 分页：加载更多（pn 递增追加；total 为 null 时以本页非空继续提供）
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ArrowLeft, Loader2, Search, SearchX, Tv } from 'lucide-react'
-import { FullscreenOverlay } from '@/components/ui/FullscreenOverlay'
-import { Button } from '@/components/ui/Button'
-import { Input } from '@/components/ui/Input'
-import { Text, Paragraph } from '@/components/ui/Typography'
-import { FullMediaNameToggle } from '@/components/FullMediaNameToggle'
-import { EpisodeViewToggle } from '@/components/EpisodeViewToggle'
 import { EpisodeCard } from '@/components/EpisodeCard'
 import { mediaNameClass, useFullMediaNames } from '@/hooks/useFullMediaNames'
 import { episodeGridColumns, useEpisodeViewMode } from '@/hooks/useEpisodeViewMode'
+import { Sheet } from '../../../../mobile/miuix/layers'
+import { EpisodeViewButton, NameMenu } from '../../../../mobile/miuix/media/DisplayMenu'
+import { SearchBar } from '../../../../mobile/miuix/media/SearchBar'
+import { Empty, Failed, Loading } from '../../../../mobile/miuix/media/States'
+import { Btn, Icon, Spinner } from '../../../../mobile/miuix/ui'
 import { message } from '@/components/ui/message'
 import {
   searchBilibiliVideos,
@@ -78,6 +75,9 @@ export function BiliSearchModal({
   const [loading, setLoading] = useState(false)
   const [loadingMore, setLoadingMore] = useState(false)
   const [searched, setSearched] = useState(false)
+  const [error, setError] = useState('')
+  /** 结果对应的关键词：加载更多按它翻页，不受输入框里新改的字影响 */
+  const [searchedKeyword, setSearchedKeyword] = useState('')
   /** 防止快速切页时旧响应覆盖新结果 */
   const requestSeqRef = useRef(0)
 
@@ -154,6 +154,9 @@ export function BiliSearchModal({
         setLoadingMore(true)
       } else {
         setLoading(true)
+        setSearchedKeyword(trimmed)
+        setItems([])
+        setError('')
       }
       try {
         const { items: newItems, total: newTotal } = await searchBilibiliVideos(
@@ -167,7 +170,10 @@ export function BiliSearchModal({
         setSearched(true)
       } catch (err) {
         if (seq !== requestSeqRef.current) return
-        message.error(err instanceof Error ? err.message : '搜索失败')
+        const reason = err instanceof Error ? err.message : '搜索失败'
+        // 翻页失败时已有的结果还在，只提示；第一页失败则整块显示原因
+        if (append) message.error(reason)
+        else setError(reason)
       } finally {
         if (seq === requestSeqRef.current) {
           setLoading(false)
@@ -184,250 +190,88 @@ export function BiliSearchModal({
   const hasMore =
     searched && items.length > 0 && (total == null || items.length < total)
 
-  return (
-    <FullscreenOverlay
-      open={open}
-      onClose={onClose}
-      className="max-w-4xl h-[624px]"
-      title="搜索 B站 视频"
-      headerActions={<FullMediaNameToggle />}
-    >
-      <div className="flex h-full min-h-0 min-w-0 flex-col">
-        {/* 搜索区：回车触发 */}
-        <div className="mb-4 flex shrink-0 items-center gap-3">
-          <Input
-            size="md"
-            value={keyword}
-            onChange={(e) => setKeyword(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && !e.shiftKey) {
-                e.preventDefault()
-                void doSearch(keyword, 1, false)
-              }
-            }}
-            placeholder="输入关键词搜索 B站 视频"
-            className="min-w-0 flex-1"
-          />
-          <Button
-            variant="primary"
-            size="md"
-            icon={<Search className="h-4 w-4" />}
-            loading={loading}
-            onClick={() => void doSearch(keyword, 1, false)}
-            className="h-[42px] shrink-0"
-          >
-            搜索
-          </Button>
-        </div>
+  const leaveDetail = () => { ++detailRequest.current; setDetailLoading(false); setDetailItem(null) }
+  const meta = (v: BilibiliVideoItem) => [
+    v.upName,
+    v.view != null && `${formatCount(v.view)}播放`,
+    v.danmaku != null && `${formatCount(v.danmaku)}弹幕`,
+  ].filter(Boolean).join('，')
 
-        {detailItem ? (
-          /* 分 P 选择页：返回 + 标题 + 分 P 列表 */
-          <div className="flex min-h-0 flex-1 flex-col">
-            <div className="mb-3 flex min-w-0 shrink-0 items-start gap-2">
-              <Button
-                variant="secondary"
-                size="sm"
-                icon={<ArrowLeft className="h-4 w-4" />}
-                className="shrink-0"
-                onClick={() => { ++detailRequest.current; setDetailItem(null) }}
+  return (
+    <Sheet
+      open={open}
+      title={detailItem ? '选择分P' : '搜索哔哩哔哩'}
+      page={detailItem?.bvid ?? searchedKeyword}
+      height="88%"
+      onClose={onClose}
+      onBack={detailItem ? leaveDetail : undefined}
+      top={detailItem ? (
+        <div className="md-crumbs">
+          <p>{detailTitle}</p>
+          <EpisodeViewButton />
+          <NameMenu />
+        </div>
+      ) : (
+        <>
+          <SearchBar value={keyword} placeholder="搜索视频" busy={loading} disabled={!keyword.trim()} onChange={setKeyword} onSearch={() => void doSearch(keyword, 1, false)} />
+          {items.length > 0 && <div className="md-crumbs"><p>{`共 ${total ?? items.length} 条结果`}</p><NameMenu /></div>}
+        </>
+      )}
+    >
+      {detailItem ? (
+        detailLoading ? <Loading>正在读取分P</Loading> : (
+          <div className="md-eps" style={{ gridTemplateColumns: episodeGridColumns(episodeViewMode) }} data-episode-view={episodeViewMode}>
+            {detailPages.map((p) => (
+              <EpisodeCard
+                key={p.page}
+                title={p.part ? `P${p.page} · ${p.part}` : `P${p.page}`}
+                mode={episodeViewMode}
+                showFullName={showFullNames}
+                onClick={() => {
+                  onSelect(
+                    `https://www.bilibili.com/video/${detailItem.bvid}?p=${p.page}`
+                  )
+                  onClose()
+                }}
               >
-                返回
-              </Button>
-              <Text
-                className={`min-w-0 flex-1 text-sm font-semibold ${mediaNameClass(showFullNames)}`}
-                title={detailTitle}
-              >
-                {detailTitle}
-              </Text>
-            </div>
-            <div className="mb-3 flex shrink-0 justify-end">
-              <EpisodeViewToggle />
-            </div>
-            <div className="zen-scroll min-h-0 flex-1 overflow-y-auto pr-0.5">
-              {detailLoading ? (
-                <div className="flex h-32 items-center justify-center">
-                  <Loader2
-                    className="h-5 w-5 animate-spin"
-                    style={{ color: 'var(--md-sys-color-primary)' }}
-                  />
-                </div>
-              ) : (
-                <div
-                  className="grid min-w-0 gap-2"
-                  style={{ gridTemplateColumns: episodeGridColumns(episodeViewMode) }}
-                  data-episode-view={episodeViewMode}
-                >
-                  {detailPages.map((p) => (
-                    <EpisodeCard
-                      key={p.page}
-                      title={p.part ? `P${p.page} · ${p.part}` : `P${p.page}`}
-                      cover={detailItem.pic ? connectionUrl(buildBilibiliImageProxyUrl(detailItem.pic)) : undefined}
-                      mode={episodeViewMode}
-                      showFullName={showFullNames}
-                      onClick={() => {
-                        onSelect(
-                          `https://www.bilibili.com/video/${detailItem.bvid}?p=${p.page}`
-                        )
-                        onClose()
+                {!!p.duration && p.duration > 0 && formatDuration(p.duration)}
+              </EpisodeCard>
+            ))}
+          </div>
+        )
+      ) : loading ? <Loading>正在搜索</Loading>
+        : error ? <Failed onRetry={() => void doSearch(searchedKeyword, 1, false)}>{error}</Failed>
+        : items.length === 0 ? (searched ? <Empty>没有找到“{searchedKeyword}”</Empty> : <Empty>输入关键词开始搜索</Empty>)
+        : (
+          <>
+            <div className="md-vids" data-bili-search-grid>
+              {items.map((v) => (
+                <button key={v.bvid} type="button" className="md-vid" onClick={() => void handleCardClick(v)}>
+                  <span className="md-cover">
+                    <Icon name="movie_f" />
+                    <img
+                      src={connectionUrl(buildBilibiliImageProxyUrl(v.pic))}
+                      alt=""
+                      loading="lazy"
+                      onError={(e) => {
+                        ;(e.target as HTMLImageElement).style.visibility =
+                          'hidden'
                       }}
                     />
-                  ))}
-                </div>
-              )}
+                    <em>{formatDuration(v.duration)}</em>
+                  </span>
+                  <span className={`md-name ${mediaNameClass(showFullNames, 'card')}`}>{stripEm(v.title)}</span>
+                  <span className="md-sub">{meta(v)}</span>
+                </button>
+              ))}
             </div>
-          </div>
-        ) : (
-          <>
-            {/* 工具栏：结果数提示 */}
-            <div className="mb-3 flex items-center justify-between">
-              <Text type="secondary" className="text-xs">
-                {items.length > 0
-                  ? `共 ${total ?? items.length} 条结果`
-                  : loading
-                    ? '搜索中...'
-                    : '输入关键词开始搜索'}
-              </Text>
-            </div>
-
-            {/* 结果按可用宽度排成多列，窄屏保持两列且不溢出。 */}
-            <div className="zen-scroll min-h-0 flex-1 overflow-y-auto pr-0.5" style={{ containerType: 'inline-size' }}>
-              {/* 依照结果容器宽度缩放卡片下限；手机两列，宽屏增加列数。 */}
-              <div className="grid items-start gap-2.5" style={{ gridTemplateColumns: 'repeat(auto-fill,minmax(min(100%,clamp(112px,24cqw,160px)),1fr))' }} data-bili-search-grid>
-                {items.map((v) => (
-                  <button
-                    key={v.bvid}
-                    type="button"
-                    onClick={() => void handleCardClick(v)}
-                    className="group block min-w-0 w-full overflow-hidden rounded-[var(--md-sys-shape-corner)] border border-[var(--md-sys-color-outline-variant)] text-left transition-all hover:-translate-y-0.5 hover:border-[var(--md-sys-color-primary)] hover:shadow-sm"
-                  >
-                    {/* 封面：16:9 + 时长角标 */}
-                    <div className="relative aspect-video w-full overflow-hidden bg-[var(--glass-bg)]">
-                      <img
-                        src={connectionUrl(buildBilibiliImageProxyUrl(v.pic))}
-                        alt=""
-                        loading="lazy"
-                        className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
-                        onError={(e) => {
-                          ;(e.target as HTMLImageElement).style.visibility =
-                            'hidden'
-                        }}
-                      />
-                      <span
-                        className="absolute bottom-1.5 right-1.5 rounded-md px-1.5 py-0.5 text-[10px] font-medium leading-none text-white"
-                        style={{
-                          backgroundColor: 'rgba(0, 0, 0, 0.65)',
-                          textShadow: '0 1px 2px rgba(0, 0, 0, 0.8)',
-                        }}
-                      >
-                        {formatDuration(v.duration)}
-                      </span>
-                    </div>
-                    {/* 标题 + 元信息 */}
-                    <div className="flex flex-col gap-1 p-2.5">
-                      <Text
-                        className={`min-w-0 text-xs font-medium leading-snug ${mediaNameClass(showFullNames, 'card')}`}
-                        title={stripEm(v.title)}
-                      >
-                        {stripEm(v.title)}
-                      </Text>
-                      <Text
-                        type="secondary"
-                        className="truncate text-[10px] leading-tight"
-                        title={v.upName}
-                      >
-                        {v.upName}
-                      </Text>
-                      <div
-                        className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[10px] leading-tight"
-                        style={{
-                          color: 'var(--md-sys-color-on-surface-variant)',
-                        }}
-                      >
-                        {v.view != null && (
-                          <span>{formatCount(v.view)}播放</span>
-                        )}
-                        {v.danmaku != null && (
-                          <span>{formatCount(v.danmaku)}弹幕</span>
-                        )}
-                      </div>
-                    </div>
-                  </button>
-                ))}
-
-                {/* 加载中 / 空态：横跨所有列 */}
-                {loading && items.length === 0 && (
-                  <div className="flex col-span-full flex-col items-center justify-center gap-3 py-16">
-                    <div
-                      className="flex h-14 w-14 items-center justify-center rounded-full"
-                      style={{ backgroundColor: 'var(--glass-bg)' }}
-                    >
-                      <Loader2
-                        className="h-6 w-6 animate-spin"
-                        style={{ color: 'var(--md-sys-color-primary)' }}
-                      />
-                    </div>
-                    <Paragraph type="secondary" className="m-0 text-xs">
-                      正在搜索…
-                    </Paragraph>
-                  </div>
-                )}
-
-                {searched && !loading && items.length === 0 && (
-                  <div className="flex col-span-full flex-col items-center justify-center gap-3 py-16">
-                    <div
-                      className="flex h-14 w-14 items-center justify-center rounded-full"
-                      style={{ backgroundColor: 'var(--glass-bg)' }}
-                    >
-                      <SearchX
-                        className="h-6 w-6"
-                        style={{
-                          color: 'var(--md-sys-color-on-surface-variant)',
-                        }}
-                      />
-                    </div>
-                    <Paragraph type="secondary" className="m-0 text-xs">
-                      没有找到相关视频
-                    </Paragraph>
-                  </div>
-                )}
-
-                {/* 首次打开空态：横跨所有列 */}
-                {!searched && !loading && items.length === 0 && (
-                  <div className="flex col-span-full flex-col items-center justify-center gap-3 py-16">
-                    <div
-                      className="flex h-14 w-14 items-center justify-center rounded-full"
-                      style={{ backgroundColor: 'var(--glass-bg)' }}
-                    >
-                      <Tv
-                        className="h-6 w-6"
-                        style={{
-                          color: 'var(--md-sys-color-on-surface-variant)',
-                        }}
-                      />
-                    </div>
-                    <Paragraph type="secondary" className="m-0 text-xs">
-                      输入关键词开始搜索
-                    </Paragraph>
-                  </div>
-                )}
-
-                {hasMore && (
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    block
-                    loading={loadingMore}
-                    onClick={() => void doSearch(keyword, page + 1, true)}
-                    className="mb-3 col-span-full"
-                  >
-                    加载更多
-                  </Button>
-                )}
+            {hasMore && (
+              <div className="mx-actions">
+                <Btn disabled={loadingMore} onClick={() => void doSearch(searchedKeyword, page + 1, true)}>{loadingMore ? <Spinner /> : '加载更多'}</Btn>
               </div>
-            </div>
+            )}
           </>
         )}
-      </div>
-    </FullscreenOverlay>
+    </Sheet>
   )
 }

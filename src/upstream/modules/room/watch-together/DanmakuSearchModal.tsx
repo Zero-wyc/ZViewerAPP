@@ -1,25 +1,9 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
-import {
-  Search,
-  Loader2,
-  Tv,
-  PlayCircle,
-  ChevronLeft,
-  Play,
-  ThumbsUp,
-  Coins,
-  ListVideo,
-  Plus,
-  X,
-} from 'lucide-react'
-import { Button } from '@/components/ui/Button'
-import { Input } from '@/components/ui/Input'
-import { Select } from '@/components/ui/Select'
-import { Space } from '@/components/ui/Space'
-import { Text } from '@/components/ui/Typography'
+import { Sheet } from '../../../../mobile/miuix/layers'
+import { SearchBar } from '../../../../mobile/miuix/media/SearchBar'
+import { Empty, Failed, Loading } from '../../../../mobile/miuix/media/States'
+import { Card, Icon, PickRow, PillBtn, Row, Spinner } from '../../../../mobile/miuix/ui'
 import { message } from '@/components/ui/message'
-import { Modal } from '@/components/ui/Modal'
-import { cn } from '@/lib/utils'
 import { useDanmakuStore } from '@/store/danmakuStore'
 import {
   searchDanmaku,
@@ -83,16 +67,18 @@ export function DanmakuSearchModal({
   const [episodes, setEpisodes] = useState<DanmakuEpisode[]>([])
   const [step, setStep] = useState<Step>('search')
   const [loading, setLoading] = useState(false)
+  const [error, setError] = useState('')
+  const [searchedKeyword, setSearchedKeyword] = useState('')
   const [addingEpisodeId, setAddingEpisodeId] = useState<string | null>(null)
   const addedIds = new Set(tracks.filter(track => track.trackId !== addingEpisodeId).map(track => track.trackId))
-  useEffect(() => { ++requestSeq.current; setResults([]); setSelectedResult(null); setEpisodes([]); setStep('search'); setLoading(false) }, [roomId, open])
-
-  const hasResult = results.length > 0
+  useEffect(() => { ++requestSeq.current; setResults([]); setSelectedResult(null); setEpisodes([]); setStep('search'); setLoading(false); setError(''); setSearchedKeyword('') }, [roomId, open])
 
   const performSearch = useCallback(
     async (searchSource: DanmakuSource, searchKeyword: string) => {
       const seq = ++requestSeq.current
       setLoading(true)
+      setError('')
+      setSearchedKeyword(searchKeyword)
       setResults([])
       setSelectedResult(null)
       setEpisodes([])
@@ -101,13 +87,10 @@ export function DanmakuSearchModal({
         const list = await searchDanmaku(searchSource, searchKeyword)
         if (seq !== requestSeq.current) return
         setResults(list)
-        if (list.length === 0) {
-          message.info('未找到相关结果')
-        }
       } catch (err) {
         if (seq !== requestSeq.current) return
         console.error('[DanmakuSearchModal] search error:', err)
-        message.error(err instanceof Error ? err.message : '搜索失败')
+        setError(err instanceof Error ? err.message : '搜索失败')
       } finally {
         if (seq === requestSeq.current) setLoading(false)
       }
@@ -145,20 +128,18 @@ export function DanmakuSearchModal({
   const handleSelectResult = async (result: DanmakuSearchResult) => {
     const seq = ++requestSeq.current
     setSelectedResult(result)
+    setStep('episodes')
+    setError('')
     setLoading(true)
     setEpisodes([])
     try {
       const list = await getDanmakuEpisodes(source, result.identifier)
       if (seq !== requestSeq.current) return
       setEpisodes(list)
-      setStep('episodes')
-      if (list.length === 0) {
-        message.info('该作品暂无可用集数')
-      }
     } catch (err) {
       if (seq !== requestSeq.current) return
       console.error('[DanmakuSearchModal] episodes error:', err)
-      message.error(err instanceof Error ? err.message : '获取集数失败')
+      setError(err instanceof Error ? err.message : '获取集数失败')
     } finally {
       if (seq === requestSeq.current) setLoading(false)
     }
@@ -193,6 +174,7 @@ export function DanmakuSearchModal({
   const handleBack = () => {
     ++requestSeq.current
     setLoading(false)
+    setError('')
     setStep('search')
     setSelectedResult(null)
     setEpisodes([])
@@ -203,252 +185,91 @@ export function DanmakuSearchModal({
     onClose()
   }
 
-  const modalTitle = '搜索弹幕'
-
-  // 右侧集数面板是否展开（step === 'episodes'）
-  const episodesOpen = step === 'episodes' && !!selectedResult
+  const describe = ({ description, stats }: DanmakuSearchResult) => [
+    description,
+    stats?.play != null && `${formatCount(stats.play)}播放`,
+    stats?.danmaku != null && `${formatCount(stats.danmaku)}弹幕`,
+    stats?.like != null && `${formatCount(stats.like)}点赞`,
+    stats?.coin != null && `${formatCount(stats.coin)}投币`,
+  ].filter(Boolean).join('，')
+  const picked = step === 'episodes' ? selectedResult : null
 
   return (
-    <Modal
+    <Sheet
       open={open}
+      title={picked ? '选择集数' : '搜索弹幕'}
+      page={picked?.identifier ?? searchedKeyword}
+      height="88%"
       onClose={handleClose}
-      title={modalTitle}
-      expandable
-      className="max-w-4xl"
+      onBack={picked ? handleBack : undefined}
+      top={!picked && <SearchBar value={keyword} placeholder="番剧、视频名称或 BV 号" busy={loading} disabled={!keyword.trim()} onChange={setKeyword} onSearch={handleSearch} />}
     >
-      <div
-        data-episodes-open={episodesOpen}
-        className="danmaku-search-layout grid min-h-0 flex-1 gap-3"
-        style={{
-          height: 'min(532px, 60dvh)',
-          flex: '0 0 auto',
-          gridTemplateColumns: episodesOpen ? 'minmax(0, 1fr) minmax(0, 1fr)' : '1fr 0fr',
-          transition: 'grid-template-columns 0.4s var(--ease-out-expo)',
-        }}
-      >
-        {/* 左栏：搜索区（常驻显示） */}
-        <div className="flex min-h-0 min-w-0 flex-col gap-3 overflow-hidden">
-          <Space className="w-full" size="sm" align="end">
-            <Select
-              label="数据源"
+      {picked ? (
+        <>
+          <Card><Row title={picked.title} sub={picked.description} /></Card>
+          {loading ? <Loading>正在读取集数</Loading>
+            : error ? <Failed onRetry={() => void handleSelectResult(picked)}>{error}</Failed>
+            : episodes.length === 0 ? <Empty icon="comment_f">暂无可用集数</Empty>
+            : (
+              <Card>
+                {episodes.map((episode) => {
+                  const trackId = `${source}:${episode.id}`
+                  const added = addedIds.has(trackId)
+                  return (
+                    <Row
+                      key={episode.id}
+                      title={episode.title}
+                      end={addingEpisodeId === trackId ? <Spinner />
+                        : <PillBtn primary={!added} aria-label={`${added ? '已添加' : '添加'} ${episode.title}`} disabled={!!addingEpisodeId || added} onClick={() => void handleAddEpisode(episode)}>{added ? '已添加' : '添加'}</PillBtn>}
+                    />
+                  )
+                })}
+              </Card>
+            )}
+        </>
+      ) : (
+        <>
+          <Card>
+            <PickRow<DanmakuSource>
+              title="数据源"
               value={source}
               options={DANMAKU_SOURCE_OPTIONS}
-              onChange={(value) => {
-                const newSource = value as DanmakuSource
+              onPick={(newSource) => {
                 ++requestSeq.current
-                setResults([]); setSelectedResult(null); setEpisodes([]); setStep('search'); setLoading(false)
+                setResults([]); setSelectedResult(null); setEpisodes([]); setStep('search'); setLoading(false); setError(''); setSearchedKeyword('')
                 setSource(newSource)
                 onSourceChange?.(newSource)
               }}
-              className="w-36 shrink-0"
             />
-            <Input
-              label="关键词"
-              value={keyword}
-              onChange={(e) => setKeyword(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') {
-                  e.preventDefault()
-                  handleSearch()
-                }
-              }}
-              placeholder="输入番剧/视频名称或 BV 号"
-              className="flex-1"
-            />
-            <Button
-              variant="primary"
-              size="md"
-              className="h-9 w-9 shrink-0 p-0"
-              loading={loading}
-              disabled={!keyword.trim() || loading}
-              onClick={handleSearch}
-              icon={
-                loading ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  <Search className="h-4 w-4" />
-                )
-              }
-            />
-          </Space>
-
-          <div className="zen-scroll flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto pr-1">
-            {loading && step === 'search' && <div className="flex items-center justify-center gap-2 py-2"><Loader2 className="h-4 w-4 animate-spin" />加载中…</div>}
-            {!hasResult && !loading && (
-              <div className="glass flex flex-1 flex-col items-center justify-center gap-2 rounded-[var(--md-sys-shape-corner)] p-6 text-center">
-                <Search className="h-8 w-8 opacity-40" />
-                <Text type="secondary" className="text-xs">
-                  输入关键词并搜索以查找弹幕源
-                </Text>
-              </div>
+          </Card>
+          {loading ? <Loading>正在搜索</Loading>
+            : error ? <Failed onRetry={() => void performSearch(source, searchedKeyword)}>{error}</Failed>
+            : results.length === 0 ? <Empty>{searchedKeyword ? `没有找到“${searchedKeyword}”` : '输入名称，查找可以套用的弹幕'}</Empty>
+            : (
+              <Card>
+                {results.map((result) => {
+                  // B站 CDN 封面有防盗链 + ORB 限制，按 URL 域名判断是否走代理
+                  // （巴哈姆特等源也可能热链 B站 CDN 图片）
+                  const coverUrl = result.cover
+                    ? isBilibiliImageUrl(result.cover)
+                      ? buildBilibiliImageProxyUrl(result.cover)
+                      : result.cover
+                    : ''
+                  return (
+                    <button key={result.identifier} type="button" className="mx-row md-file" onClick={() => void handleSelectResult(result)}>
+                      <span className="md-row-c" aria-hidden="true">{coverUrl ? <img src={coverUrl} alt="" loading="lazy" referrerPolicy="no-referrer" onError={(e) => { e.currentTarget.style.visibility = 'hidden' }} /> : <Icon name="movie_f" />}</span>
+                      <span className="mx-row-main">
+                        <span className="mx-row-t">{result.title}</span>
+                        <span className="mx-row-s">{describe(result)}</span>
+                      </span>
+                      <Icon name="chevron_right" />
+                    </button>
+                  )
+                })}
+              </Card>
             )}
-
-            {results.map((result) => {
-              const stats = result.stats
-              // B站 CDN 封面有防盗链 + ORB 限制，按 URL 域名判断是否走代理
-              // （巴哈姆特等源也可能热链 B站 CDN 图片）
-              const coverUrl = result.cover
-                ? isBilibiliImageUrl(result.cover)
-                  ? buildBilibiliImageProxyUrl(result.cover)
-                  : result.cover
-                : ''
-              const isActive = selectedResult?.identifier === result.identifier
-              return (
-                <div
-                  key={result.identifier}
-                  className={cn(
-                    'flex items-start gap-3 rounded-[var(--md-sys-shape-corner)] p-2.5 transition-all',
-                    isActive
-                      ? 'border border-[var(--md-sys-color-primary)] bg-[var(--md-sys-color-primary-container)]'
-                      : 'glass hover:bg-[var(--md-sys-color-surface-container-highest)]'
-                  )}
-                >
-                  {/* 封面 */}
-                  <div
-                    className="flex h-16 w-24 shrink-0 items-center justify-center overflow-hidden rounded-[var(--md-sys-shape-corner)] bg-[var(--glass-bg)]"
-                    style={{
-                      backgroundImage: coverUrl
-                        ? `url(${coverUrl})`
-                        : undefined,
-                      backgroundSize: 'cover',
-                      backgroundPosition: 'center',
-                    }}
-                  >
-                    {!coverUrl && <Tv className="h-5 w-5 opacity-40" />}
-                  </div>
-
-                  {/* 标题 + 统计 */}
-                  <div className="flex min-w-0 flex-1 flex-col gap-1">
-                    <Text className="line-clamp-2 text-sm font-medium leading-tight">
-                      {result.title}
-                    </Text>
-                    {result.description && (
-                      <Text
-                        type="secondary"
-                        className="line-clamp-1 text-[11px] leading-tight"
-                      >
-                        {result.description}
-                      </Text>
-                    )}
-                    {stats && (
-                      <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[10px] text-[var(--md-sys-color-on-surface-variant)]">
-                        <span className="flex items-center gap-0.5">
-                          <Play className="h-3 w-3" />
-                          {formatCount(stats.play)}
-                        </span>
-                        <span className="flex items-center gap-0.5">
-                          <ThumbsUp className="h-3 w-3" />
-                          {formatCount(stats.like)}
-                        </span>
-                        <span className="flex items-center gap-0.5">
-                          <Coins className="h-3 w-3" />
-                          {formatCount(stats.coin)}
-                        </span>
-                        <span className="flex items-center gap-0.5">
-                          <ListVideo className="h-3 w-3" />
-                          {formatCount(stats.danmaku)}
-                        </span>
-                      </div>
-                    )}
-                  </div>
-
-                  {/* 右侧添加按钮 */}
-                  <Button
-                    variant={isActive ? 'secondary' : 'primary'}
-                    size="sm"
-                    className="h-8 w-8 shrink-0 p-0"
-                    onClick={() => handleSelectResult(result)}
-                    icon={
-                      isActive ? (
-                        <ChevronLeft className="h-4 w-4" />
-                      ) : (
-                        <Plus className="h-4 w-4" />
-                      )
-                    }
-                  />
-                </div>
-              )
-            })}
-          </div>
-        </div>
-
-        {/* 右栏：集数面板（从右侧滑入） */}
-        <div
-          className="flex min-h-0 min-w-0 flex-col overflow-hidden"
-          style={{
-            opacity: episodesOpen ? 1 : 0,
-            transform: episodesOpen ? 'translateX(0)' : 'translateX(16px)',
-            transition:
-              'opacity 0.32s var(--ease-out-expo), transform 0.4s var(--ease-out-expo)',
-          }}
-        >
-          {episodesOpen && (
-            <div className="flex h-full flex-col border-l border-[var(--md-sys-color-outline-variant)] pl-3">
-              <div className="flex items-center justify-between gap-2 pb-2">
-                <div className="flex min-w-0 flex-col">
-                  <Text
-                    type="secondary"
-                    className="text-[10px] uppercase tracking-wide"
-                  >
-                    选择集数
-                  </Text>
-                  <Text className="truncate text-sm font-medium">
-                    {selectedResult?.title}
-                  </Text>
-                </div>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  className="h-7 w-7 shrink-0 p-0"
-                  onClick={handleBack}
-                  icon={<X className="h-4 w-4" />}
-                />
-              </div>
-
-              <div className="zen-scroll flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto pr-1">
-                {episodes.length === 0 && !loading && (
-                  <div className="flex flex-1 items-center justify-center">
-                    <Text type="secondary" className="text-xs">
-                      暂无可用集数
-                    </Text>
-                  </div>
-                )}
-                {episodes.map((episode) => (
-                  <div
-                    key={episode.id}
-                    className="glass flex items-center justify-between gap-3 rounded-[var(--md-sys-shape-corner)] p-3"
-                  >
-                    <div className="flex min-w-0 items-center gap-2">
-                      <PlayCircle className="h-4 w-4 shrink-0 opacity-60" />
-                      <Text className="truncate text-sm">{episode.title}</Text>
-                    </div>
-                    <Button
-                      variant="primary"
-                      size="sm"
-                      className="h-7 shrink-0 px-2.5 text-xs"
-                      loading={addingEpisodeId === `${source}:${episode.id}`}
-                      disabled={!!addingEpisodeId || addedIds.has(`${source}:${episode.id}`)}
-                      onClick={() => handleAddEpisode(episode)}
-                    >
-                      {addedIds.has(`${source}:${episode.id}`) ? '已添加' : '添加'}
-                    </Button>
-                  </div>
-                ))}
-
-                {loading && (
-                  <div className="flex items-center justify-center gap-2 py-2 text-[var(--md-sys-color-on-surface-variant)]">
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                    <Text type="secondary" className="text-xs">
-                      加载中…
-                    </Text>
-                  </div>
-                )}
-              </div>
-            </div>
-          )}
-        </div>
-      </div>
-
-    </Modal>
+        </>
+      )}
+    </Sheet>
   )
 }

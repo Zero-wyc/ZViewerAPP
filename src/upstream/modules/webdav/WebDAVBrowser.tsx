@@ -18,11 +18,11 @@ export default function WebDAVBrowser({
 }: WebDAVBrowserProps) {
   return (
     <MountBrowserBase<WebDAVDirectoryEntry>
-      title="浏览 WebDAV 目录"
+      title="WebDAV 文件"
       mountId={mountId}
       open={open}
       onClose={onClose}
-      onConfirm={(paths) => onSelectFiles?.(paths)}
+      onConfirm={onSelectFiles}
       browse={browseWebDAVMount}
     />
   )

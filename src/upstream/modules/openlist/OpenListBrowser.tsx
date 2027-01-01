@@ -18,11 +18,11 @@ export default function OpenListBrowser({
 }: OpenListBrowserProps) {
   return (
     <MountBrowserBase<OpenListDirectoryEntry>
-      title="浏览 OpenList 目录"
+      title="OpenList 文件"
       mountId={mountId}
       open={open}
       onClose={onClose}
-      onConfirm={(paths) => onSelectFiles?.(paths)}
+      onConfirm={onSelectFiles}
       browse={browseOpenListMount}
     />
   )

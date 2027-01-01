@@ -1,13 +1,9 @@
-﻿// 统一挂载表单：按挂载类型渲染对应模块的表单字段
+// 统一挂载表单：按挂载类型渲染对应模块的表单字段
 // 调用各模块独立的 create/update/test API
 import { useEffect, useState } from 'react'
-import { Button } from '@/components/ui/Button'
-import { Input } from '@/components/ui/Input'
-import { InputPassword } from '@/components/ui/InputPassword'
-import { InputNumber } from '@/components/ui/InputNumber'
-import { Modal } from '@/components/ui/Modal'
-import { Select } from '@/components/ui/Select'
-import { Switch } from '@/components/ui/Switch'
+import { Sheet } from '../../../mobile/miuix/layers'
+import { SheetFoot } from '../../../mobile/miuix/media/SheetFoot'
+import { Btn, Card, Icon, Note, PickRow, Row, SwitchRow, TextField } from '../../../mobile/miuix/ui'
 import { message } from '@/components/ui/message'
 import {
   createWebDAVMount,
@@ -40,7 +36,8 @@ import type { UnionMount, MountType } from './types'
 interface MountFormModalProps {
   open: boolean
   onClose: () => void
-  onSuccess: () => void
+  /** 参数是保存的挂载类型 */
+  onSuccess: (type: MountType) => void
   // 编辑模式时传入的挂载对象；新增模式为 null
   editingMount: UnionMount | null
   // 新增模式时的初始类型
@@ -85,7 +82,7 @@ function mountToFormValues(mount: UnionMount): FormValues {
   }
 }
 
-function validateForm(values: FormValues): Record<string, string> {
+function validateForm(values: FormValues, editing: UnionMount | null = null): Record<string, string> {
   const errors: Record<string, string> = {}
   if (!values.name.trim()) {
     errors.name = '挂载名称不能为空'
@@ -103,10 +100,13 @@ function validateForm(values: FormValues): Record<string, string> {
       }
     }
   }
-  if (values.type === 'emby') {
+  // Jellyfin 与 Emby 一样，没有凭证时服务端会拒绝测试，保存后也打不开
+  if (values.type === 'emby' || values.type === 'jellyfin') {
+    // 编辑时密码留空表示沿用已保存的密码；改了用户名就必须重新输入
+    const keepsPassword = editing !== null && !!editing.username && editing.username === values.username.trim()
     if (
       !values.apiKey.trim() &&
-      (!values.username.trim() || !values.password)
+      (!values.username.trim() || (!values.password && !keepsPassword))
     ) {
       errors.apiKey = '请填写 API Key，或用户名与密码'
     }
@@ -168,12 +168,19 @@ export default function MountFormModal({
   }
 
   const handleTest = async () => {
-    const validationErrors = validateForm(formValues)
+    const validationErrors = validateForm(formValues, editingMount)
     if (Object.keys(validationErrors).length > 0) {
       setErrors(validationErrors)
       return
     }
 
+    // 测试接口不认识已保存的挂载，用不到服务器上存的密码
+    if (editingMount?.username && !formValues.password && !formValues.apiKey.trim()) {
+      setErrors({ password: '测试连接需要重新输入密码；直接保存会沿用原密码' })
+      return
+    }
+
+    setErrors({})
     setTesting(true)
     try {
       const { type, serverUrl, path, username, password, port } = formValues
@@ -238,7 +245,7 @@ export default function MountFormModal({
   }
 
   const handleSubmit = async () => {
-    const validationErrors = validateForm(formValues)
+    const validationErrors = validateForm(formValues, editingMount)
     if (Object.keys(validationErrors).length > 0) {
       setErrors(validationErrors)
       return
@@ -307,7 +314,8 @@ export default function MountFormModal({
           serverUrl: serverUrl.trim() || null,
           apiKey: apiKey.trim() || null,
           username: username.trim() || null,
-          password: password || null,
+          // 这个接口把空密码当成清除，编辑时没有填写就不提交
+          ...(password || !editingMount ? { password: password || null } : {}),
           directLink,
         }
         if (editingMount) {
@@ -325,7 +333,7 @@ export default function MountFormModal({
           serverUrl: serverUrl.trim() || null,
           apiKey: apiKey.trim() || null,
           username: username.trim() || null,
-          password: password || null,
+          ...(password || !editingMount ? { password: password || null } : {}),
           directLink,
         }
         if (editingMount) {
@@ -357,7 +365,7 @@ export default function MountFormModal({
         }
       }
 
-      onSuccess()
+      onSuccess(formValues.type)
       onClose()
     } catch (err) {
       const msg = err instanceof Error ? err.message : '保存挂载失败'
@@ -368,139 +376,115 @@ export default function MountFormModal({
     }
   }
 
-  const modalTitle = editingMount ? '编辑挂载' : '添加挂载'
   const isFtp = formValues.type === 'ftp'
   const isWebdav = formValues.type === 'webdav'
   const isOpenlist = formValues.type === 'openlist'
-  const isEmby = formValues.type === 'emby'
-  const showDirectLink = isWebdav || isOpenlist || isEmby
+  const isLibrary = formValues.type === 'emby' || formValues.type === 'jellyfin'
   const isWebdavOrOpenlistInternal =
     (isWebdav || isOpenlist) && isInternalOpenListServer(formValues.serverUrl)
+  const busy = testing || submitting
+  const label = TYPE_OPTIONS.find((option) => option.value === formValues.type)?.label
 
   return (
-    <Modal
+    <Sheet
       open={open}
+      title={editingMount ? `编辑 ${label} 挂载` : '添加挂载'}
+      height="88%"
       onClose={onClose}
-      title={modalTitle}
-      footer={
-        <>
-          <Button variant="secondary" size="sm" onClick={onClose}>
-            取消
-          </Button>
-          <Button
-            variant="secondary"
-            size="sm"
-            loading={testing}
-            onClick={handleTest}
-          >
-            测试连接
-          </Button>
-          <Button
-            variant="primary"
-            size="sm"
-            loading={submitting}
-            onClick={handleSubmit}
-          >
-            保存
-          </Button>
-        </>
+      foot={
+        <SheetFoot>
+          <Btn busy={testing} disabled={busy} onClick={() => void handleTest()}>测试连接</Btn>
+          <Btn primary busy={submitting} disabled={busy} onClick={() => void handleSubmit()}>保存</Btn>
+        </SheetFoot>
       }
     >
-      <div className="space-y-4">
-        <Select
-          label="挂载类型"
-          options={TYPE_OPTIONS}
-          value={formValues.type}
-          disabled={!!editingMount}
-          onChange={(value) => updateField('type', value as MountType)}
-        />
-        <Input
-          label="挂载名称"
-          placeholder="例如：家庭 NAS"
-          value={formValues.name}
-          onChange={(e) => updateField('name', e.target.value)}
-          error={errors.name}
-        />
-        <Input
-          label="服务器地址"
-          placeholder={
-            isEmby
-              ? '例如：http://192.168.1.100:8096'
-              : isOpenlist
-                ? '例如：openlist.example.com（无需填 /dav，自动补全）'
-                : isWebdav
-                  ? '例如：https://dav.example.com'
-                  : '例如：ftp.example.com'
-          }
-          value={formValues.serverUrl}
-          onChange={(e) => updateField('serverUrl', e.target.value)}
-          error={errors.serverUrl}
-        />
-        {isEmby && (
-          <Input
-            label="API Key（推荐）"
-            placeholder="Emby 控制台 → 高级 → API 密钥"
-            value={formValues.apiKey}
-            onChange={(e) => updateField('apiKey', e.target.value)}
-            error={errors.apiKey}
+      {!editingMount && (
+        <Card>
+          <PickRow<MountType>
+            title="挂载类型"
+            value={formValues.type}
+            options={TYPE_OPTIONS}
+            onPick={(value) => updateField('type', value)}
           />
-        )}
-        {isFtp && (
-          <InputNumber
-            label="端口"
-            placeholder="例如：21"
-            min={1}
-            max={65535}
-            value={formValues.port ? Number(formValues.port) : undefined}
-            onChange={(value) =>
-              updateField('port', value !== undefined ? String(value) : '')
-            }
-            error={errors.port}
-          />
-        )}
-        {!isEmby && (
-          <Input
-            label="路径"
-            placeholder="例如：/videos"
-            value={formValues.path}
-            onChange={(e) => updateField('path', e.target.value)}
-          />
-        )}
-        <Input
-          label={isEmby ? '用户名（与 API Key 二选一）' : '用户名'}
-          placeholder="可选"
-          value={formValues.username}
-          onChange={(e) => updateField('username', e.target.value)}
+        </Card>
+      )}
+      <TextField
+        label="名称"
+        placeholder="例如：家里的 NAS"
+        value={formValues.name}
+        onChange={(e) => updateField('name', e.target.value)}
+        error={errors.name}
+      />
+      <TextField
+        label="服务器地址"
+        inputMode="url"
+        placeholder={
+          isLibrary
+            ? 'http://192.168.1.100:8096'
+            : isOpenlist
+              ? 'openlist.example.com'
+              : isWebdav
+                ? 'https://dav.example.com'
+                : 'ftp.example.com'
+        }
+        hint={isOpenlist ? '不用填 /dav，会自动补全' : undefined}
+        value={formValues.serverUrl}
+        onChange={(e) => updateField('serverUrl', e.target.value)}
+        error={errors.serverUrl}
+      />
+      {isFtp && (
+        <TextField
+          label="端口"
+          inputMode="numeric"
+          placeholder="21"
+          value={formValues.port}
+          onChange={(e) => updateField('port', e.target.value)}
+          error={errors.port}
         />
-        <InputPassword
-          label="密码"
-          placeholder={editingMount ? '留空将清空原密码' : '可选'}
-          value={formValues.password}
-          onChange={(e) => updateField('password', e.target.value)}
+      )}
+      {isLibrary ? (
+        <TextField
+          label="API Key（推荐）"
+          placeholder={`在 ${label} 控制台的高级设置里生成`}
+          value={formValues.apiKey}
+          onChange={(e) => updateField('apiKey', e.target.value)}
+          error={errors.apiKey}
         />
-        {showDirectLink && (
-          <>
-            <Switch
-              label="使用直链播放（不经过服务端转发）"
-              checked={
-                isWebdavOrOpenlistInternal ? false : formValues.directLink
-              }
-              disabled={isWebdavOrOpenlistInternal}
-              onChange={(e) => updateField('directLink', e.target.checked)}
-            />
-            {isWebdavOrOpenlistInternal && (
-              <div className="rounded border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-high)] px-3 py-2 text-xs text-[var(--md-sys-color-on-surface-variant)]">
-                检测到内网地址，浏览器无法直连，已强制使用服务器转发模式
-              </div>
-            )}
-          </>
-        )}
-        {submitError && (
-          <div className="rounded border border-[var(--md-sys-color-error)] bg-[var(--md-sys-color-error-container)] px-3 py-2 text-xs text-[var(--md-sys-color-on-error-container)]">
-            {submitError}
-          </div>
-        )}
-      </div>
-    </Modal>
+      ) : (
+        <TextField
+          label="路径"
+          placeholder="例如：/videos，留空为根目录"
+          value={formValues.path}
+          onChange={(e) => updateField('path', e.target.value)}
+        />
+      )}
+      <TextField
+        label={isLibrary ? '用户名（与 API Key 二选一）' : '用户名'}
+        placeholder="可选"
+        value={formValues.username}
+        onChange={(e) => updateField('username', e.target.value)}
+      />
+      <TextField
+        label="密码"
+        secret
+        placeholder={editingMount ? '留空则沿用原密码' : '可选'}
+        value={formValues.password}
+        onChange={(e) => updateField('password', e.target.value)}
+        error={errors.password}
+      />
+      {!isFtp && (
+        <Card>
+          <SwitchRow
+            title="直链播放"
+            sub={isWebdavOrOpenlistInternal ? '内网地址只能由服务器转发' : '不经过服务器转发'}
+            checked={isWebdavOrOpenlistInternal ? false : formValues.directLink}
+            disabled={isWebdavOrOpenlistInternal}
+            onChange={(e) => updateField('directLink', e.target.checked)}
+          />
+        </Card>
+      )}
+      {submitError && <Card><Row role="alert" pre={<Icon name="error_f" className="mx-st-bad" />} title={submitError} /></Card>}
+      {!editingMount && <Note>挂载保存在服务器上，只有你的账号能看到和使用。</Note>}
+    </Sheet>
   )
 }

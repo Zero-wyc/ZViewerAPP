@@ -18,11 +18,11 @@ export default function FTPBrowser({
 }: FTPBrowserProps) {
   return (
     <MountBrowserBase<FTPDirectoryEntry>
-      title="浏览 FTP 目录"
+      title="FTP 文件"
       mountId={mountId}
       open={open}
       onClose={onClose}
-      onConfirm={(paths) => onSelectFiles?.(paths)}
+      onConfirm={onSelectFiles}
       browse={browseFTPMount}
     />
   )

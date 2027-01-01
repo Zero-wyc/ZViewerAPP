@@ -86,7 +86,7 @@ export function SwitchRow({ title, sub, checked, disabled, onChange }: {
   </label>
 }
 
-export interface PickOption<T extends string> { value: T; label: string; sub?: string }
+export interface PickOption<T extends string> { value: T; label: string; sub?: string; disabled?: boolean }
 
 /** 下拉行：点开后菜单盖在“当前值”上。 */
 export function PickRow<T extends string>({ id, title, sub, value, options, disabled, onPick }: {
@@ -94,7 +94,7 @@ export function PickRow<T extends string>({ id, title, sub, value, options, disa
 }) {
   const [open, setOpen] = useState(false)
   const anchor = useRef<HTMLSpanElement>(null)
-  const items: PopupItem[] = options.map(option => ({ key: option.value, title: option.label, sub: option.sub, checked: option.value === value, onSelect: () => onPick(option.value) }))
+  const items: PopupItem[] = options.map(option => ({ key: option.value, title: option.label, sub: option.sub, disabled: option.disabled, checked: option.value === value, onSelect: () => onPick(option.value) }))
   return <>
     <button type="button" id={id} value={value} className="mx-row" aria-haspopup="menu" aria-expanded={open} disabled={disabled}
       data-held={open ? '1' : undefined} onClick={() => setOpen(true)}>
@@ -205,4 +205,21 @@ export function Page({ title, sub, back, actions, className, children }: {
       {children}
     </div>
   </>
+}
+
+/** 上下结构的输入框：内容较长（地址、路径、密钥）时用，放不进一行的都走这里。 */
+export function TextField({ label, error, hint, secret, ...input }: {
+  label: string; error?: string; hint?: ReactNode; secret?: boolean
+} & InputHTMLAttributes<HTMLInputElement>) {
+  const [shown, setShown] = useState(false)
+  return <div className="md-text">
+    <label>
+      <span className="md-text-l">{label}</span>
+      <span className="mx-field" data-bad={error ? '' : undefined}>
+        <input autoCapitalize="none" autoComplete="off" spellCheck={false} aria-invalid={error ? true : undefined} {...input} type={secret && !shown ? 'password' : input.type ?? 'text'} />
+      </span>
+    </label>
+    {secret && <IconBtn className="md-text-eye" icon={shown ? 'visibility_off' : 'visibility'} label={shown ? '隐藏密码' : '显示密码'} disabled={input.disabled} onClick={() => setShown(!shown)} />}
+    {error ? <p className="mx-st-bad" role="alert">{error}</p> : hint && <p>{hint}</p>}
+  </div>
 }

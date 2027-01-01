@@ -223,11 +223,8 @@ html[data-mobile-reduced-motion="true"] :where(button, [role="button"]):active {
 }
 
 /* ---------- 抽屉里的内容卡：抽屉本身已是一层，去掉重复的卡片头 ---------- */
-.zv-sheet-body > .movie-push-card { border: 0; border-radius: 0; background: transparent; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; overflow: visible; }
-.zv-sheet-body > .movie-push-card > .border-b:first-child { display: none; }
-.zv-sheet-body > .movie-push-card > .zen-scroll { padding: 0; overflow: visible; }
 /* 房间设置里的状态卡：L2 内嵌卡片 */
-.zv-sheet-body > .glass-card.zen-card:not(.movie-push-card) {
+.zv-sheet-body > .glass-card.zen-card {
   border: 1px solid var(--appearance-line); border-radius: var(--zv-r-card); background: var(--appearance-field);
   box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none;
 }
@@ -470,12 +467,6 @@ html[data-mobile-appearance-theme] .music-fm-card img { border-radius: var(--zv-
 .zv-sheet:focus { outline: none; }
 
 /* ---------- v5.3.0 新增：全网搜片、评论自动滚动与房间昵称 ---------- */
-.crawler-site-chips { scrollbar-width: none; -ms-overflow-style: none; }
-.crawler-site-chips::-webkit-scrollbar { display: none; }
-html[data-mobile-appearance-theme] .crawler-search-modal .crawler-chip {
-  min-height: 32px;
-  border-radius: var(--zv-r-chip);
-}
 html[data-mobile-appearance-theme] .comment-footer-toggles {
   min-height: 28px;
 }

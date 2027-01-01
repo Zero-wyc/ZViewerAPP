@@ -30,6 +30,8 @@ interface MountBrowserProps {
   /** 一键添加整部影片（emby/jellyfin 的 Series/Season 条目快捷按钮） */
   onQuickAddSeries?: (entry: EmbyDirectoryEntry) => void
   selectable?: boolean
+  /** 添加进度，媒体库显示在底部按钮上方 */
+  status?: string
 }
 
 export default function MountBrowser({
@@ -41,6 +43,7 @@ export default function MountBrowser({
   onQuickAddSeries,
   selectable = false,
   disabled,
+  status,
 }: MountBrowserProps) {
   const handleFiles = (paths: string[], entries?: EmbyDirectoryEntry[]) => {
     if (onSelectFiles) {
@@ -90,6 +93,7 @@ export default function MountBrowser({
   if (mount && isEmbyMount(mount)) {
     return (
       <EmbyBrowser
+        status={status}
         mountId={mount.id}
         open={open}
         onClose={onClose}
@@ -104,6 +108,7 @@ export default function MountBrowser({
   if (mount && isJellyfinMount(mount)) {
     return (
       <JellyfinBrowser
+        status={status}
         mountId={mount.id}
         open={open}
         onClose={onClose}

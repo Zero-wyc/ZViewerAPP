@@ -307,7 +307,7 @@ export default function MobileRoom({ roomId, onLeave }: { roomId: string; onLeav
           canManageVoice={room.isHost || permissions.isModerator} onConnectionChange={setVoiceJoined}
           onAudioSessionChange={setVoiceAudioActive} />
       </section>}
-      <Modal variant="sheet" open={addOpen && canAdd && room.phase === 'ready'} title="添加影片" onClose={() => setAddOpen(false)} footer={null}><MoviePushPanel isHost={canAdd} /></Modal>
+      <MoviePushPanel isHost={canAdd} open={addOpen && canAdd && room.phase === 'ready'} onClose={() => setAddOpen(false)} />
       <Modal variant="sheet" keepMounted open={settingsOpen} title="房间" onClose={() => setSettingsOpen(false)} footer={null}>
         <div className="mx-root mx-inlay">
           {ready && room.isHost && <Seg<RoomMode> label="房间模式" value={mode} options={modeOptions} disabled={isModeSwitching || !connected} onChange={handleSwitchMode} />}

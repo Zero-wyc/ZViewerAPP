@@ -228,6 +228,7 @@ html[data-mobile-appearance-theme="dark"] .mx-nav button[aria-current="page"] { 
 .mx-sheet-head .mx-iconbtn { background: rgba(var(--mx-card-rgb), .6); }
 html[data-mobile-appearance-theme="dark"] .mx-sheet-head .mx-iconbtn { background: rgba(255,255,255,.1); }
 .mx-sheet-body { overflow-y: auto; overscroll-behavior: contain; padding-bottom: calc(var(--safe-bottom) + 16px); scrollbar-width: none; }
+.mx-sheet[data-tall] .mx-sheet-body { flex: 1; min-height: 0; }
 .mx-sheet-body:not(:last-child) { padding-bottom: 4px; } /* 下面还有固定按钮，由按钮留出安全区 */
 /* 弹层里的卡片：半透明，不再叠一层模糊（G/GlassCard.kt：浅 0x8C、深 0x14，圆角 20） */
 .mx-sheet .mx-card { border-radius: calc(20px * var(--mx-rk)); background: rgba(255,255,255,.72); }

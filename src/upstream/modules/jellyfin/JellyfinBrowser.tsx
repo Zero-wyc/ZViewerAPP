@@ -14,6 +14,7 @@ interface JellyfinBrowserProps {
   onSelectFiles?: (paths: string[], entries?: EmbyDirectoryEntry[]) => void | Promise<void | string[]>
   onQuickAddSeries?: (entry: EmbyDirectoryEntry) => void
   disabled?: boolean
+  status?: string
   selectable?: boolean
 }
 
@@ -25,10 +26,12 @@ export default function JellyfinBrowser({
   selectable = false,
   onQuickAddSeries,
   disabled,
+  status,
 }: JellyfinBrowserProps) {
   return (
     <EmbyBrowser
       imageApi="jellyfin"
+      status={status}
       search={searchJellyfinMount}
       onQuickAddSeries={onQuickAddSeries}
       disabled={disabled}
@@ -43,7 +46,7 @@ export default function JellyfinBrowser({
           path?: string
         ) => Promise<EmbyDirectoryEntry[]>
       }
-      title="浏览 Jellyfin 媒体库"
+      title="Jellyfin 媒体库"
     />
   )
 }

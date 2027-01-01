@@ -7,35 +7,18 @@ import { logicalConnectionUrl } from '../../../../platform/connectionTransport'
 import { BiliSearchModal } from './BiliSearchModal'
 import { TwitchSearchModal } from './TwitchSearchModal'
 import { addTwitchMovie } from './twitch-submit'
-import { PlaybackOptionToggle } from './PlaybackOptionToggle'
-import { FullMediaNameToggle } from '@/components/FullMediaNameToggle'
-import { EpisodeViewToggle } from '@/components/EpisodeViewToggle'
 import { EpisodeCard } from '@/components/EpisodeCard'
-import { mediaNameClass, useFullMediaNames } from '@/hooks/useFullMediaNames'
+import { useFullMediaNames } from '@/hooks/useFullMediaNames'
 import { episodeGridColumns, useEpisodeViewMode } from '@/hooks/useEpisodeViewMode'
 import { isEmbeddedBilibiliHost, useEmbeddedProxyStatus } from '../../../../platform/bilibiliProxy'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import {
-  Link2,
-  QrCode,
-  LogOut,
-  FileVideo,
-  User,
-  Plus,
-  Crown,
-  FolderOpen,
-  Clapperboard,
-  ListVideo,
-  Search,
-} from 'lucide-react'
-import { Button } from '@/components/ui/Button'
-import { Input } from '@/components/ui/Input'
-import { Dropdown } from '@/components/ui/Dropdown'
-import { Space } from '@/components/ui/Space'
-import { Text, Paragraph } from '@/components/ui/Typography'
-import { Modal } from '@/components/ui/Modal'
-import { Tag } from '@/components/ui/Tag'
-
+import { Sheet } from '../../../../mobile/miuix/layers'
+import { detectLinkSource, type LinkSource } from '../../../../mobile/miuix/media/linkSource'
+import { EpisodeViewButton, NameMenu } from '../../../../mobile/miuix/media/DisplayMenu'
+import { SearchBar } from '../../../../mobile/miuix/media/SearchBar'
+import { SheetFoot } from '../../../../mobile/miuix/media/SheetFoot'
+import { Loading } from '../../../../mobile/miuix/media/States'
+import { Btn, Card, Note, PickRow, PillBtn, Row, SmallTitle, Spinner, SwitchRow, TextField } from '../../../../mobile/miuix/ui'
 import { message } from '@/components/ui/message'
 import { useRoomStore, type HghubSourceMeta } from '@/store/roomStore'
 import { AniSubsSelector } from '@/modules/anisubs/AniSubsSelector'
@@ -103,35 +86,30 @@ import {
 import { detectMediaFormat, type MediaFormat } from '@/lib/mediaFormat'
 import {
   fetchAllMounts,
+  MountFormModal,
+  MountManager,
   type UnionMount,
   type MountType,
 } from '@/modules/mounts'
 import { useAuthStore } from '@/store/authStore'
 import { useSystemSettingsStore } from '@/store/systemSettingsStore'
-import { cn } from '@/lib/utils'
 
-type SourceType =
-  | 'crawler'
+/** 搜索类片源：点一行直接打开对应的搜索页 */
+type SearchSource =
   | 'bilibili'
-  | 'mp4'
-  | 'webdav'
-  | 'ftp'
-  | 'openlist'
-  | 'emby'
-  | 'jellyfin'
+  | 'crawler'
   | 'anime'
   | 'kazumi'
   | 'cms'
   | 'hghub'
   // Twitch 直播与往期直播：频道链接一步解析入库（无清晰度中间态）
   | 'twitch'
-  | 'server-files'
+/** 文件类片源：先进一页选挂载、路径和播放方式 */
+type FileSource = MountType | 'server-files'
+type SourceType = SearchSource | FileSource | LinkSource
 
-const CRAWLER_SEARCH_VALUE = '__crawler-search__'
 // Twitch 直播与服务端 v5.4.3 一致按 Beta 功能门控（国内需域前置直连，稳定性仍在观察）
-const BETA_ONLY_OPTIONS = new Set(['anime', 'kazumi', 'cms', 'hghub', 'twitch', CRAWLER_SEARCH_VALUE])
-
-type CrawlLibrary = 'local' | 'anisubs' | 'kazumi' | 'cms' | 'hghub'
+const BETA_ONLY_OPTIONS = new Set(['anime', 'kazumi', 'cms', 'hghub', 'twitch', 'crawler'] as SearchSource[])
 
 const CRAWL_GROUP_SOURCES = new Set<string>([
   'crawler',
@@ -141,51 +119,30 @@ const CRAWL_GROUP_SOURCES = new Set<string>([
   'hghub',
 ])
 
-const CRAWL_LIBRARY_SOURCES: Record<CrawlLibrary, SourceType> = {
-  local: 'crawler',
-  anisubs: 'anime',
-  kazumi: 'kazumi',
-  cms: 'cms',
-  hghub: 'hghub',
-}
-
-const CRAWL_LIBRARY_OPTIONS: { value: CrawlLibrary; label: string }[] = [
-  { value: 'local', label: '本地规则' },
-  { value: 'anisubs', label: 'AniSubs 番剧源' },
-  { value: 'kazumi', label: 'Kazumi 番剧源' },
-  { value: 'cms', label: 'TVBox 采集源' },
-  { value: 'hghub', label: 'HGhub 插件源' },
-]
-
-/** 由当前 sourceType 反推子源（不在分组内时返回 local）。 */
-function crawlLibraryOf(sourceType: SourceType): CrawlLibrary {
-  if (sourceType === 'anime') return 'anisubs'
-  if (sourceType === 'kazumi') return 'kazumi'
-  if (sourceType === 'cms') return 'cms'
-  if (sourceType === 'hghub') return 'hghub'
-  return 'local'
-}
-
-const ALL_SOURCE_OPTIONS: {
-  value: string
-  label: string
-  rootOnly?: boolean
-}[] = [
+const SEARCH_SOURCES: { value: SearchSource; label: string; sub?: string }[] = [
   { value: 'bilibili', label: '哔哩哔哩' },
-  { value: 'twitch', label: 'Twitch 直播' },
-  { value: 'mp4', label: '视频直链' },
-  { value: 'webdav', label: 'WebDAV' },
-  { value: 'ftp', label: 'FTP' },
-  { value: 'openlist', label: 'OpenList' },
-  { value: 'emby', label: 'Emby' },
-  { value: 'jellyfin', label: 'Jellyfin' },
-  { value: 'anime', label: 'ani-subs 番剧源' },
+  { value: 'crawler', label: '全网搜片', sub: '按房间可用的站点规则搜索' },
+  { value: 'anime', label: 'AniSubs 番剧源' },
   { value: 'kazumi', label: 'Kazumi 番剧源' },
   { value: 'cms', label: 'TVBox 采集源' },
   { value: 'hghub', label: 'HGhub 插件源' },
-  { value: 'server-files', label: '服务器文件', rootOnly: true },
-  { value: CRAWLER_SEARCH_VALUE, label: '全网搜片' },
+  { value: 'twitch', label: 'Twitch 直播' },
 ]
+
+const LINK_LABELS: Record<LinkSource, string> = {
+  bilibili: '哔哩哔哩',
+  twitch: 'Twitch',
+  mp4: '视频直链',
+}
+
+const MOUNT_LABELS: Record<MountType, string> = {
+  emby: 'Emby',
+  jellyfin: 'Jellyfin',
+  webdav: 'WebDAV',
+  ftp: 'FTP',
+  openlist: 'OpenList',
+}
+const MOUNT_TYPES = Object.keys(MOUNT_LABELS) as MountType[]
 
 async function resolveHghubSelection(plugin: string, episode: AniSubsEpisode, title: string, serverProxy: boolean) {
   const raw = episode.playbackParams as Partial<HghubPlaybackParams> | null
@@ -237,9 +194,11 @@ function formatDuration(seconds: number): string {
 
 interface MoviePushPanelProps {
   isHost: boolean
+  open: boolean
+  onClose: () => void
 }
 
-export function MoviePushPanel({ isHost }: MoviePushPanelProps) {
+export function MoviePushPanel({ isHost, open, onClose }: MoviePushPanelProps) {
   const localBilibiliProxy = useEmbeddedProxyStatus()
   const { showFullNames } = useFullMediaNames()
   const { episodeViewMode } = useEpisodeViewMode()
@@ -249,18 +208,20 @@ export function MoviePushPanel({ isHost }: MoviePushPanelProps) {
   const fetchMovies = useRoomStore((state) => state.fetchMovies)
 
   const roomId = useRoomStore((state) => state.roomId)
-  const [sourceType, setSourceType] = useState<SourceType>('bilibili')
   const [url, setUrl] = useState('')
-  const [biliSearchOpen, setBiliSearchOpen] = useState(false)
-  const [twitchSearchOpen, setTwitchSearchOpen] = useState(false)
+  /** 正在使用的搜索页、文件页；都没有时是首页的链接输入框 */
+  const [search, setSearch] = useState<SearchSource | null>(null)
+  const [page, setPage] = useState<FileSource | null>(null)
+  const [linkChoice, setLinkChoice] = useState<LinkSource | 'auto'>('auto')
+  const detectedLink = detectLinkSource(url, betaFeaturesEnabled)
+  const linkSource: LinkSource = linkChoice === 'auto' || (linkChoice === 'twitch' && !betaFeaturesEnabled) ? detectedLink : linkChoice
+  const sourceType: SourceType = search ?? page ?? linkSource
   const [loading, setLoading] = useState(false)
   const [qualityLoading, setQualityLoading] = useState(false)
   // 影片级浏览器播放引擎（playsvideo）开关：默认关闭——强制原生直连播放
   // （不兼容编码将无声），需要 MKV/DTS 等非常规格式重封装/转码时手动开启。
   // 与系统级开关两级门控。
   const [serverProxy, setServerProxy] = useState(false)
-  const [cmsOpen, setCmsOpen] = useState(false)
-  const [hghubOpen, setHghubOpen] = useState(false)
   const selectedMountRef = useRef<number | null>(null)
   const [playsvideoEnabled, setPlaysvideoEnabled] = useState(false)
   // 包装 store 的 addMovie：为本面板全部添加路径统一注入 playsvideoEnabled，
@@ -335,8 +296,6 @@ export function MoviePushPanel({ isHost }: MoviePushPanelProps) {
     null
   )
   const [avatarError, setAvatarError] = useState(false)
-  const [animeOpen, setAnimeOpen] = useState(false)
-  const [kazumiOpen, setKazumiOpen] = useState(false)
   const [serverFilesBrowserOpen, setServerFilesBrowserOpen] = useState(false)
   const [serverFilePath, setServerFilePath] = useState('')
   const [qrModalOpen, setQrModalOpen] = useState(false)
@@ -349,11 +308,24 @@ export function MoviePushPanel({ isHost }: MoviePushPanelProps) {
   // 多 P 视频分集选择弹窗
   const [showPageSelector, setShowPageSelector] = useState(false)
   const [pageSelectLoading, setPageSelectLoading] = useState(false)
-  const [crawlerSearchOpen, setCrawlerSearchOpen] = useState(false)
+  const [managerOpen, setManagerOpen] = useState(false)
+  const [mountForm, setMountForm] = useState<MountType | null>(null)
+  const lastMountForm = useRef<MountType>('webdav')
+  if (mountForm) lastMountForm.current = mountForm
 
   useEffect(() => {
-    void fetchSettings()
-  }, [fetchSettings])
+    if (open) void fetchSettings()
+    else {
+      // 断线、权限被收回时从外面关闭，上面叠着的各层也要一起关；搜索页自己保留上次的结果
+      setPage(null)
+      setSearch(null)
+      setBrowsingMount(null)
+      setServerFilesBrowserOpen(false)
+      setShowPageSelector(false)
+      setManagerOpen(false)
+      setMountForm(null)
+    }
+  }, [open, fetchSettings])
 
   useEffect(() => {
     if (
@@ -361,9 +333,7 @@ export function MoviePushPanel({ isHost }: MoviePushPanelProps) {
       (CRAWL_GROUP_SOURCES.has(sourceType) || sourceType === 'twitch')
     ) {
       // eslint-disable-next-line react-hooks/set-state-in-effect -- 仅在 betaFeaturesEnabled 切换时回退一次，非每次渲染触发
-      setCrawlerSearchOpen(false)
-      setTwitchSearchOpen(false)
-      setSourceType('bilibili')
+      setSearch(null)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [betaFeaturesEnabled])
@@ -373,7 +343,10 @@ export function MoviePushPanel({ isHost }: MoviePushPanelProps) {
     setResolvedMovie(null)
     setOpenlist({ serverUrl: '', path: '' })
     setSelectedMountId('')
-    if (sourceType !== 'bilibili') return
+  }, [sourceType])
+
+  useEffect(() => {
+    if (!open) return
     getBilibiliLoginStatus().then((loggedIn) => {
       setBilibiliLoggedIn(loggedIn)
       if (loggedIn) {
@@ -384,7 +357,7 @@ export function MoviePushPanel({ isHost }: MoviePushPanelProps) {
         setBilibiliUser(null)
       }
     })
-  }, [sourceType])
+  }, [open])
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- 头像变化时重置错误状态
@@ -591,13 +564,23 @@ export function MoviePushPanel({ isHost }: MoviePushPanelProps) {
     [isHost, roomId, addMovie, fetchMovies, serverProxy]
   )
 
+  const [mountsState, setMountsState] = useState<'loading' | 'ready' | 'error'>('loading')
+  const loadMounts = useCallback(
+    () =>
+      fetchAllMounts()
+        .then((data) => {
+          setMounts(data)
+          setMountsState('ready')
+        })
+        .catch((err) => {
+          console.error('[MoviePushPanel] fetch mounts error:', err)
+          setMountsState('error')
+        }),
+    []
+  )
   useEffect(() => {
-    fetchAllMounts()
-      .then((data) => setMounts(data))
-      .catch((err) => {
-        console.error('[MoviePushPanel] fetch mounts error:', err)
-      })
-  }, [])
+    if (open) void loadMounts()
+  }, [open, loadMounts])
 
   useEffect(() => {
     return () => {
@@ -1015,6 +998,9 @@ export function MoviePushPanel({ isHost }: MoviePushPanelProps) {
     setFtp({ serverUrl: '', path: '', port: 21, username: '', password: '' })
     setOpenlist({ serverUrl: '', path: '' })
     setServerFilePath('')
+    setLinkChoice('auto')
+    // 还在挂载页时保持当前挂载，可以接着添加下一部
+    if (page && selectedMountId) handleMountSelect(selectedMountId)
   }
 
   // 仅 bilibili 需要 handleResolve：解析后显示清晰度选择器，再点"添加"
@@ -1592,827 +1578,318 @@ export function MoviePushPanel({ isHost }: MoviePushPanelProps) {
     }
   }
 
-  // bilibili 需要先解析再选清晰度；anime 有独立搜索弹窗；其他源点击"添加"直接 resolve+add
-  const renderActionButton = () => {
-    if (sourceType === 'emby' || sourceType === 'jellyfin') return null
+  const closeSearch = () => setSearch(null)
+  const pickUrl = (selectedUrl: string) => {
+    setUrl(selectedUrl)
+    setLinkChoice('auto')
+  }
+  const busy = loading || qualityLoading || pageSelectLoading
+  const progress = resolveProgress && (
+    <div className="md-progress" role="status"><Spinner />{resolveProgress}</div>
+  )
+  const searchSources = SEARCH_SOURCES.filter((item) => betaFeaturesEnabled || !BETA_ONLY_OPTIONS.has(item.value))
+  const transcodeRow = (sub: string) => (
+    <SwitchRow title="浏览器转码" sub={sub} checked={playsvideoEnabled} disabled={!isHost} onChange={(event) => setPlaysvideoEnabled(event.target.checked)} />
+  )
 
-    if (sourceType === 'anime') {
-      return (
-        <Button
-          variant="primary"
-          size="md"
-          block
-          loading={loading}
-          icon={<Search className="h-4 w-4" />}
-          onClick={() => setAnimeOpen(true)}
-          disabled={!isHost}
-        >
-          搜索番剧
-        </Button>
-      )
-    }
-
-    if (sourceType === 'cms') return <Button variant="primary" block disabled={!isHost} onClick={() => setCmsOpen(true)}>搜索影片</Button>
-    if (sourceType === 'hghub') return <Button variant="primary" block disabled={!isHost} onClick={() => setHghubOpen(true)}>搜索影片</Button>
-
-    if (sourceType === 'kazumi') {
-      return (
-        <Button
-          variant="primary"
-          size="md"
-          block
-          loading={loading}
-          icon={<Search className="h-4 w-4" />}
-          onClick={() => setKazumiOpen(true)}
-          disabled={!isHost}
-        >
-          搜索番剧
-        </Button>
-      )
-    }
-
-    if (sourceType === 'bilibili') {
-      if (resolvedMovie) {
-        return (
-          <Button
-            variant="primary"
-            size="md"
-            block
-            loading={loading}
-            icon={<Plus className="h-4 w-4" />}
-            onClick={() => void handleAddMovie()}
-            disabled={!isHost}
-          >
-            添加
-          </Button>
-        )
-      }
-      return (
-        <Button
-          variant="primary"
-          size="md"
-          block
-          loading={loading}
-          icon={<Link2 className="h-4 w-4" />}
-          onClick={() => void handleResolve()}
-          disabled={!isHost}
-        >
-          解析
-        </Button>
-      )
-    }
-
-    // mp4 / webdav / ftp / openlist：单步"添加"
+  /** 首页上解析好的哔哩哔哩影片：选清晰度、分集，再添加 */
+  const renderResolved = () => {
+    if (sourceType !== 'bilibili' || !resolvedMovie) return null
+    const qualities = resolvedMovie.acceptQuality?.length
+      ? (resolvedMovie.isLive ? resolvedMovie.acceptQuality : filterQualitiesByVip(
+          resolvedMovie.acceptQuality,
+          bilibiliUser?.vipStatus === 1 ||
+            resolvedMovie.vipStatus === 1
+        ))
+      : []
+    const pages = resolvedMovie.pages && resolvedMovie.pages.length > 1 ? resolvedMovie.pages : null
     return (
-      <Button
-        variant="primary"
-        size="md"
-        block
-        loading={loading}
-        icon={<Plus className="h-4 w-4" />}
-        onClick={() => void handleAddMovie()}
-        disabled={!isHost}
-      >
-        添加
-      </Button>
+      <>
+        <Card>
+          <Row title={resolvedMovie.title || url} sub={resolvedMovie.isLive ? '直播' : formatDuration(resolvedMovie.duration ?? 0) || undefined} />
+          {qualities.length > 0 && (
+            <PickRow
+              title="清晰度"
+              value={String(
+                resolvedMovie.currentQn ??
+                  resolvedMovie.acceptQuality![0]?.id
+              )}
+              options={qualities.map((q) => ({ value: String(q.id), label: q.label, sub: q.resolution }))}
+              disabled={busy || !isHost}
+              onPick={(value) => void handleQualityChange(value)}
+            />
+          )}
+          {pages && (
+            <Row
+              title="分集"
+              value={`P${resolvedMovie.currentPage ?? 1}，共 ${pages.length} 集`}
+              sub={pages.find((p) => p.page === (resolvedMovie.currentPage ?? 1))?.part}
+              arrow
+              disabled={busy || !isHost}
+              onClick={() => setShowPageSelector(true)}
+            />
+          )}
+        </Card>
+        <div className="mx-actions">
+          <Btn primary disabled={!isHost || busy} onClick={() => void handleAddMovie()}>添加到片单</Btn>
+        </div>
+      </>
     )
   }
 
-  const renderSourceForm = () => {
-    if (sourceType === 'crawler') return (
-      <div className="flex flex-col gap-2 rounded-[var(--md-sys-shape-corner)] border border-[var(--md-sys-color-outline-variant)] bg-[var(--glass-bg)] p-3">
-        <Text type="secondary" className="text-xs">搜索房间可用的站点规则，选中结果后加入影片列表。</Text>
-        <Button variant="primary" block icon={<Search className="h-4 w-4" />} disabled={!isHost} onClick={() => setCrawlerSearchOpen(true)}>
-          打开搜索
-        </Button>
-      </div>
+  const mountValue = (type: MountType) => {
+    const list = mounts.filter((mount) => mount.type === type)
+    if (mountsState !== 'ready' && list.length === 0) return mountsState === 'loading' ? '正在读取' : '读取失败'
+    return list.length === 0 ? '未添加' : list.length === 1 ? list[0].name : `${list.length} 个挂载`
+  }
+  const openMountType = (type: MountType) => {
+    // FTP 可以不用挂载，直接填地址；其余类型没有挂载时先添加
+    if (type !== 'ftp' && !mounts.some((mount) => mount.type === type)) setMountForm(type)
+    else setPage(type)
+  }
+
+  const renderHome = () => (
+    <>
+      <SearchBar
+        icon="link"
+        value={url}
+        placeholder={betaFeaturesEnabled ? '链接、BV 号、Twitch 频道' : '视频链接或 BV 号'}
+        action={linkSource === 'bilibili' ? '解析' : '添加'}
+        busy={busy && !search}
+        disabled={!isHost || !url.trim()}
+        onChange={(value) => {
+          setUrl(value)
+          // 链接改了，之前解析的结果就不再对应
+          setResolvedMovie(null)
+          if (!value.trim()) setLinkChoice('auto')
+        }}
+        onSearch={() => void (linkSource === 'bilibili' ? handleResolve() : handleAddMovie())}
+      />
+      {url.trim() && !resolvedMovie && (
+        <Card>
+          <PickRow<LinkSource | 'auto'>
+            title="链接类型"
+            value={linkChoice}
+            options={[
+              { value: 'auto', label: `自动，${LINK_LABELS[detectedLink]}` },
+              { value: 'bilibili', label: '哔哩哔哩' },
+              ...(betaFeaturesEnabled ? [{ value: 'twitch' as const, label: 'Twitch' }] : []),
+              { value: 'mp4', label: '视频直链' },
+            ]}
+            onPick={setLinkChoice}
+          />
+        </Card>
+      )}
+      {renderResolved()}
+
+      <SmallTitle>搜索</SmallTitle>
+      <Card>
+        {searchSources.map((item) => (
+          <Row key={item.value} title={item.label} sub={item.sub} arrow disabled={!isHost || busy} onClick={() => setSearch(item.value)} />
+        ))}
+      </Card>
+      {!betaFeaturesEnabled && <Note>全网搜片、番剧源、采集源、插件源和 Twitch 需要管理员在服务端开启测试功能。</Note>}
+
+      <SmallTitle>文件</SmallTitle>
+      <Card>
+        {userRole === 'root' && <Row title="服务器文件" arrow onClick={() => setPage('server-files')} />}
+        {MOUNT_TYPES.map((type) => (
+          <Row key={type} title={MOUNT_LABELS[type]} value={mountValue(type)} arrow disabled={mountsState === 'loading' && mounts.length === 0} onClick={() => mountsState === 'error' && mounts.length === 0 ? void loadMounts() : openMountType(type)} />
+        ))}
+        <Row title="管理挂载" sub="添加、编辑、测试和删除" primary onClick={() => setManagerOpen(true)} />
+      </Card>
+
+      <SmallTitle>添加时的选项</SmallTitle>
+      <Card>
+        {betaFeaturesEnabled && (
+          <SwitchRow
+            title="服务器中转"
+            sub="用于番剧源、采集源和插件源。带防盗链的源要打开才能播放，会占用服务器流量"
+            checked={serverProxy}
+            disabled={!isHost}
+            onChange={(event) => setServerProxy(event.target.checked)}
+          />
+        )}
+        {transcodeRow('MKV、DTS 等格式在本机转码播放；关闭时不兼容的音轨会没有声音。不影响哔哩哔哩、Twitch')}
+      </Card>
+
+      <SmallTitle>服务端哔哩哔哩账号</SmallTitle>
+      <Card>
+        {bilibiliLoggedIn && bilibiliUser ? (
+          <Row
+            pre={
+              <span className="mx-av" aria-hidden="true">
+                {avatarError || !bilibiliUser.avatar
+                  ? [...bilibiliUser.name][0]
+                  : <img src={buildBilibiliImageProxyUrl(bilibiliUser.avatar)} alt="" onError={() => setAvatarError(true)} />}
+              </span>
+            }
+            title={bilibiliUser.name}
+            sub={bilibiliUser.vipStatus === 1 ? '大会员，可解析 4K 和 1080P 高码率' : '普通账号，画质取决于账号权限'}
+            end={<PillBtn onClick={() => void handleLogoutBilibili()}>退出</PillBtn>}
+          />
+        ) : (
+          <Row title="扫码登录" sub="没有登录时可能只能解析低画质或试看片段" arrow onClick={() => void handleOpenQrModal()} />
+        )}
+        {isEmbeddedBilibiliHost() && (
+          <Row
+            title="本机账号"
+            value={localBilibiliProxy.loggedIn ? '已登录' : '未登录'}
+            sub={localBilibiliProxy.ready && localBilibiliProxy.loggedIn
+              ? '当前优先使用本机账号解析'
+              : '普通视频用服务端账号解析；只能用本机代理的内容要先登录本机账号'}
+          />
+        )}
+      </Card>
+    </>
+  )
+
+  const playModeRow = (direct: boolean, internal: boolean, onPick: (direct: boolean) => void) => (
+    <PickRow<'proxy' | 'direct'>
+      title="播放方式"
+      value={direct && !internal ? 'direct' : 'proxy'}
+      sub={internal ? '内网地址只能由服务器转发' : undefined}
+      options={[
+        { value: 'proxy', label: '服务器转发' },
+        { value: 'direct', label: '直链直连', disabled: internal },
+      ]}
+      onPick={(value) => onPick(value === 'direct')}
+    />
+  )
+
+  const renderFilePage = (type: FileSource) => {
+    if (type === 'server-files') return (
+      <>
+        <Card><Row title="浏览服务器文件" sub="可以一次选多个" arrow disabled={busy} onClick={() => setServerFilesBrowserOpen(true)} /></Card>
+        <TextField label="或者填写路径" placeholder="uploads:/电影/影片.mp4" value={serverFilePath} onChange={(event) => setServerFilePath(event.target.value)} />
+        <Card>{transcodeRow('MKV、DTS 等格式在本机转码播放')}</Card>
+      </>
     )
-    const getMountOptions = (type: MountType) => [
-      { value: '', label: '手动填写' },
-      ...mounts
-        .filter((m) => m.type === type)
-        .map((m) => ({ value: String(m.id), label: m.name })),
-    ]
-
-    if (sourceType === 'twitch') {
-      return (
-        <div className="flex min-w-0 items-center gap-2">
-          <Input
-            className="min-w-0 flex-1"
-            size="sm"
-            value={url}
-            onChange={(e) => setUrl(e.target.value)}
-            placeholder="Twitch 频道链接、频道名或录播链接"
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && !e.shiftKey) {
-                e.preventDefault()
-                void handleAddMovie()
-              }
-            }}
-          />
-          <Button size="sm" variant="secondary" icon={<Search className="h-4 w-4" />} disabled={!isHost || loading} onClick={() => setTwitchSearchOpen(true)}>搜索</Button>
-          <TwitchSearchModal
-            open={twitchSearchOpen}
-            onClose={() => setTwitchSearchOpen(false)}
-            onSelect={(pickedUrl) => {
-              if (!isHost || loading) { message.info('当前无法添加影片'); return }
-              setUrl(pickedUrl)
-              setTwitchSearchOpen(false)
-              void handleAddMovie(pickedUrl)
-            }}
-          />
-        </div>
-      )
-    }
-
-    if (sourceType === 'bilibili' || sourceType === 'mp4') {
-      return (
-        <div className="flex min-w-0 items-center gap-2">
-        <Input
-          className="min-w-0 flex-1"
-          size="sm"
-          value={url}
-          onChange={(e) => setUrl(e.target.value)}
-          placeholder={
-            sourceType === 'bilibili'
-              ? '视频 Url 或 bv 号'
-              : 'MP4/WebM 等视频直链'
-          }
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && !e.shiftKey) {
-              e.preventDefault()
-              // bilibili 走解析流程，mp4 直接添加
-              void (sourceType === 'bilibili'
-                ? handleResolve()
-                : handleAddMovie())
-            }
-          }}
-        />
-        {sourceType === 'bilibili' && <Button size="sm" variant="secondary" icon={<Search className="h-4 w-4" />} disabled={!isHost || loading} onClick={() => setBiliSearchOpen(true)}>搜索</Button>}
-        <BiliSearchModal open={biliSearchOpen} onClose={() => setBiliSearchOpen(false)} onSelect={selectedUrl => { if (!isHost || loading) { message.info('当前无法添加影片'); return }; setUrl(selectedUrl); setResolvedMovie(null); void handleResolve(selectedUrl) }} />
-        </div>
-      )
-    }
-
-    if (sourceType === 'webdav') {
-      return (
-        <Space direction="vertical" className="w-full" size="sm">
-          <Dropdown
-            label="使用已保存的 WebDAV 挂载"
+    const list = mounts.filter((mount) => mount.type === type)
+    const mount = list.find((item) => String(item.id) === selectedMountId)
+    const library = type === 'emby' || type === 'jellyfin'
+    const browse = () => { if (mount) setBrowsingMount(mount) }
+    return (
+      <>
+        <Card>
+          <PickRow
+            title="挂载"
             value={selectedMountId}
-            options={getMountOptions('webdav')}
-            onChange={handleMountSelect}
-          />
-          {selectedMountId && (
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={() => {
-                const mount = mounts.find(
-                  (m) => m.id === Number(selectedMountId)
-                )
-                if (mount) setBrowsingMount(mount)
-              }}
-            >
-              浏览文件
-            </Button>
-          )}
-          {!selectedMountId && (
-            <Input
-              size="sm"
-              value={webdav.serverUrl}
-              onChange={(e) =>
-                setWebdav((prev) => ({ ...prev, serverUrl: e.target.value }))
-              }
-              placeholder="WebDAV 服务器地址，如 https://example.com/dav（直链模式必填）"
-            />
-          )}
-          <Input
-            size="sm"
-            value={webdav.path}
-            onChange={(e) =>
-              setWebdav((prev) => ({
-                ...prev,
-                path: normalizeMountPath(e.target.value),
-              }))
-            }
-            placeholder={
-              selectedMountId
-                ? '文件路径（已选挂载，留空可从挂载根目录浏览）'
-                : '文件路径，如 /movies/video.mp4'
-            }
-          />
-          <Dropdown
-            value={
-              isWebdavInternal ? 'proxy' : webdavDirectLink ? 'direct' : 'proxy'
-            }
             options={[
-              { value: 'proxy', label: '服务器转发' },
-              {
-                value: 'direct',
-                label: '直链直连',
-                disabled: isWebdavInternal,
-              },
+              ...list.map((item) => ({ value: String(item.id), label: item.name })),
+              ...(type === 'ftp' ? [{ value: '', label: '手动填写' }] : []),
             ]}
-            onChange={(value) => setWebdavDirectLink(value === 'direct')}
+            disabled={busy || list.length === 0}
+            onPick={handleMountSelect}
           />
-          {isWebdavInternal && (
-            <div className="rounded border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-high)] px-3 py-2 text-xs text-[var(--md-sys-color-on-surface-variant)]">
-              检测到内网地址，浏览器无法直连，已强制使用服务器转发模式
-            </div>
-          )}
-        </Space>
-      )
-    }
-
-    if (sourceType === 'ftp') {
-      return (
-        <Space direction="vertical" className="w-full" size="sm">
-          <Dropdown
-            label="使用已保存的 FTP 挂载"
-            value={selectedMountId}
-            options={getMountOptions('ftp')}
-            onChange={handleMountSelect}
-          />
-          {selectedMountId && (
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={() => {
-                const mount = mounts.find(
-                  (m) => m.id === Number(selectedMountId)
-                )
-                if (mount) setBrowsingMount(mount)
-              }}
-            >
-              浏览文件
-            </Button>
-          )}
-          {!selectedMountId && (
-            <>
-              <Input
-                size="sm"
-                value={ftp.serverUrl}
-                onChange={(e) =>
-                  setFtp((prev) => ({ ...prev, serverUrl: e.target.value }))
-                }
-                placeholder="FTP 服务器地址，如 ftp.example.com"
-              />
-              <Input
-                size="sm"
-                type="number"
-                value={String(ftp.port)}
-                onChange={(e) =>
-                  setFtp((prev) => ({
-                    ...prev,
-                    port: Number(e.target.value) || 21,
-                  }))
-                }
-                placeholder="端口，默认 21"
-              />
-              <Input
-                size="sm"
-                value={ftp.username}
-                onChange={(e) =>
-                  setFtp((prev) => ({ ...prev, username: e.target.value }))
-                }
-                placeholder="用户名（可选）"
-              />
-              <Input
-                size="sm"
-                type="password"
-                value={ftp.password}
-                onChange={(e) =>
-                  setFtp((prev) => ({ ...prev, password: e.target.value }))
-                }
-                placeholder="密码（可选）"
-              />
-            </>
-          )}
-          <Input
-            size="sm"
-            value={ftp.path}
-            onChange={(e) =>
-              setFtp((prev) => ({
-                ...prev,
-                path: normalizeMountPath(e.target.value),
-              }))
-            }
-            placeholder={
-              selectedMountId
-                ? '文件路径（已选挂载，留空可从挂载根目录浏览）'
-                : '文件路径，如 /movies/video.mp4'
-            }
-          />
-        </Space>
-      )
-    }
-
-    if (sourceType === 'cms') return <p className="text-sm">搜索已配置的 TVBox JSON 采集站，选择播放组及集数加入片单。</p>
-    if (sourceType === 'hghub') return <p className="text-sm">从 HGhub 插件源（HPP 协议）搜索影片并选择集数播放。</p>
-
-    if (sourceType === 'anime') {
-      return (
-        <div className="rounded-[var(--md-sys-shape-corner)] border border-[var(--md-sys-color-outline)] bg-[var(--glass-bg)] p-3">
-          <Text className="text-xs text-[var(--md-sys-color-on-surface-variant)]">
-            从 ani-subs 订阅源搜索番剧并选择集数播放。
-          </Text>
-        </div>
-      )
-    }
-
-    if (sourceType === 'kazumi') {
-      return (
-        <div className="rounded-[var(--md-sys-shape-corner)] border border-[var(--md-sys-color-outline)] bg-[var(--glass-bg)] p-3">
-          <Text className="text-xs text-[var(--md-sys-color-on-surface-variant)]">
-            从 Kazumi XPath 规则源搜索番剧并选择集数播放。
-          </Text>
-        </div>
-      )
-    }
-
-    if (sourceType === 'openlist') {
-      return (
-        <Space direction="vertical" className="w-full" size="sm">
-          <Dropdown
-            label="使用已保存的 OpenList 挂载"
-            value={selectedMountId}
-            options={getMountOptions('openlist')}
-            onChange={handleMountSelect}
-          />
-          {selectedMountId && (
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={() => {
-                const mount = mounts.find(
-                  (m) => m.id === Number(selectedMountId)
-                )
-                if (mount) setBrowsingMount(mount)
-              }}
-            >
-              浏览文件
-            </Button>
-          )}
-          {!selectedMountId && (
-            <Input
-              size="sm"
-              value={openlist.serverUrl}
-              onChange={(e) =>
-                setOpenlist((prev) => ({ ...prev, serverUrl: e.target.value }))
-              }
-              placeholder="OpenList 服务器地址（直链模式必填，已选挂载自动填充）"
-            />
-          )}
-          <Input
-            size="sm"
-            value={openlist.path}
-            onChange={(e) =>
-              setOpenlist((prev) => ({
-                ...prev,
-                path: normalizeMountPath(e.target.value),
-              }))
-            }
-            placeholder={
-              selectedMountId
-                ? '文件路径（已选挂载，留空可从挂载根目录浏览）'
-                : '文件路径，如 /movies/video.mp4'
-            }
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && !e.shiftKey) {
-                e.preventDefault()
-                void handleAddMovie()
-              }
-            }}
-          />
-          <Dropdown
-            value={
-              isOpenlistInternal
-                ? 'proxy'
-                : openlistDirectLink
-                  ? 'direct'
-                  : 'proxy'
-            }
-            options={[
-              { value: 'proxy', label: '服务器转发' },
-              {
-                value: 'direct',
-                label: '直链直连',
-                disabled: isOpenlistInternal,
-              },
-            ]}
-            onChange={(value) => setOpenlistDirectLink(value === 'direct')}
-          />
-          {isOpenlistInternal && (
-            <div className="rounded border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-high)] px-3 py-2 text-xs text-[var(--md-sys-color-on-surface-variant)]">
-              检测到内网地址，浏览器无法直连，已强制使用服务器转发模式
-            </div>
-          )}
-        </Space>
-      )
-    }
-
-    if (sourceType === 'emby' || sourceType === 'jellyfin') {
-      const isEmby = sourceType === 'emby'
-      const name = isEmby ? 'Emby' : 'Jellyfin'
-      const directLink = isEmby ? embyDirectLink : jellyfinDirectLink
-      const setDirectLink = isEmby ? setEmbyDirectLink : setJellyfinDirectLink
-      const libraries = mounts.filter(mount => mount.type === sourceType)
-      const library = libraries.find(mount => String(mount.id) === selectedMountId)
-      return (
-        <Space direction="vertical" className="w-full" size="sm">
-          <Dropdown
-            label={`使用已保存的 ${name} 挂载`}
-            value={selectedMountId}
-            options={libraries.map(mount => ({ value: String(mount.id), label: mount.name }))}
-            onChange={handleMountSelect}
-          />
-          <Button
-            variant="secondary"
-            size="sm"
-            icon={<Clapperboard className="h-4 w-4" />}
-            disabled={!library || loading}
-            onClick={() => { if (library) setBrowsingMount(library) }}
-          >
-            浏览 {name} 媒体库
-          </Button>
-          <Dropdown
-            label="播放方式"
-            value={directLink ? 'direct' : 'proxy'}
-            options={[
-              { value: 'proxy', label: '服务器转发' },
-              { value: 'direct', label: '直链直连' },
-            ]}
-            onChange={(value) => setDirectLink(value === 'direct')}
-          />
-          <Text className="text-xs text-[var(--md-sys-color-on-surface-variant)]">
-            在媒体库中选择电影或剧集即可添加，支持多选。
-          </Text>
-        </Space>
-      )
-    }
-
-    if (sourceType === 'server-files') {
-      return (
-        <Space direction="vertical" className="w-full" size="sm">
-          <Button
-            variant="secondary"
-            size="sm"
-            icon={<FolderOpen className="h-4 w-4" />}
-            onClick={() => setServerFilesBrowserOpen(true)}
-          >
-            浏览服务器文件
-          </Button>
-          <Input
-            size="sm"
-            value={serverFilePath}
-            onChange={(e) => setServerFilePath(e.target.value)}
-            placeholder="手动输入路径，或点击上方按钮浏览选择（支持多选批量添加）"
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && !e.shiftKey) {
-                e.preventDefault()
-                void handleAddMovie()
-              }
-            }}
-          />
-        </Space>
-      )
-    }
-
-    return null
+          {list.length === 0 && type !== 'ftp' && <Row title="添加挂载" primary onClick={() => setMountForm(type)} />}
+          {mount && <Row title={library ? '浏览媒体库' : '浏览文件'} sub={library ? '选电影、剧集或单集，可以多选' : '可以一次选多个'} primary disabled={busy} onClick={browse} />}
+        </Card>
+        {type === 'ftp' && !mount && (
+          <>
+            <TextField label="服务器地址" placeholder="ftp.example.com" inputMode="url" value={ftp.serverUrl} onChange={(event) => setFtp((prev) => ({ ...prev, serverUrl: event.target.value }))} />
+            <TextField label="端口" placeholder="21" inputMode="numeric" value={String(ftp.port)} onChange={(event) => setFtp((prev) => ({ ...prev, port: Number(event.target.value) || 21 }))} />
+            <TextField label="用户名" placeholder="可选" value={ftp.username} onChange={(event) => setFtp((prev) => ({ ...prev, username: event.target.value }))} />
+            <TextField label="密码" placeholder="可选" secret value={ftp.password} onChange={(event) => setFtp((prev) => ({ ...prev, password: event.target.value }))} />
+          </>
+        )}
+        {type === 'ftp' && <TextField label={mount ? '或者填写文件路径' : '文件路径'} placeholder="/movies/video.mp4" value={ftp.path} onChange={(event) => setFtp((prev) => ({ ...prev, path: normalizeMountPath(event.target.value) }))} />}
+        {type === 'webdav' && <TextField label="或者填写文件路径" placeholder="/movies/video.mp4" value={webdav.path} onChange={(event) => setWebdav((prev) => ({ ...prev, path: normalizeMountPath(event.target.value) }))} />}
+        {type === 'openlist' && <TextField label="或者填写文件路径" placeholder="/movies/video.mp4" value={openlist.path} onChange={(event) => setOpenlist((prev) => ({ ...prev, path: normalizeMountPath(event.target.value) }))} />}
+        <Card>
+          {type === 'webdav' && playModeRow(webdavDirectLink, isWebdavInternal, setWebdavDirectLink)}
+          {type === 'openlist' && playModeRow(openlistDirectLink, isOpenlistInternal, setOpenlistDirectLink)}
+          {type === 'emby' && playModeRow(embyDirectLink, false, setEmbyDirectLink)}
+          {type === 'jellyfin' && playModeRow(jellyfinDirectLink, false, setJellyfinDirectLink)}
+          {transcodeRow('MKV、DTS 等格式在本机转码播放')}
+        </Card>
+      </>
+    )
   }
 
   return (
     <>
-      <div className="movie-push-card glass-card zen-card flex h-full min-w-0 flex-col overflow-hidden rounded-[var(--md-sys-shape-corner)]">
-        {/* 卡片头部：图标 + 标题 */}
-        <div className="flex items-center gap-2.5 border-b border-[var(--glass-border)] px-4 py-3">
-          <div
-            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[var(--md-sys-shape-corner)]"
-            style={{
-              backgroundColor: 'var(--md-sys-color-secondary-container)',
-            }}
-          >
-            <Plus
-              className="h-4 w-4"
-              style={{ color: 'var(--md-sys-color-on-secondary-container)' }}
-            />
-          </div>
-          <div className="flex min-w-0 flex-1 flex-col">
-            <Text className="text-sm font-semibold leading-tight">
-              添加影片
-            </Text>
-            <Text
-              type="secondary"
-              className="text-[10px] uppercase tracking-wide"
-            >
-              选择来源并添加
-            </Text>
-          </div>
-        </div>
-
-        {/* 卡片内容 */}
-        <div className="zen-scroll flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto px-4 py-3">
-          <Dropdown
-            value={
-              CRAWL_GROUP_SOURCES.has(sourceType)
-                ? CRAWLER_SEARCH_VALUE
-                : sourceType
-            }
-            options={ALL_SOURCE_OPTIONS.filter(
-              (opt) =>
-                (!opt.rootOnly || userRole === 'root') &&
-                // 三个内置库改由「全网搜片」的子源选择，顶层不再单列
-                !CRAWL_GROUP_SOURCES.has(opt.value) &&
-                // Beta 关闭时番剧源与全网搜片一律不出现
-                (betaFeaturesEnabled || !BETA_ONLY_OPTIONS.has(opt.value)) &&
-                // 挂载类型需有对应挂载才显示
-                !(
-                  ['webdav', 'ftp', 'openlist', 'emby', 'jellyfin'].includes(
-                    opt.value
-                  ) && mounts.filter((m) => m.type === opt.value).length === 0
-                )
-            )}
-            onChange={(value) => {
-              // 「全网搜片」先进分组（本地规则），再在下面选具体库
-              if (value === CRAWLER_SEARCH_VALUE) {
-                setSourceType('crawler')
-                return
-              }
-              setSourceType(value as SourceType)
-            }}
-          />
-
-          {CRAWL_GROUP_SOURCES.has(sourceType) && (
-            <Dropdown
-              value={crawlLibraryOf(sourceType)}
-              options={CRAWL_LIBRARY_OPTIONS}
-              onChange={(value) =>
-                setSourceType(CRAWL_LIBRARY_SOURCES[value as CrawlLibrary])
-              }
-            />
-          )}
-
-          {renderSourceForm()}
-
-          {/* 本地规则库的搜索在主按钮里完成，不再显示通用「添加」按钮 */}
-          {sourceType !== 'crawler' && renderActionButton()}
-
-          {['anime', 'kazumi', 'cms', 'hghub'].includes(sourceType) && <PlaybackOptionToggle label="服务器中转"
-            description="关闭（默认）：一律直连源站，服务器零媒体流量，带防盗链的源需开启才能播放。开启：媒体流一律经服务器中转，兼容性最好但占用服务器流量。"
-            checked={serverProxy} disabled={!isHost} onChange={setServerProxy} />}
-          {sourceType === 'twitch' && <Text type="secondary" className="text-xs">直播中的频道添加后按直播播放；离线主播可在搜索里选择往期直播。播放线路默认服务器中转，房主可在影片卡片里切换。</Text>}
-          {sourceType !== 'bilibili' && sourceType !== 'crawler' && sourceType !== 'twitch' && <PlaybackOptionToggle label="浏览器转码引擎"
-            description="开启：MKV/DTS 等非常规格式由浏览器端重封装/转码播放。关闭：强制原生直连，不兼容编码将无声。"
-            checked={playsvideoEnabled} disabled={!isHost} onChange={setPlaysvideoEnabled} />}
-          {resolveProgress && (
-            <div
-              className="flex items-center gap-2 rounded-[var(--md-sys-shape-corner)] px-3 py-2 text-xs"
-              style={{
-                backgroundColor: 'var(--md-sys-color-primary-container)',
-                color: 'var(--md-sys-color-on-primary-container)',
-              }}
-            >
-              <span className="inline-block h-3.5 w-3.5 animate-spin rounded-full border-2 border-current border-t-transparent" />
-              <Text className="text-xs">{resolveProgress}</Text>
-            </div>
-          )}
-
-          {sourceType === 'bilibili' &&
-            resolvedMovie?.acceptQuality &&
-            resolvedMovie.acceptQuality.length > 0 && (
-              <>
-                <Dropdown
-                  value={String(
-                    resolvedMovie.currentQn ??
-                      resolvedMovie.acceptQuality[0]?.id
-                  )}
-                  options={(resolvedMovie.isLive ? resolvedMovie.acceptQuality : filterQualitiesByVip(
-                    resolvedMovie.acceptQuality,
-                    bilibiliUser?.vipStatus === 1 ||
-                      resolvedMovie.vipStatus === 1
-                  )).map((q) => ({
-                    label: q.resolution
-                      ? `${q.label} · ${q.resolution}`
-                      : q.label,
-                    value: String(q.id),
-                  }))}
-                  onChange={(value) => void handleQualityChange(value)}
-                  disabled={qualityLoading || !isHost}
-                />
-              </>
-            )}
-
-          {sourceType === 'bilibili' &&
-            resolvedMovie?.pages &&
-            resolvedMovie.pages.length > 1 && (
-              <Button
-                variant="secondary"
-                size="sm"
-                block
-                icon={<ListVideo className="h-4 w-4" />}
-                onClick={() => setShowPageSelector(true)}
-                disabled={pageSelectLoading || !isHost}
-              >
-                {resolvedMovie.currentPage
-                  ? `P${resolvedMovie.currentPage} ${resolvedMovie.pages.find((p) => p.page === resolvedMovie.currentPage)?.part ?? ''} · 点击切换`
-                  : `共 ${resolvedMovie.pages.length} P · 点击选择`}
-              </Button>
-            )}
-
-          {sourceType === 'bilibili' && (
-            <div
-              className="rounded-[var(--md-sys-shape-corner)] p-2.5"
-              style={{
-                backgroundColor: 'var(--glass-bg)',
-              }}
-            >
-              <div className="flex items-center gap-2">
-                <FileVideo
-                  className="h-3.5 w-3.5"
-                  style={{ color: 'var(--md-sys-color-primary)' }}
-                />
-                <Text
-                  type="secondary"
-                  className="text-[10px] uppercase tracking-wide"
-                >
-                  服务端 B站账号
-                </Text>
-              </div>
-              <div className="mt-2 flex flex-wrap items-center gap-2 rounded-[var(--md-sys-shape-corner)] p-1">
-                {bilibiliLoggedIn && bilibiliUser ? (
-                  <>
-                    {avatarError || !bilibiliUser.avatar ? (
-                      <div
-                        className="flex h-6 w-6 items-center justify-center rounded-full"
-                        style={{
-                          backgroundColor: 'var(--glass-bg)',
-                          border:
-                            '1px solid var(--md-sys-color-outline-variant)',
-                        }}
-                      >
-                        <User className="h-3.5 w-3.5" />
-                      </div>
-                    ) : (
-                      <img
-                        src={buildBilibiliImageProxyUrl(bilibiliUser.avatar)}
-                        alt={bilibiliUser.name}
-                        className="h-6 w-6 rounded-full object-cover"
-                        onError={() => setAvatarError(true)}
-                      />
-                    )}
-                    <Text className="text-xs">{bilibiliUser.name}</Text>
-                    {bilibiliUser.vipStatus === 1 ? (
-                      <Tag
-                        color="warning"
-                        className="shrink-0 px-1.5 py-0 text-[10px]"
-                      >
-                        <Crown className="mr-0.5 h-3 w-3" />
-                        大会员
-                      </Tag>
-                    ) : (
-                      <Tag
-                        color="default"
-                        className="shrink-0 px-1.5 py-0 text-[10px]"
-                      >
-                        普通账号
-                      </Tag>
-                    )}
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      className="h-8 shrink-0 whitespace-nowrap px-2 text-xs"
-                      icon={<LogOut className="h-3 w-3" />}
-                      onClick={(e) => {
-                        e.stopPropagation()
-                        handleLogoutBilibili()
-                      }}
-                    >
-                      退出服务端账号
-                    </Button>
-                  </>
-                ) : (
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    className="h-8 shrink-0 whitespace-nowrap px-2 text-xs"
-                    icon={<QrCode className="h-3 w-3" />}
-                    onClick={(e) => {
-                      e.stopPropagation()
-                      handleOpenQrModal()
-                    }}
-                  >
-                    登录服务端 B站账号
-                  </Button>
-                )}
-              </div>
-              <Paragraph type="secondary" className="m-0 mt-1.5 text-[11px]">
-                {bilibiliLoggedIn
-                  ? bilibiliUser?.vipStatus === 1
-                    ? '大会员账号，可解析 4K / 1080P 高码率等专属画质'
-                    : '已登录服务端账号，画质取决于账号权限与源站返回'
-                  : '服务端未登录时可能只能解析低画质或试看片段'}
-              </Paragraph>
-              {isEmbeddedBilibiliHost() && <Paragraph type="secondary" className="m-0 mt-1.5 text-[11px]">
-                本机 B站账号：{localBilibiliProxy.loggedIn ? '已登录' : '未登录'}
-                {localBilibiliProxy.ready && localBilibiliProxy.loggedIn
-                  ? ' · 当前优先使用本机账号解析'
-                  : ' · 普通视频使用服务端账号解析；仅本机代理内容需先登录本机账号'}
-              </Paragraph>}
-            </div>
-          )}
-        </div>
-      </div>
-
-      {sourceType === 'cms' && <CmsSelector open={cmsOpen} onOpenChange={setCmsOpen}
-        onSelectEpisodes={items => handleSelectAnimeEpisodes('cms', items)} disabled={!isHost || loading} />}
-      {sourceType === 'hghub' && (
-        <HghubSelector
-          open={hghubOpen}
-          onOpenChange={setHghubOpen}
-          onSelectEpisodes={(items) => {
-            const [item] = items
-            return items.length === 1 && item
-              ? handleSelectHghubEpisode(item.sourceId, item.episode, item.title)
-              : handleSelectAnimeEpisodes('hghub', items)
-          }}
-          disabled={!isHost || loading}
-        />
-      )}
-      {sourceType === 'anime' && (
-        <AniSubsSelector
-          open={animeOpen}
-          onOpenChange={setAnimeOpen}
-          onSelectEpisodes={(items) =>
-            handleSelectAnimeEpisodes('anime', items)
-          }
-          disabled={!isHost || loading}
-        />
-      )}
-
-      {sourceType === 'kazumi' && (
-        <KazumiSelector
-          open={kazumiOpen}
-          onOpenChange={setKazumiOpen}
-          onSelectEpisodes={(items) =>
-            handleSelectAnimeEpisodes('kazumi', items)
-          }
-          disabled={!isHost || loading}
-        />
-      )}
-
-      <Modal
-        open={qrModalOpen}
-        onClose={handleCloseQrModal}
-        title="扫码登录哔哩哔哩"
-        footer={
-          <Button variant="secondary" size="sm" onClick={handleCloseQrModal}>
-            关闭
-          </Button>
-        }
+      <Sheet
+        open={open}
+        title={page === 'server-files' ? '服务器文件' : page ? MOUNT_LABELS[page] : '添加影片'}
+        page={page ?? ''}
+        height="88%"
+        onClose={onClose}
+        onBack={page ? () => setPage(null) : undefined}
+        top={progress}
+        foot={page && page !== 'emby' && page !== 'jellyfin' && (
+          <SheetFoot>
+            <Btn primary busy={loading} disabled={!isHost || busy} onClick={() => void handleAddMovie()}>添加</Btn>
+          </SheetFoot>
+        )}
       >
-        <div className="flex flex-col items-center gap-4">
-          {qrDataUrl ? (
-            <img
-              src={qrDataUrl}
-              alt="哔哩哔哩登录二维码"
-              className="rounded-lg border"
-              style={{
-                width: 200,
-                height: 200,
-                borderColor: 'var(--md-sys-color-outline-variant)',
-              }}
-            />
-          ) : (
-            <div
-              className="glass flex items-center justify-center rounded-lg"
-              style={{
-                width: 200,
-                height: 200,
-              }}
-            >
-              <Text>正在生成二维码…</Text>
-            </div>
-          )}
-          <Paragraph
-            type={
-              qrStatus === 2
-                ? 'success'
-                : qrStatus === 3
-                  ? 'danger'
-                  : 'secondary'
-            }
-            className="m-0 text-sm"
-          >
-            {qrMessage}
-          </Paragraph>
-          {qrStatus === 3 && (
-            <Button variant="primary" size="sm" onClick={handleOpenQrModal}>
-              重新获取二维码
-            </Button>
-          )}
-        </div>
-      </Modal>
+        {page ? renderFilePage(page) : renderHome()}
+      </Sheet>
+
+      <BiliSearchModal
+        open={search === 'bilibili'}
+        onClose={closeSearch}
+        onSelect={(selectedUrl) => {
+          if (!isHost || loading) { message.info('当前无法添加影片'); return }
+          pickUrl(selectedUrl)
+          setResolvedMovie(null)
+          void handleResolve(selectedUrl)
+        }}
+      />
+      <TwitchSearchModal
+        open={search === 'twitch'}
+        onClose={closeSearch}
+        onSelect={(pickedUrl) => {
+          if (!isHost || loading) { message.info('当前无法添加影片'); return }
+          pickUrl(pickedUrl)
+          void handleAddMovie(pickedUrl)
+        }}
+      />
+      <CrawlerSearchModal open={search === 'crawler'} onClose={closeSearch} />
+      <CmsSelector
+        open={search === 'cms'}
+        onOpenChange={closeSearch}
+        onSelectEpisodes={(items) => handleSelectAnimeEpisodes('cms', items)}
+        disabled={!isHost || loading}
+        status={resolveProgress}
+      />
+      <HghubSelector
+        open={search === 'hghub'}
+        onOpenChange={closeSearch}
+        onSelectEpisodes={(items) => {
+          const [item] = items
+          return items.length === 1 && item
+            ? handleSelectHghubEpisode(item.sourceId, item.episode, item.title)
+            : handleSelectAnimeEpisodes('hghub', items)
+        }}
+        disabled={!isHost || loading}
+        status={resolveProgress}
+      />
+      <AniSubsSelector
+        open={search === 'anime'}
+        onOpenChange={closeSearch}
+        onSelectEpisodes={(items) =>
+          handleSelectAnimeEpisodes('anime', items)
+        }
+        disabled={!isHost || loading}
+        status={resolveProgress}
+      />
+      <KazumiSelector
+        open={search === 'kazumi'}
+        onOpenChange={closeSearch}
+        onSelectEpisodes={(items) =>
+          handleSelectAnimeEpisodes('kazumi', items)
+        }
+        disabled={!isHost || loading}
+        status={resolveProgress}
+      />
+
+      <Sheet open={qrModalOpen} title="登录服务端哔哩哔哩账号" onClose={handleCloseQrModal}>
+        {qrDataUrl ? <img className="mx-qr" data-off={qrStatus === 3 ? '1' : undefined} src={qrDataUrl} alt="哔哩哔哩登录二维码" /> : <Loading>正在生成二维码</Loading>}
+        <Note center role="status">{qrMessage}</Note>
+        {qrStatus === 3 && <div className="mx-actions"><Btn primary onClick={() => void handleOpenQrModal()}>重新获取二维码</Btn></div>}
+        <Note>登录信息保存在服务器上，用来解析房间里的哔哩哔哩影片。</Note>
+      </Sheet>
 
       {browsingMount?.type === 'webdav' ? (
         <WebDAVBrowser
@@ -2438,6 +1915,7 @@ export function MoviePushPanel({ isHost }: MoviePushPanelProps) {
           onSelectFiles={handleSelectFilesFromMount}
           onQuickAddSeries={handleQuickAddSeries}
           disabled={loading}
+          status={resolveProgress}
           selectable
         />
       )}
@@ -2448,85 +1926,42 @@ export function MoviePushPanel({ isHost }: MoviePushPanelProps) {
         onConfirm={handleSelectFilesFromServer}
       />
 
-      <CrawlerSearchModal
-        open={crawlerSearchOpen}
-        onClose={() => setCrawlerSearchOpen(false)}
+      <MountManager open={managerOpen} onClose={() => setManagerOpen(false)} onChange={() => void loadMounts()} />
+      <MountFormModal
+        open={mountForm !== null}
+        onClose={() => setMountForm(null)}
+        onSuccess={(type) => { setPage(type); void loadMounts() }}
+        editingMount={null}
+        initialType={lastMountForm.current}
       />
 
-      {sourceType === 'bilibili' && resolvedMovie?.pages && (
-        <Modal
-          open={showPageSelector}
-          onClose={() => setShowPageSelector(false)}
-          className="max-w-4xl"
-          title={
-            <div className="flex items-center gap-2.5">
-              <div
-                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[var(--md-sys-shape-corner)]"
-                style={{
-                  backgroundColor: 'var(--md-sys-color-primary-container)',
-                }}
-              >
-                <ListVideo
-                  className="h-4 w-4"
-                  style={{
-                    color: 'var(--md-sys-color-on-primary-container)',
-                  }}
-                />
-              </div>
-              <div className="flex min-w-0 flex-1 flex-col">
-                <Text className="text-sm font-semibold leading-tight">
-                  选择分集
-                </Text>
-                <Text
-                  type="secondary"
-                  className="text-[10px] uppercase tracking-wide"
-                >
-                  {resolvedMovie.pages.length} P · 点击选择要添加的章节
-                </Text>
-              </div>
-            </div>
-          }
-          footer={
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={() => setShowPageSelector(false)}
-            >
-              取消（使用当前分集）
-            </Button>
-          }
+      <Sheet
+        open={showPageSelector && !!resolvedMovie?.pages}
+        title="选择分集"
+        height="88%"
+        onClose={() => setShowPageSelector(false)}
+        top={<div className="md-crumbs"><p>{`共 ${resolvedMovie?.pages?.length ?? 0} 集`}</p><EpisodeViewButton /><NameMenu /></div>}
+        foot={<SheetFoot><Btn onClick={() => setShowPageSelector(false)}>使用当前分集</Btn></SheetFoot>}
+      >
+        <div
+          className="md-eps"
+          style={{ gridTemplateColumns: episodeGridColumns(episodeViewMode) }}
+          data-episode-view={episodeViewMode}
         >
-          <div className="mb-3 flex shrink-0 flex-wrap items-center justify-between gap-2">
-            <FullMediaNameToggle />
-            <EpisodeViewToggle />
-          </div>
-          <div
-            className="grid max-h-[400px] min-w-0 gap-1.5 overflow-y-auto"
-            style={{ gridTemplateColumns: episodeGridColumns(episodeViewMode) }}
-            data-episode-view={episodeViewMode}
-          >
-            {resolvedMovie.pages.map((page) => {
-              const isSelected = page.page === (resolvedMovie.currentPage ?? 1)
-              return (
-                <EpisodeCard
-                  key={page.page}
-                  title={page.part ? `P${page.page} · ${page.part}` : `P${page.page}`}
-                  mode={episodeViewMode}
-                  showFullName={showFullNames}
-                  selected={isSelected}
-                  onClick={() => void handlePageSelect(page.page)}
-                >
-                  {(page.duration > 0 || page.badge) && (
-                    <span className="text-[10px] leading-snug opacity-80">
-                      {[page.duration > 0 ? formatDuration(page.duration) : '', page.badge].filter(Boolean).join(' · ')}
-                    </span>
-                  )}
-                </EpisodeCard>
-              )
-            })}
-          </div>
-        </Modal>
-      )}
+          {resolvedMovie?.pages?.map((item) => (
+            <EpisodeCard
+              key={item.page}
+              title={item.part ? `P${item.page} · ${item.part}` : `P${item.page}`}
+              mode={episodeViewMode}
+              showFullName={showFullNames}
+              selected={item.page === (resolvedMovie.currentPage ?? 1)}
+              onClick={() => void handlePageSelect(item.page)}
+            >
+              {(item.duration > 0 || item.badge) && [item.duration > 0 ? formatDuration(item.duration) : '', item.badge].filter(Boolean).join(' · ')}
+            </EpisodeCard>
+          ))}
+        </div>
+      </Sheet>
     </>
   )
 }

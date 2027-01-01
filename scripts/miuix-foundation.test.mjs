@@ -403,3 +403,48 @@ test('every entry of the old portrait control bar is still reachable', async () 
     assert.ok(menu.includes(handler), `${handler} is missing from the menu`)
   }
 })
+
+test('a pasted link picks the right add flow', async () => {
+  const { detectLinkSource } = await load('mobile/miuix/media/linkSource.ts')
+  const cases = {
+    bilibili: ['', 'BV1GJ411x7h7', 'BV1GJ411x7h7?p=3', 'av170001', 'ep123', 'https://www.bilibili.com/video/BV1GJ411x7h7', 'https://b23.tv/abc',
+      '【标题】 https://b23.tv/abc', 'https://live.bilibili.com/123', 'bilibili.com/video/av1'],
+    twitch: ['https://www.twitch.tv/harbor', 'twitch.tv/harbor', 'https://www.twitch.tv/videos/1001', 'harbor_live'],
+    mp4: ['https://example.com/a.mp4', 'http://192.168.1.2/live.m3u8', '/api/files/a.mkv', 'example.com/a.webm?x=1', 'https://notbilibili.com.example.org/a', 'https://example.com/?next=twitch.tv.evil'],
+  }
+  for (const [source, inputs] of Object.entries(cases)) for (const input of inputs) assert.equal(detectLinkSource(input, true), source, input)
+  // without the beta switch Twitch is not offered at all
+  assert.equal(detectLinkSource('https://www.twitch.tv/harbor', false), 'mp4')
+  assert.equal(detectLinkSource('harbor_live', false), 'bilibili')
+})
+
+test('file selection survives changing directories and select-all only touches the current one', async () => {
+  const { toggled, toggledAll } = await load('mobile/miuix/media/selection.ts')
+  const file = path => ({ name: path, path, type: 'file' })
+  let selected = toggled(new Map(), file('a/1'))
+  selected = toggledAll(selected, [file('b/1'), file('b/2')])
+  assert.deepEqual([...selected.keys()], ['a/1', 'b/1', 'b/2'])
+  selected = toggledAll(selected, [file('b/1'), file('b/2')])
+  assert.deepEqual([...selected.keys()], ['a/1'])
+  assert.equal(toggled(selected, file('a/1')).size, 0)
+  assert.equal(selected.size, 1, 'the previous selection is not mutated')
+})
+
+test('mount management is reachable, deletes in red and never wipes a saved password', async () => {
+  const read = path => readFile(resolve(root, 'upstream/modules', path), 'utf8')
+  const [panel, manager, form] = await Promise.all([read('room/components/MoviePushPanel.tsx'), read('mounts/MountManager.tsx'), read('mounts/MountFormModal.tsx')])
+  assert.match(panel, /<MountManager open=\{managerOpen\}/)
+  assert.match(manager, /<Dialog[\s\S]*?ok="删除"\s+danger\s+onOk=\{\(\) => \{ void handleDelete\(\) \}\}/)
+  for (const name of ['WebDAV', 'OpenList', 'FTP', 'Emby', 'Jellyfin']) for (const action of ['create', 'update', 'test']) assert.ok(form.includes(`await ${action}${name}Mount(`), `${action} ${name}`)
+  // Emby and Jellyfin treat an explicit null as "remove the password"
+  assert.equal(form.match(/\.\.\.\(password \|\| !editingMount \? \{ password: password \|\| null \} : \{\}\)/g).length, 2)
+})
+
+test('media pages are built from the shared sheet', async () => {
+  const files = ['room/components/MoviePushPanel.tsx', 'room/components/BiliSearchModal.tsx', 'room/components/TwitchSearchModal.tsx', 'room/components/CrawlerSearchModal.tsx', 'room/components/AnimeSourceBrowser.tsx',
+    'room/watch-together/DanmakuSearchModal.tsx', 'emby/EmbyBrowser.tsx', 'mounts/MountManager.tsx', 'mounts/MountFormModal.tsx', 'mounts/MountBrowserBase.tsx', 'server-files/ServerFilesBrowser.tsx']
+  for (const file of files) {
+    const source = await readFile(resolve(root, 'upstream/modules', file), 'utf8')
+    assert.doesNotMatch(source, /backdrop-blur|from '@\/components\/ui\/(?:Modal|Button|Input)'|lucide-react/, file)
+  }
+})

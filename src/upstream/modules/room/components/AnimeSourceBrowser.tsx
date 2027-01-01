@@ -9,16 +9,24 @@ import type {
   AniSubsSource,
 } from '@/modules/anisubs'
 import { getAniSubsSearchResultKey } from '@/modules/anisubs/source-key'
-import { Select } from '@/components/ui/Select'
+import { Card, PickRow } from '../../../../mobile/miuix/ui'
 import { message } from '@/components/ui/message'
 import { AnimePoster } from './AnimePoster'
-import type { AnimeEpisodeSelection } from './AnimeEpisodePicker'
+
+/** 选中的一集，交给添加流程 */
+export interface AnimeEpisodeSelection {
+  sourceId: string
+  episode: AniSubsEpisode
+  title: string
+}
 
 export interface AnimeSourceBrowserProps {
   open: boolean
   onOpenChange: (open: boolean) => void
   onSelectEpisodes: (items: AnimeEpisodeSelection[]) => Promise<string[]>
   disabled?: boolean
+  /** 添加进度，显示在底部按钮上方 */
+  status?: string
 }
 
 interface Props extends AnimeSourceBrowserProps {
@@ -35,6 +43,7 @@ export function AnimeSourceBrowser({
   onOpenChange,
   onSelectEpisodes,
   disabled,
+  status,
   kind,
   title,
   getSources,
@@ -45,6 +54,7 @@ export function AnimeSourceBrowser({
   const [sourceId, setSourceId] = useState('')
   const [sourceError, setSourceError] = useState('')
   const [addingSeries, setAddingSeries] = useState(false)
+  const [attempt, setAttempt] = useState(0)
   const shows = useRef(new Map<string, AniSubsSearchResult>())
   const selections = useRef(new Map<string, AnimeEpisodeSelection>())
   const posters = useRef(new Map<string, { cover?: string; referer: string }>())
@@ -61,6 +71,7 @@ export function AnimeSourceBrowser({
     setAddingSeries(false)
     if (!open) return
     let cancelled = false
+    setSourceError('')
     void getSources()
       .then((items) => {
         if (cancelled) return
@@ -80,7 +91,7 @@ export function AnimeSourceBrowser({
     return () => {
       cancelled = true
     }
-  }, [getSources, open, roomRevision, server])
+  }, [getSources, open, roomRevision, server, attempt])
 
   const mapShows = useCallback(
     (items: AniSubsSearchResult[]): EmbyDirectoryEntry[] =>
@@ -211,9 +222,11 @@ export function AnimeSourceBrowser({
       onClose={() => onOpenChange(false)}
       title={title}
       rootLabel="搜索结果"
-      searchPlaceholder={kind === 'cms' ? '输入影片名称搜索' : '输入番剧名称搜索'}
-      emptyText={kind === 'cms' ? '输入关键词开始搜索影片' : '输入关键词开始搜索番剧'}
-      showParentDirectory={false}
+      searchPlaceholder={kind === 'cms' ? '影片名称' : '番剧名称'}
+      emptyText={kind === 'cms' ? '输入片名开始搜索' : '输入番剧名称开始搜索'}
+      sourceError={sourceError}
+      onRetrySource={() => setAttempt((value) => value + 1)}
+      status={status}
       episodeGrid
       preserveSearchTerm
       searchOnSourceChange
@@ -223,20 +236,18 @@ export function AnimeSourceBrowser({
       onQuickAddSeries={(entry) => {
         void addSeries(entry)
       }}
-      disabled={disabled || addingSeries || !sourceId}
-      searchPrefix={
-        <div>
-          <Select
-            className="[&_button]:h-[42px]"
-            menuWidth="content"
+      disabled={disabled || addingSeries}
+      searchPrefix={sources.length > 0 && (
+        <Card>
+          <PickRow
+            title="数据源"
             value={sourceId}
             options={sources.map((item) => ({
               value: item.id,
               label: item.name,
             }))}
-            placeholder="选择数据源"
-            disabled={!sources.length || disabled || addingSeries}
-            onChange={(value) => {
+            disabled={disabled || addingSeries}
+            onPick={(value) => {
               if (value === sourceId) return
               sourceGeneration.current++
               shows.current = new Map()
@@ -247,13 +258,8 @@ export function AnimeSourceBrowser({
               setSourceId(value)
             }}
           />
-          {sourceError && (
-            <p className="mt-1.5 text-xs text-[var(--md-sys-color-error)]">
-              {sourceError}
-            </p>
-          )}
-        </div>
-      }
+        </Card>
+      )}
       getEpisodeCover={(entry) => posters.current.get(entry.path)?.cover}
       renderPoster={(entry, imageProps) => {
         const poster = posters.current.get(entry.path)

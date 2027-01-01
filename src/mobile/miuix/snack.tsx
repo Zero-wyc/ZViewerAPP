@@ -29,7 +29,7 @@ function avoidedHeight(): number {
 }
 
 /** 提示的容器，全局只在 MiuixAppearance 里放一个。low：当前页没有底栏，贴近屏幕底边。
-    有弹窗或底部弹层时改到上方，不盖住底部按钮，也不挡标题栏。 */
+    有弹窗或底部弹层时改到上方，不盖住底部按钮，也不挡标题栏；接近满屏的弹层则排在底部按钮上方。 */
 export function Snacks({ low = false }: { low?: boolean }) {
   const list = useSyncExternalStore(watchSnacks, currentSnacks)
   const host = usePortalHost()
@@ -43,7 +43,11 @@ export function Snacks({ low = false }: { low?: boolean }) {
       const node = box.current
       if (!node) return
       let next: typeof place = {}
-      if (panel?.isConnected) {
+      if (panel?.isConnected && panel.matches('[data-tall]')) {
+        // 接近满屏的弹层，标题下面就是搜索框和当前位置，提示放到底部按钮上方
+        const foot = panel.querySelector<HTMLElement>('.md-foot')
+        next = foot ? { style: { bottom: foot.offsetHeight + 8 } } : { style: { bottom: 'calc(var(--safe-bottom) + 12px)' } }
+      } else if (panel?.isConnected) {
         const header = panel.querySelector<HTMLElement>('.mx-sheet-head, .zv-modal-header, h2') ?? panel
         const y = placeSnacks(layoutTop(panel), layoutTop(header) + header.offsetHeight, node.offsetHeight, parseFloat(getComputedStyle(node).scrollPaddingTop) || 0)
         next = { side: 'top', style: { top: y, bottom: 'auto' } }
