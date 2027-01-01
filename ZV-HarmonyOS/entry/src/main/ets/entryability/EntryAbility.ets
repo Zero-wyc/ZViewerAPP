@@ -13,6 +13,7 @@ export default class EntryAbility extends UIAbility {
   onForeground(): void { NativeMediaSession.appVisibility(true); }
   onDestroy(): void { screenShareCapturePolicy.end(); }
   onCreate(_want: Want, _launchParam: AbilityConstant.LaunchParam): void {
+    easyTierService.revive();
     hilog.info(DOMAIN, 'ZViewer', 'Ability created');
   }
 

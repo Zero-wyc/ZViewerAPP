@@ -1,5 +1,15 @@
 # HarmonyOS 客户端维护文档
 
+## 2027-01-01 组网返工记录
+
+- 会话证据先于实现结论。`30fcd6d^` 的 `src/main.tsx` 没有原生会话存储，返工计划记录该基线的 A4a、A6a、A6b 已通过。`30fcd6d` 增加 `MobileSessionStore` 后，这三项仍通过，A1 仍失败，因此没有证据证明第二份登录令牌修复了 A1。初次执行 `hdc list targets` 返回 `[Empty]`，启动本机模拟器后目标变为 `127.0.0.1:5555`，但最终 arm64 HAP 被模拟器以 ABI 不匹配拒绝安装，所以 `ZV_FLUSH_MS=0` 与 `ZV_FLUSH_MS=8000` 的真实设备对照仍未覆盖。结论是删除未经证实的 `MobileSessionStore`，登录会话只由网页 `localStorage` 管理。
+- EasyTier 鸿蒙 bridge 源码现在位于 `native/easytier-ohos/bridge/`，构建脚本位于 `scripts/build-easytier-ohos.ps1`。构建固定使用 EasyTier v2.7.2，提交 `2d5d1c9ee8538dbed4e3111f4f19e73a279a7d3c`，下载到临时目录后重新构建并替换 `libzvmesh.so`。仓库不再使用“源码保存在本地”的许可表述。
+- 鸿蒙节点策略抽到 `EasyTierPolicy.ets`。它逐个过滤无效节点，接受 `tcp://[::1]:11010` 形式的 IPv6，按 Android 规则给缺少协议的节点补 `tcp://`，网络名和网络密钥都先去首尾空格，网络名再转小写。配置生成、节点过滤和状态迁移由 `scripts/harmony-mesh-runtime.test.mjs` 运行时执行。
+- `EasyTierService` 的 `dispose()` 后，新的 `EntryAbility` 会调用 `revive()`。旧的停止任务仍串行完成，重新打开后不会永久停在 `destroyed` 状态。原生库能力检查允许 `libzvmesh.so` 缺失或导出不完整，组网回退为不支持，登录流程继续使用原地址。
+- `scripts/harmony-abi.mjs` 已接入 `test:packaging`。它检查正式源码必须包含 ARM64 库，禁止 `ZV-HarmonyOS/entry/libs/x86_64`。运行时夹具会实际放入一个 x86_64 库并确认检查失败，保留了失败证明。正式 HAP 的 ABI 仍需以最终包清单为准。
+- `module.json5` 显式设置 `compressNativeLibs` 为 `false`。当前 HAP 的 `libzvmesh.so` 是 ZIP 未压缩条目，约 15.4 MB。离线压缩估算约 5.9 MB，但没有在目标 API 26 设备上证明压缩后 N-API 加载和后台恢复都安全，所以本次不启用压缩。
+- 2027-01-01 最终 HAP 构建成功。包内只有 `libs/arm64-v8a/libzvmesh.so`，没有 `libs/x86_64`。模拟器安装原始错误为 `install parse native so failed` 和 `Abi type supported by the device does not match the Abi type configured in the C++ project`。同一最终源码的临时 x86_64 构建还因本机 crates.io 索引更新无进展而停止，未把临时库放入正式源码或 HAP。
+
 维护入口：[当前基线](#当前维护基线2026-12-31) · [架构源码](#架构与源码入口) · [构建与清理](#构建发布与清理) · [历史记录](#历史版本记录)
 
 ## 当前维护基线（2026-12-31）
@@ -956,5 +966,11 @@ TypeScript/Vite、Android Debug APK 与 HarmonyOS 未签名 Debug HAP 构建通�
 | 安装包 | `release/batch5-listen-20270101/ZViewer-Android-2.7.9-batch5-listen-debug.apk`，59,241,046 字节，SHA-256 `D938A6D2D6E9B66DD7D46177BE782395653D6D9D54F3F7FE7D2EC9C8E7A1C9BD`。`release/batch5-listen-20270101/ZViewer-HarmonyOS-2.7.9-batch5-listen-debug-unsigned.hap`，20,135,567 字节，SHA-256 `67CC28D94DFF8DE5A26452609C989A27F857852327D21E84EB7353511A0D2E76`。 |
 
 本轮未连接 Android 或 HarmonyOS 设备，未完成实体设备 UI、真实多人房间聊天、真实网络播放、锁屏后台和系统音频路由验收。未构建 iOS，未做第 3 批返工、鸿蒙组网或第 6 批投屏、语音、横屏和平板改动。HarmonyOS 包仍需有效签名后才能安装。
+
+登录会话只使用网页 `localStorage`。本次返工没有保留第二份原生令牌存储，因为现有基线和返工验收没有证明它能修复 A1。完整 Ability 进程重启后的网页存储行为仍需在真实鸿蒙设备上按 `ZV_FLUSH_MS=0` 与 `ZV_FLUSH_MS=8000` 对照确认。
+
+故障处理方面，组网宿主断开后登录流程回到原地址，HTTPS 组网探测使用原生证书策略，应用切后台时不停止 EasyTier。正式 HAP 只打包 `arm64-v8a/libzvmesh.so`，x86_64 库只能放在模拟器测试包中，并由 `scripts/harmony-abi.mjs` 在源码检查和测试中阻止进入正式包。iOS 以后复用同一个库时，需要单独实现安全存储、应用生命周期、后台网络权限和架构切片，不能直接复用 HarmonyOS 的 ArkTS 桥。iOS 也要保持密码和续签令牌只发原地址，并在模拟器与真机分别验证后台恢复、进程重启和无库降级路径。
+
+验证记录见 `docs/harmony-mesh-rework-2027-01-01.md`。本轮不复用旧截图或旧设备结论。最终 HAP、HAP 内 ABI、auto-login 原文和切后台回前台结果以本轮最终构建后的记录为准。
 
 </details>

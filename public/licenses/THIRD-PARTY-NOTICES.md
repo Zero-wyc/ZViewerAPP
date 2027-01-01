@@ -40,6 +40,15 @@ the official EasyTier Magisk arm64 distribution. EasyTier is licensed under
 the GNU Lesser General Public License v3.0. The complete license is included
 in `EasyTier-LGPL-3.0.txt`.
 
+
+The HarmonyOS guest also packages `libzvmesh.so` under
+`ZV-HarmonyOS/entry/libs/arm64-v8a`. The bridge source and rebuild recipe are
+in `native/easytier-ohos/bridge` and `scripts/build-easytier-ohos.ps1`. They
+pin EasyTier v2.7.2 at commit
+`2d5d1c9ee8538dbed4e3111f4f19e73a279a7d3c`. The bridge receives TOML in
+memory and uses the same LGPL-3.0 terms. x86_64 is reserved for temporary
+simulator builds and is blocked from the release package.
+
 ## Interface design (Miuix)
 
 Miuix (https://github.com/compose-miuix-ui/miuix), Copyright 2025-2026,

@@ -28,6 +28,7 @@ signing-credential.xml
 *signing*.properties
 /android-live-test.png
 /release/
+/native/easytier-ohos/build-output/
 /ZV-Android/app/libs/
 /native/bilicore/*.exe
 /coverage/

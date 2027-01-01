@@ -10,10 +10,13 @@ import './mobile/appearance.css'
 import './mobile/design.css'
 import './mobile/miuix/index.css'
 
-useAuthStore.setState({ autoLoginStatus: 'idle', authResolved: false })
+function bootstrap() {
+  useAuthStore.setState({ autoLoginStatus: 'idle', authResolved: false })
+  ReactDOM.createRoot(document.getElementById('root')!).render(
+    <React.StrictMode>
+      <HashRouter><App /></HashRouter>
+    </React.StrictMode>,
+  )
+}
 
-ReactDOM.createRoot(document.getElementById('root')!).render(
-  <React.StrictMode>
-    <HashRouter><App /></HashRouter>
-  </React.StrictMode>,
-)
+bootstrap()

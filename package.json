@@ -23,7 +23,8 @@
     "test:batch3": "node --experimental-strip-types --test scripts/batch3-fixes.test.mjs",
     "test:live": "node --experimental-vm-modules --test scripts/bilibili-live.test.mjs",
     "test:upstream": "node --import ./scripts/register-ts-tests.mjs --experimental-strip-types --experimental-vm-modules --test scripts/anime-aggregation.test.mjs src/upstream/modules/subtitles/__tests__/mkv-sparse-duration.test.ts",
-    "test:packaging": "node --experimental-vm-modules --test scripts/web-resource-packaging.test.mjs",
+    "test:packaging": "node --experimental-vm-modules --test scripts/web-resource-packaging.test.mjs scripts/harmony-abi.test.mjs",
+    "test:harmony": "node --experimental-vm-modules --test scripts/easytier-harmony.test.mjs scripts/harmony-session-persistence.test.mjs scripts/harmony-mesh-runtime.test.mjs scripts/harmony-abi.test.mjs",
     "test:playsvideo": "node --experimental-vm-modules --test scripts/playsvideo-*.test.mjs"
   },
   "dependencies": {

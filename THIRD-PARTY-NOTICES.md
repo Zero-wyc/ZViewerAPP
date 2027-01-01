@@ -48,6 +48,17 @@ full license text is included at `public/licenses/EasyTier-LGPL-3.0.txt`.
 The packaged files are `libeasytier_core.so` and `libeasytier_cli.so` under
 `ZV-Android/app/src/main/jniLibs/arm64-v8a`.
 
+
+The HarmonyOS guest uses the same LGPL-3.0 EasyTier family through the
+in-memory N-API bridge `libzvmesh.so`, packaged under
+`ZV-HarmonyOS/entry/libs/arm64-v8a`. The matching source and build recipe are
+kept in `native/easytier-ohos/bridge` and `scripts/build-easytier-ohos.ps1`.
+They pin EasyTier v2.7.2 at commit
+`2d5d1c9ee8538dbed4e3111f4f19e73a279a7d3c` and describe how to rebuild and
+replace the library. The HarmonyOS release package is ARM64 only. An x86_64
+copy may be produced in the ignored build output for simulator testing and is
+blocked from the release source and HAP by the packaging check.
+
 ## Android native WebRTC
 
 The experimental Android screen-sharing sender uses `io.github.webrtc-sdk:android:144.7559.15`.

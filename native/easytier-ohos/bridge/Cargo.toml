@@ -1,0 +1,24 @@
+[package]
+name = "zvmesh"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+easytier = { path = "../easytier", default-features = false, features = ["dhcp-ipv4", "smoltcp", "socks5", "ring-crypto", "endpoint-discovery", "websocket"] }
+easytier-core = { path = "../easytier-core", default-features = false, features = ["proxy-packet"] }
+serde_json = "1"
+toml = "1"
+tokio = { version = "1", features = ["rt-multi-thread", "time", "net"] }
+
+[profile.release]
+opt-level = "s"
+strip = "symbols"
+panic = "unwind"
+
+# The pinned EasyTier source is also a Cargo workspace. Keep this copied bridge
+# as its own package so the repository build script can compile it from a
+# temporary checkout without changing upstream workspace membership.
+[workspace]

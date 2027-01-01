@@ -1,5 +1,14 @@
 # Android 客户端维护文档
 
+## 2027-01-01 鸿蒙组网返工同步记录
+
+- 鸿蒙端不再保留未经证实的第二份登录令牌。`30fcd6d^` 没有 `MobileSessionStore`，计划记录的 A4a、A6a、A6b 已通过，加入原生会话存储后 A1 仍失败。初次 `hdc list targets` 返回 `[Empty]`，启动本机模拟器后目标为 `127.0.0.1:5555`，但最终 arm64 HAP 因设备 ABI 不匹配无法安装，所以 `ZV_FLUSH_MS=0` 与 `ZV_FLUSH_MS=8000` 的真实设备对照未覆盖。结论是鸿蒙登录继续使用网页 `localStorage` 单一会话源。
+- 鸿蒙 EasyTier bridge 的源码、版本提交号和可复现构建脚本已纳入 `native/easytier-ohos/` 与 `scripts/build-easytier-ohos.ps1`。构建固定到 EasyTier v2.7.2 提交 `2d5d1c9ee8538dbed4e3111f4f19e73a279a7d3c`，不包含本机路径、缓存或账户信息。
+- 鸿蒙节点过滤已与 Android 的逐个过滤规则对齐，支持方括号 IPv6，并统一网络名和密钥的空白处理。核心纯逻辑现在由运行时测试覆盖。
+- 鸿蒙服务在 `dispose()` 后可由新的 Ability 调用 `revive()` 恢复。缺少原生库时只关闭组网能力，登录仍走原地址。
+- 正式 HAP ABI 检查已加入 `test:packaging`。ARM64 库必须存在，x86_64 库会触发失败。鸿蒙原生库压缩保持关闭，因为压缩收益虽然明显，当前支持范围内还没有完成加载和后台恢复的设备证明。
+- 最终 HAP 构建成功，包内只含 `libs/arm64-v8a/libzvmesh.so`。模拟器安装原始错误为 `install parse native so failed` 和 ABI 不匹配。未把模拟器 x86_64 临时库纳入发布源码。
+
 维护入口：[当前基线](#当前维护基线2026-12-31) · [架构源码](#架构与源码入口) · [构建与清理](#构建发布与清理) · [历史记录](#历史版本记录)
 
 ## 当前维护基线（2026-12-31）
