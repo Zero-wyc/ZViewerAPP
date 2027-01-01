@@ -1018,7 +1018,7 @@ TypeScript/Vite、Android Debug APK 与 HarmonyOS 未签名 Debug HAP 构建通�
 | 检查 | 结果与边界 |
 | --- | --- |
 | TypeScript | `npm run typecheck` 通过 |
-| UI 回归 | `npm run test:miuix:round7` 4/4 通过，字体、图标、静音、字幕和弹幕专项 13/13 通过 |
+| UI 回归 | `npm run test:miuix:round7` 4/4 通过，字体、字幕和音乐页面组合专项 12/12 通过 |
 | 维护回归 | `npm run test:maintenance` 309/309 通过 |
 | Web 与 Android 同步 | `npm run android:sync` 通过，包内网页资源来自本轮最新 Vite 输出 |
 | HarmonyOS Web 同步 | `npm run harmony:web` 通过，42/48 个网页资源完成压缩同步 |
@@ -1027,3 +1027,4 @@ TypeScript/Vite、Android Debug APK 与 HarmonyOS 未签名 Debug HAP 构建通�
 | 发布安全扫描 | 已确认跟踪源码和两个安装包均不包含 `Agents.md` 或本轮已知账户凭据 |
 
 本轮未启动 iOS，未连接 NAS，未推送远端，也未发布 GitHub Release。当前没有 Android ADB 或 HarmonyOS ARM64 真机视觉证据。HarmonyOS HAP 未签名，需要有效签名后才能安装。Android 和 HarmonyOS 的布局、全屏图标边缘、系统字体回退、字幕裁切与低分辨率弹幕密度仍需在实体设备上确认。ArkWeb 相关警告为既有项目告警，本轮构建未因这些告警失败。
+
