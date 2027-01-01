@@ -1026,4 +1026,10 @@ TypeScript/Vite、Android Debug APK 与 HarmonyOS 未签名 Debug HAP 构建通�
 - `npm run build`：TypeScript 与 Vite 生产构建通过。构建仍报告上游 dash.js CommonJS 警告、chunk 体积提示和 playsvideo 动态导入提示，未阻断构建。
 
 本轮未启动 iOS、未连接 NAS、未推送远端。安卓和鸿蒙维护文档仅记录源码、测试和构建结果，尚未宣称实体设备视觉验收完成。需要在 Android WebView 109 和 HarmonyOS ArkWeb 上分别检查浅色、深色、背景图、横屏控制栏、投屏房主表单、语音成员列表、720px 左右平板两栏比例，以及 360px 宽和 1.3 倍系统字体下的溢出风险。
+
+## 2027-01-01 最终门禁与当前 Debug 安装包
+
+- 当前本地分支 `dev/miuix-ui` 的 HEAD 为 `b00d2b1`。`test:batch3` 9/9、`test:music:miuix` 3/3、`test:harmony` 16/16、`test:packaging` 12/12、`test:connection` 19/19、`test:maintenance` 309/309、`test:alignment` 204/204、`test:piik` 80/80、`test:upstream` 6/6、`test:music:toolbar` 8/8、`test:bilibili` 98/98、`test:playsvideo` 3/3 全部通过。`npm run typecheck`、`npm run build`、`npm run android:sync`、`npm run harmony:web` 也通过。
+- Android Debug APK 由 `ZV-Android/gradlew.bat assembleDebug --no-daemon` 生成：`ZV-Android/app/build/outputs/apk/debug/app-debug.apk`，62,487,039 字节，SHA-256 `44019E093C98A2A004060197310DEAAC8A33D29EB6F7A9D64694857702F1072B`。
+- 当前无 Android ADB 设备，未完成 Android 安装和界面验收。未启动 iOS、未连接 NAS、未推送远端。
 </details>

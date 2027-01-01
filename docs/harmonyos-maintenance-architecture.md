@@ -986,4 +986,10 @@ TypeScript/Vite、Android Debug APK 与 HarmonyOS 未签名 Debug HAP 构建通�
 - `npm run build`：TypeScript 与 Vite 生产构建通过。构建仍报告上游 dash.js CommonJS 警告、chunk 体积提示和 playsvideo 动态导入提示，未阻断构建。
 
 本轮未启动 iOS、未连接 NAS、未推送远端。安卓和鸿蒙维护文档仅记录源码、测试和构建结果，尚未宣称实体设备视觉验收完成。需要在 Android WebView 109 和 HarmonyOS ArkWeb 上分别检查浅色、深色、背景图、横屏控制栏、投屏房主表单、语音成员列表、720px 左右平板两栏比例，以及 360px 宽和 1.3 倍系统字体下的溢出风险。
+
+## 2027-01-01 最终门禁与当前 Debug HAP
+
+- 当前本地分支 `dev/miuix-ui` 的 HEAD 为 `b00d2b1`。`test:batch3` 9/9、`test:music:miuix` 3/3、`test:harmony` 16/16、`test:packaging` 12/12、`test:connection` 19/19、`test:maintenance` 309/309、`test:alignment` 204/204、`test:piik` 80/80、`test:upstream` 6/6、`test:music:toolbar` 8/8、`test:bilibili` 98/98、`test:playsvideo` 3/3 全部通过。`npm run typecheck`、`npm run build`、`npm run android:sync`、`npm run harmony:web` 也通过。
+- HarmonyOS unsigned Debug HAP 由 Hvigor `assembleHap` 生成：`ZV-HarmonyOS/entry/build/default/outputs/default/entry-default-unsigned.hap`，35,596,863 字节，SHA-256 `3CF41B1F812AC153C5A26103407E74CEBC41D5C025A171CD1B53E858BAF6FD51`。包内原生库只有 `libs/arm64-v8a/libzvmesh.so`，未配置签名。
+- 当前 HDC 目标为 `127.0.0.1:5555`，`uname -m` 为 `x86_64`。该最终 ARM64 HAP 安装被系统以 `install parse native so failed` 和 ABI 不匹配拒绝，因此没有宣称 HarmonyOS 设备 UI、组网、前后台或后台音频验收。需要 ARM64 真机或匹配架构的设备继续验收。
 </details>
