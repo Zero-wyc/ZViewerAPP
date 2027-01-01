@@ -13,6 +13,7 @@ function clamp(value: number, min: number, max: number): number {
 export function resolveDanmakuDensity(input: {
   requestedDensity: number
   displayArea: number
+  containerWidth?: number
 }): number {
   const requested = clamp(
     Number.isFinite(input.requestedDensity) ? input.requestedDensity : 1,
@@ -24,7 +25,10 @@ export function resolveDanmakuDensity(input: {
     DANMAKU_DISPLAY_AREA_MIN,
     DANMAKU_DISPLAY_AREA_MAX
   )
-  return requested * Math.sqrt(displayArea)
+  const widthFactor = input.containerWidth && input.containerWidth > 0
+    ? Math.max(0.5, Math.min(1, input.containerWidth / 720))
+    : 1
+  return requested * Math.sqrt(displayArea) * widthFactor
 }
 
 /** Find the first item whose effective timestamp is inside a render window. */

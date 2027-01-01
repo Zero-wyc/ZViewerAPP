@@ -74,6 +74,7 @@ import type {
 } from '../utils/biliRegionFilter'
 import { cn } from '@/lib/utils'
 import { NcmSearchModal } from '../components/NcmSearchModal'
+import { Icon } from '../../../../mobile/miuix/ui'
 
 /** 子页标识（custom = 用户通过链接添加的自定义栏目） */
 type BiliTab = 'region' | 'fav' | 'custom'
@@ -1768,7 +1769,7 @@ export function MusicBilibiliPage({
   }, [searchLikeMode, randomVirtualPage])
 
   return (
-    <div className="mx-root miuix-music-page flex min-h-full flex-col px-6 pb-32 pt-6 md:px-8 max-md:px-4 max-md:pb-[calc(112px+env(safe-area-inset-bottom))] max-md:pt-4" data-miuix-music-page="bilibili">
+    <div className="mx-root miuix-music-page flex min-h-full flex-col px-6 pb-32 pt-6 md:px-8 max-md:px-4 max-md:pb-[calc(112px+env(safe-area-inset-bottom))] max-md:pt-2" data-miuix-music-page="bilibili">
       <div className="bili-page-tabs">
         <div className="bili-page-tab-list flex min-w-0 items-center gap-3 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           {(
@@ -2051,7 +2052,7 @@ export function MusicBilibiliPage({
                     <span
                       key={`m-tag-${label}`}
                       className={cn(
-                        'flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full py-1 pl-3 pr-1.5 text-[15px] font-bold transition-opacity',
+                        'bili-region-chip flex shrink-0 items-center gap-2 whitespace-nowrap rounded-full py-1 pl-4 pr-2.5 text-[15px] font-bold transition-opacity',
                         regionTag?.name === tagName
                           ? 'text-[var(--md-sys-color-surface)]'
                           : 'text-[var(--md-sys-color-on-surface)]'
@@ -2110,7 +2111,7 @@ export function MusicBilibiliPage({
                             <button
                               type="button"
                               onClick={() => setTagRulesEditName(entry.name)}
-                              className="rounded-full px-1.5 py-0.5 text-[12px] font-bold transition-opacity hover:opacity-70 max-md:px-2 max-md:py-1"
+                              className="bili-region-chip-action rounded-full px-1.5 py-0.5 text-[12px] font-bold transition-opacity hover:opacity-70 max-md:px-2 max-md:py-1"
                               style={{
                                 backgroundColor:
                                   'color-mix(in srgb, var(--md-sys-color-on-surface) 15%, transparent)',
@@ -2125,7 +2126,7 @@ export function MusicBilibiliPage({
                               onClick={() =>
                                 setCategoryBlockEditName(entry.name)
                               }
-                              className="rounded-full px-1.5 py-0.5 text-[12px] font-bold transition-opacity hover:opacity-70 max-md:px-2 max-md:py-1"
+                              className="bili-region-chip-action rounded-full px-1.5 py-0.5 text-[12px] font-bold transition-opacity hover:opacity-70 max-md:px-2 max-md:py-1"
                               style={{
                                 backgroundColor:
                                   'color-mix(in srgb, var(--md-sys-color-on-surface) 15%, transparent)',

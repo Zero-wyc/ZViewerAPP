@@ -79,7 +79,7 @@ export default function MobileScreenShareHost({ socket, roomId, streamPush, room
     </header>
     {streamPush ? <Card className="mx-share-message"><Icon name="monitor" /><p>当前房间使用 OBS 推流，请在电脑推流软件中开始。</p></Card> : <>
       <Card className="mx-share-status" role="status" aria-live="polite">
-        <span className="mobile-screen-share-symbol" aria-hidden="true"><Icon name={snapshot.state === 'paused' ? 'pause_f' : 'monitor'} /></span>
+        <span className="mobile-screen-share-symbol" aria-hidden="true"><Icon name={snapshot.state === 'requesting-permission' ? 'shield' : snapshot.state === 'paused' ? 'pause_f' : 'monitor'} /></span>
         <div className="mobile-screen-share-status-copy"><strong>{labels[snapshot.state]}</strong><span>{running || busy ? transportLabels[snapshot.transport] : '开始后，房间观众就能看到你的屏幕'}</span></div>
         <span className="mobile-screen-share-viewers"><Icon name="group_f" /><span><strong>{roomViewerCount}</strong> 位成员</span></span>
       </Card>

@@ -160,7 +160,10 @@ export class DanmakuEngineAdapter {
       fontSize: `${size}px`,
       fontFamily: this.advanced.fontFamily,
       fontWeight: '500',
+      lineHeight: '1.2',
       whiteSpace: 'nowrap',
+      overflow: 'visible',
+      boxSizing: 'border-box',
     } as Partial<CSSStyleDeclaration>
 
     if (this.advanced.strokeWidth > 0) {
@@ -353,7 +356,7 @@ export class DanmakuEngineAdapter {
   }
 
   setDisplayArea(displayArea: number): void {
-    this.displayArea = displayArea
+    this.displayArea = Math.max(0.25, Math.min(1, displayArea))
     this.updateEffectiveDensity()
   }
 
@@ -444,6 +447,7 @@ export class DanmakuEngineAdapter {
     this.densityRatio = resolveDanmakuDensity({
       requestedDensity: this.requestedDensity,
       displayArea: this.displayArea,
+      containerWidth: this.containerWidth,
     })
   }
 

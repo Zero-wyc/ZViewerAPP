@@ -213,7 +213,7 @@ export const COMMENTS_STYLE = `
   backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
   color: var(--ac-ink);
-  font-family: 'Bender-Bold', 'SourceHanSansCN-Bold', sans-serif;
+  font-family: var(--zv-font-family);
 }
 html.dark .arknights-comments {
   --ac-border: rgba(255, 255, 255, 0.85);

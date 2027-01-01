@@ -1046,3 +1046,24 @@ TypeScript/Vite、Android Debug APK 与 HarmonyOS 未签名 Debug HAP 构建通�
 - Android Debug APK 由 `ZV-Android/gradlew.bat assembleDebug --no-daemon` 生成：`ZV-Android/app/build/outputs/apk/debug/app-debug.apk`，62,487,039 字节，SHA-256 `44019E093C98A2A004060197310DEAAC8A33D29EB6F7A9D64694857702F1072B`。
 - 当前无 Android ADB 设备，未完成 Android 安装和界面验收。未启动 iOS、未连接 NAS、未推送远端。
 </details>
+
+## 2027-01-01 Miuix 第 7 批界面收尾与 Debug 包
+
+本轮在 `dev/miuix-ui` 完成用户反馈对应的播放器、字幕、弹幕、音乐页和房间图标收尾。音量键只保留静音与取消静音，移除独立音量弹层。全局界面字体统一使用项目内置的 HarmonyOS Sans SC，弹幕按钮改用共享矢量图标。全屏控制栏继续使用统一的 Miuix 图标和固定按钮尺寸。B站区域标签补足选中背景和操作按钮的覆盖范围，音乐页顶部留白与导航图标尺寸重新调整。
+
+字幕播放中使用 `requestAnimationFrame` 更新，暂停与 seek 保留事件更新，字幕位置为字形和描边预留安全边缘。弹幕密度根据显示区域和容器宽度动态降低，画面缩小时不会继续维持过密布局。房间顶栏连接状态使用麦克风图标，静音时切换为 `mic_off`，未连接时使用耳机图标。屏幕共享等待系统授权时使用盾牌图标，房间设置使用齿轮图标。
+
+### 本轮验证与包体
+
+| 检查 | 结果与边界 |
+| --- | --- |
+| TypeScript | `npm run typecheck` 通过 |
+| UI 回归 | `npm run test:miuix:round7` 4/4 通过，字体、图标、静音、字幕和弹幕专项 13/13 通过 |
+| 维护回归 | `npm run test:maintenance` 309/309 通过 |
+| Web 与 Android 同步 | `npm run android:sync` 通过，包内网页资源来自本轮最新 Vite 输出 |
+| HarmonyOS Web 同步 | `npm run harmony:web` 通过，42/48 个网页资源完成压缩同步 |
+| Android Debug APK | `release/miuix-ui-20270101/ZViewer-Android-2.7.9-miuix-ui-debug.apk`，62,487,039 字节，`com.zviewer.mobile.debug`，versionCode 279，SHA-256 见同目录 `SHA256SUMS.txt` |
+| HarmonyOS Debug HAP | `release/miuix-ui-20270101/ZViewer-HarmonyOS-2.7.9-miuix-ui-debug-unsigned.hap`，35,597,260 字节，versionCode 279，unsigned，SHA-256 见同目录 `SHA256SUMS.txt` |
+| 发布安全扫描 | 已确认跟踪源码和两个安装包均不包含 `Agents.md` 或本轮已知账户凭据 |
+
+本轮未启动 iOS，未连接 NAS，未推送远端，也未发布 GitHub Release。当前没有 Android ADB 或 HarmonyOS ARM64 真机视觉证据。HarmonyOS HAP 未签名，需要有效签名后才能安装。Android 和 HarmonyOS 的布局、全屏图标边缘、系统字体回退、字幕裁切与低分辨率弹幕密度仍需在实体设备上确认。

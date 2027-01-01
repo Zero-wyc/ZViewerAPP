@@ -938,6 +938,19 @@ html[data-ui="miuix"] .music-app-shell .music-top-nav {
   background: transparent;
   color: var(--mx-text);
 }
+
+/* MobileRoom already owns the status-bar inset. Keeping another safe-area
+   inset here leaves a large empty band above the music navigation. */
+.app-shell-room .music-app-shell .music-top-nav {
+  min-height: 52px;
+  height: 52px;
+  padding: 0 8px;
+  gap: 6px;
+}
+.app-shell-room .music-app-shell :is(.music-nav-icon, .music-chat-button) {
+  width: 40px;
+  height: 40px;
+}
 html[data-ui="miuix"] .music-app-shell .music-nav-icon,
 html[data-ui="miuix"] .music-app-shell .music-chat-button {
   width: 44px;

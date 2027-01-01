@@ -134,7 +134,7 @@ export const AnnotationLayer = forwardRef<
 
     if (stroke.type === 'text' && stroke.text) {
       const fontSize = Math.max(14, (stroke.width ?? 3) * 5)
-      ctx.font = `${fontSize}px sans-serif`
+      ctx.font = `${fontSize}px HarmonyOS Sans SC`
       ctx.fillText(stroke.text, (stroke.x ?? 0) * w, (stroke.y ?? 0) * h)
     } else if (stroke.points && stroke.points.length > 1) {
       ctx.beginPath()

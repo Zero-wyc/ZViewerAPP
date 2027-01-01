@@ -16,6 +16,7 @@ interface VoiceChatPanelProps {
   embedded?: boolean
   onConnectionChange?: (joined: boolean) => void
   onAudioSessionChange?: (active: boolean) => void
+  onMicStateChange?: (enabled: boolean) => void
   visible?: boolean
 }
 
@@ -27,6 +28,7 @@ export function VoiceChatPanel({
   embedded = false,
   onConnectionChange,
   onAudioSessionChange,
+  onMicStateChange,
   visible = true,
 }: VoiceChatPanelProps) {
   const [expanded, setExpanded] = useState(false)
@@ -63,6 +65,7 @@ export function VoiceChatPanel({
 
   useEffect(() => { onConnectionChange?.(joined) }, [joined, onConnectionChange])
   useEffect(() => { onAudioSessionChange?.(joining || joined) }, [joining, joined, onAudioSessionChange])
+  useEffect(() => { onMicStateChange?.(joined && micEnabled) }, [joined, micEnabled, onMicStateChange])
   useEffect(() => () => { onAudioSessionChange?.(false) }, [onAudioSessionChange])
 
   if (!roomId || !visible) return null

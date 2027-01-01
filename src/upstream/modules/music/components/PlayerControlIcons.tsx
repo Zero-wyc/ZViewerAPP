@@ -229,7 +229,7 @@ export function DanmakuTvIcon({
         stroke="none"
         fontSize="10"
         fontWeight="600"
-        fontFamily="system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"
+        fontFamily="var(--zv-font-family)"
       >
         弹
       </text>

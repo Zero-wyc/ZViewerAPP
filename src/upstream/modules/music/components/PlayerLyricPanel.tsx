@@ -692,7 +692,7 @@ export function PlayerLyricPanel({
           className="music-quality-label pointer-events-none absolute bottom-[max(2.4vh,16px)] right-[max(2.2vh,12px)] z-[6] text-[max(1.5vh,10px)] leading-none tracking-wide"
           style={{
             color: 'var(--md-sys-color-on-surface)',
-            fontFamily: "'Bender-Bold', 'SourceHanSansCN-Bold', sans-serif",
+            fontFamily: 'var(--zv-font-family)',
           }}
         >
           {qualityLabel}

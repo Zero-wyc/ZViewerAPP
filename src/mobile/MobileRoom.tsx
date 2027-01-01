@@ -75,6 +75,7 @@ export default function MobileRoom({ roomId, onLeave }: { roomId: string; onLeav
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [voiceOpen, setVoiceOpen] = useState(false)
   const [voiceJoined, setVoiceJoined] = useState(false)
+  const [voiceMicEnabled, setVoiceMicEnabled] = useState(false)
   const [voiceAudioActive, setVoiceAudioActive] = useState(false)
   const [voiceAvailable, setVoiceAvailable] = useState(false)
   const [fullscreen, setFullscreen] = useState(false)
@@ -145,6 +146,7 @@ export default function MobileRoom({ roomId, onLeave }: { roomId: string; onLeav
       setVoiceAvailable(false)
       setVoiceOpen(false)
       setVoiceJoined(false)
+      setVoiceMicEnabled(false)
     }
   }, [room.phase])
 
@@ -255,8 +257,8 @@ export default function MobileRoom({ roomId, onLeave }: { roomId: string; onLeav
         <IconBtn icon="arrow_back" label="离开房间" onClick={() => setLeaveOpen(true)} />
         <div className="mobile-room-title"><strong>{name || roomId}</strong><span>{role}，{music ? '一起听' : mode === 'screen-share' ? '投屏' : '一起看'}</span></div>
         {ready && <ScreenOrientationButton className="mx-iconbtn mobile-orientation-button" />}
-        {ready && showVoiceChatButton && <IconBtn icon="headphones_f" label="语音聊天" className={`mobile-voice-trigger ${voiceJoined ? 'is-connected' : ''}`} title={voiceJoined ? '语音已连接' : '语音聊天'} aria-expanded={voiceOpen} onClick={() => setVoiceOpen(value => !value)} />}
-        <IconBtn icon="group_f" label="房间设置" onClick={() => setSettingsOpen(true)} />
+        {ready && showVoiceChatButton && <IconBtn icon={voiceJoined ? (voiceMicEnabled ? 'mic' : 'mic_off') : 'headphones_f'} label="语音聊天" className={`mobile-voice-trigger ${voiceJoined ? 'is-connected' : ''}`} title={voiceJoined ? (voiceMicEnabled ? '语音已连接' : '语音已静音') : '语音聊天'} aria-expanded={voiceOpen} onClick={() => setVoiceOpen(value => !value)} />}
+        <IconBtn icon="settings_f" label="房间设置" onClick={() => setSettingsOpen(true)} />
       </header>
       {(!ready || music) && <div className="rm-notes mx-root">{notices}</div>}
       {!ready ? (
@@ -306,7 +308,7 @@ export default function MobileRoom({ roomId, onLeave }: { roomId: string; onLeav
         <div className="mobile-voice-heading"><strong>房间语音</strong><button className="icon-button" aria-label="收起语音面板" title="收起语音面板" onClick={() => setVoiceOpen(false)}><Icon name="close" /></button></div>
         <VoiceChatPanel embedded socket={socket} roomId={roomId} username={displayName}
           canManageVoice={room.isHost || permissions.isModerator} onConnectionChange={setVoiceJoined}
-          onAudioSessionChange={setVoiceAudioActive} />
+          onAudioSessionChange={setVoiceAudioActive} onMicStateChange={setVoiceMicEnabled} />
       </section>}
       <MoviePushPanel isHost={canAdd} open={addOpen && canAdd && room.phase === 'ready'} onClose={() => setAddOpen(false)} />
       <Modal variant="sheet" keepMounted open={settingsOpen} title="房间" onClose={() => setSettingsOpen(false)} footer={null}>

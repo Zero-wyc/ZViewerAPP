@@ -1124,7 +1124,7 @@ export function MusicMyPage({ socket, roomId, canManage }: MusicMyPageProps) {
   // ===== 页面骨架（Hydrogen 内滚架构：页面不滚，左栏 / 右区各自内滚）。
   //      手机端两视图切换：无详情只显示库列表全宽，有详情只显示详情全宽 =====
   return (
-    <div className="mx-root miuix-music-page flex h-full min-h-0 px-6 pt-6 md:px-8 max-md:px-3 max-md:pt-3" data-miuix-music-page="mymusic">
+    <div className="mx-root miuix-music-page flex h-full min-h-0 px-6 pt-6 md:px-8 max-md:px-3 max-md:pt-1" data-miuix-music-page="mymusic">
       {/* ===== 左侧栏（Hydrogen .music-library：宽 262px，静态布局无 sticky；
           手机端全宽，打开详情时隐藏让位） ===== */}
       <div

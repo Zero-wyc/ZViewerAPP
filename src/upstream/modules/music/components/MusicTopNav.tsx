@@ -33,18 +33,7 @@ import {
   useRef,
   useState,
 } from 'react'
-import {
-  ChevronDown,
-  FoldVertical,
-  LogIn,
-  LogOut,
-  MessageCircle,
-  Search,
-  Settings,
-  UnfoldVertical,
-  User,
-  X,
-} from 'lucide-react'
+import { LogIn, LogOut } from 'lucide-react'
 import { apiGet, apiPost } from '../musicApi'
 import { useMusicStore } from '../store'
 import { useMusicSettingsStore } from '../store-settings'
@@ -59,6 +48,7 @@ import { cn } from '@/lib/utils'
 import { ncmVipLabel } from '../hooks/useNcmLogin'
 import { MusicCookieModal } from './MusicCookieModal'
 import { isGlobalAppearanceRuntime } from '../../../../platform/runtime'
+import { Icon } from '../../../../mobile/miuix/ui'
 
 /** 菜单内「房间模式」分组的注入状态（由 MusicAppShell 透传） */
 export interface RoomModeMenuState {
@@ -549,7 +539,7 @@ export function MusicTopNav({ isHost, roomModeMenu, onOpenChat, chatUnread = 0, 
         onClick={onOpenChat}
         title="房间聊天"
       >
-        <MessageCircle className="h-5 w-5" />
+        <Icon name="comment_f" className="h-5 w-5" />
       </button>
       {/* ===== 宽屏：常驻搜索框，背景增加不透明度；不依赖悬停。
           外层与账户区对称；中等宽度收窄，大屏聚焦时 220→260px 加宽。
@@ -616,10 +606,7 @@ export function MusicTopNav({ isHost, roomModeMenu, onOpenChat, chatUnread = 0, 
           aria-label="搜索音乐"
           title="搜索音乐"
         >
-          <Search
-            className="h-5 w-5"
-            style={{ color: 'var(--md-sys-color-on-surface)' }}
-          />
+          <Icon name="search" className="h-5 w-5" />
         </button>
       )}
 
@@ -687,10 +674,7 @@ export function MusicTopNav({ isHost, roomModeMenu, onOpenChat, chatUnread = 0, 
             }}
             aria-label="关闭搜索"
           >
-            <X
-              className="h-5 w-5"
-              style={{ color: 'var(--md-sys-color-on-surface)' }}
-            />
+            <Icon name="close" className="h-5 w-5" />
           </button>
           {focused && page !== 'bilibili' && assistPanel}
         </div>
@@ -747,7 +731,8 @@ export function MusicTopNav({ isHost, roomModeMenu, onOpenChat, chatUnread = 0, 
                 aria-label="网易云音乐分区导航"
               >
                 网易云音乐
-                <ChevronDown
+                <Icon
+                  name="keyboard_arrow_down"
                   className={cn(
                     'h-4 w-4 transition-transform duration-200',
                     ncmMenuOpen && 'rotate-180'
@@ -840,7 +825,7 @@ export function MusicTopNav({ isHost, roomModeMenu, onOpenChat, chatUnread = 0, 
                           } as React.CSSProperties
                         }
                       >
-                        <UnfoldVertical className="h-4 w-4 text-[var(--md-sys-color-on-surface-variant)]" />
+                        <Icon name="unfold_more" className="h-4 w-4 text-[var(--md-sys-color-on-surface-variant)]" />
                         展开完整导航
                       </button>
                     </>
@@ -907,7 +892,7 @@ export function MusicTopNav({ isHost, roomModeMenu, onOpenChat, chatUnread = 0, 
               title="折叠导航：网易云分区合并为「网易云音乐」按钮"
               aria-label="折叠导航"
             >
-              <FoldVertical className="h-4 w-4" />
+              <Icon name="unfold_more" className="h-4 w-4" />
             </button>
           </>
         )}
@@ -946,10 +931,7 @@ export function MusicTopNav({ isHost, roomModeMenu, onOpenChat, chatUnread = 0, 
               className="h-full w-full object-cover"
             />
           ) : (
-            <User
-              className="h-5 w-5 translate-y-[1px]"
-              style={{ color: 'var(--md-sys-color-on-surface)' }}
-            />
+            <Icon name="account_circle_f" className="h-5 w-5 translate-y-[1px]" />
           )}
         </button>
 
@@ -990,10 +972,7 @@ export function MusicTopNav({ isHost, roomModeMenu, onOpenChat, chatUnread = 0, 
                       'color-mix(in srgb, var(--md-sys-color-on-surface) 12%, transparent)',
                   }}
                 >
-                  <User
-                    className="h-4 w-4"
-                    style={{ color: 'var(--md-sys-color-on-surface)' }}
-                  />
+                  <Icon name="account_circle_f" className="h-4 w-4" />
                 </span>
               )}
               <div className="min-w-0 flex-1">
@@ -1135,7 +1114,7 @@ export function MusicTopNav({ isHost, roomModeMenu, onOpenChat, chatUnread = 0, 
                 setPage('settings')
               }}
             >
-              <Settings className="h-4 w-4 text-[var(--md-sys-color-on-surface-variant)]" />
+              <Icon name="settings_f" className="h-4 w-4 text-[var(--md-sys-color-on-surface-variant)]" />
               设置
             </button>
             <button type="button" className="min-h-11 w-full rounded px-2.5 text-left text-sm hover:bg-[var(--md-sys-color-surface-container-highest)]" onClick={() => { setMenuOpen(false); setCookieModalOpen(true) }}>网易云 Cookie 登录 / 复制</button>

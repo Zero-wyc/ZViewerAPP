@@ -5,7 +5,7 @@
  * 直接用 HTML/CSS 渲染 ParsedCue[]，完整保留各字幕格式的位置/对齐/样式信息。
  *
  * 设计要点：
- * - 监听 video 的 timeupdate / seeked 事件，根据当前时间查找激活的 cue
+ * - 播放中用 requestAnimationFrame 检查时间，暂停和 seek 仍走事件更新
  * - 根据 cue.line / cue.position / cue.align 精确定位字幕
  * - 字号是「画面高度百分比」，按实际画面高度（扣黑边）换算成 px，
  *   各端占画面比例一致（换算见 modules/subtitles/render-metrics）
@@ -33,8 +33,6 @@ interface SubtitleOverlayProps {
   shadowBlur?: number // 阴影模糊半径（720p 基准 px，0~12），0 表示无阴影
   fontFamily?: string // CSS font-family，空串表示默认
 }
-
-const DEFAULT_SUBTITLE_FONT_FAMILY = 'var(--md-sys-font-family)'
 
 /** 计算字幕元素的 CSS transform */
 function getTransform(
@@ -153,7 +151,7 @@ export function SubtitleOverlay({
         }
       }
       // 仅当激活 cue 集合变化时更新 state
-      const key = active.map((c) => `${c.start}:${c.end}`).join('|')
+      const key = active.map((c) => `${c.start}:${c.end}:${c.text}`).join('|')
       if (key !== lastKeyRef.current) {
         lastKeyRef.current = key
         setActiveCues(active)
@@ -267,6 +265,7 @@ export function SubtitleOverlay({
               boxSizing: 'border-box',
               fontSize: `${metrics.fontSizePx}px`,
               lineHeight: '1.2',
+              fontWeight: 500,
               color: '#ffffff',
               backgroundColor: 'transparent',
               // 描边：paint-order 让描边画在填充之下，不侵蚀字形
@@ -285,7 +284,7 @@ export function SubtitleOverlay({
               whiteSpace: 'pre-wrap',
               overflowWrap: 'anywhere',
               padding: '0 0.35em',
-              fontFamily: fontFamily || DEFAULT_SUBTITLE_FONT_FAMILY,
+              fontFamily: fontFamily || 'var(--md-sys-font-family)',
             }}
           />
         )
