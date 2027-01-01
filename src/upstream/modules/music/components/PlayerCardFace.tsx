@@ -2,7 +2,7 @@
 import { message } from '@/components/ui/message'
 import type { HTMLAttributes } from 'react'
 import type { PointerEvent as ReactPointerEvent, RefObject } from 'react'
-import { Music, Repeat, Repeat1, Shuffle, AlignLeft, MessageCircle } from 'lucide-react'
+import { Music, Repeat, Repeat1, Shuffle, AlignLeft, MessageCircle, MessageSquare } from 'lucide-react'
 import type { PlayMode } from '../types'
 import { PLAY_MODE_META } from '../constants'
 import { cn } from '@/lib/utils'
@@ -57,6 +57,7 @@ export interface PlayerCardFaceProps {
   rightPanelMode: 0 | 1
   commentBadge: string
   onToggleCommentPanel: () => void
+  onToggleRoomChat?: () => void
   canControl: boolean
   isPlaying: boolean
   durationSec: number
@@ -102,6 +103,7 @@ export function PlayerCardFace({
   rightPanelMode,
   commentBadge,
   onToggleCommentPanel,
+  onToggleRoomChat,
   canControl,
   isPlaying,
   durationSec,
@@ -212,6 +214,9 @@ export function PlayerCardFace({
             </span>
           </div>
           <div className="music-player-song-actions">
+            {onToggleRoomChat && <button type="button" onClick={onToggleRoomChat} aria-label="打开房间聊天">
+              <MessageSquare size={23} />
+            </button>}
             {canLike && <button type="button" onClick={() => void onLike()}
               aria-label={liked ? '取消喜欢' : '喜欢这首歌'}
               style={{ color: liked ? 'var(--md-sys-color-error)' : 'var(--md-sys-color-on-surface)' }}>

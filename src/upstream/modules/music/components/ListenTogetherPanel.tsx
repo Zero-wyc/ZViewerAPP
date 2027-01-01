@@ -83,6 +83,8 @@ export interface ListenTogetherPanelProps {
   isWebFullscreen?: boolean
   /** 队列管理权限（房主/房管观众）；缺省按 isHost 判定 */
   canManage?: boolean
+  /** 房间实时聊天入口，歌曲评论仍由歌词页分段单独控制。 */
+  onToggleRoomChat?: () => void
 }
 
 export function ListenTogetherPanel({
@@ -92,6 +94,7 @@ export function ListenTogetherPanel({
   username,
   isWebFullscreen,
   canManage,
+  onToggleRoomChat,
 }: ListenTogetherPanelProps) {
   // 页面级集成：RoomPage/WatchPage 用 MusicPlayerProvider 包裹整个 RoomLayout，
   // 使主区域框架（MusicAppShell）与此完整播放器覆盖层共享同一引擎。
@@ -106,6 +109,7 @@ export function ListenTogetherPanel({
         isHost={isHost}
         isWebFullscreen={isWebFullscreen}
         canManage={canManage}
+        onToggleRoomChat={onToggleRoomChat}
       />
     )
   }
@@ -122,6 +126,7 @@ export function ListenTogetherPanel({
         isHost={isHost}
         isWebFullscreen={isWebFullscreen}
         canManage={canManage}
+        onToggleRoomChat={onToggleRoomChat}
       />
     </MusicPlayerProvider>
   )
@@ -133,6 +138,7 @@ function ListenTogetherInner({
   isHost,
   isWebFullscreen,
   canManage,
+  onToggleRoomChat,
 }: {
   socket: Socket | null
   roomId: string
@@ -140,6 +146,7 @@ function ListenTogetherInner({
   isWebFullscreen?: boolean
   /** 队列管理权限；缺省按 isHost 判定 */
   canManage?: boolean
+  onToggleRoomChat?: () => void
 }) {
   const {
     togglePlay,
@@ -759,6 +766,7 @@ function ListenTogetherInner({
               rightPanelMode={rightPanelMode}
               commentBadge={commentBadge}
               onToggleCommentPanel={toggleCommentPanel}
+              onToggleRoomChat={onToggleRoomChat}
               isHost={isHost}
               playMode={playMode}
               onTogglePlayMode={handleTogglePlayMode}

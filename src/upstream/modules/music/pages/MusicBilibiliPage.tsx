@@ -1768,7 +1768,7 @@ export function MusicBilibiliPage({
   }, [searchLikeMode, randomVirtualPage])
 
   return (
-    <div className="flex min-h-full flex-col px-6 pb-32 pt-6 md:px-8 max-md:px-4 max-md:pb-[calc(112px+env(safe-area-inset-bottom))] max-md:pt-4">
+    <div className="mx-root miuix-music-page flex min-h-full flex-col px-6 pb-32 pt-6 md:px-8 max-md:px-4 max-md:pb-[calc(112px+env(safe-area-inset-bottom))] max-md:pt-4" data-miuix-music-page="bilibili">
       <div className="bili-page-tabs">
         <div className="bili-page-tab-list flex min-w-0 items-center gap-3 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           {(

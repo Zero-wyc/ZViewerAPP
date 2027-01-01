@@ -39,6 +39,8 @@ import { useNcmLogin } from '../hooks/useNcmLogin'
 import { useCliAgent } from '@/hooks/useCliAgent'
 import { useMediaSessionSync } from '../hooks/useMediaSession'
 import { useMusicOverlayImmersive } from '../../../../mobile/useMusicOverlayImmersive'
+import { nextMusicChatUnread } from '../utils/chatUnread'
+import type { CommentItem } from '@/components/CommentPanel'
 import '../music-ui.css'
 
 export interface MusicAppShellProps {
@@ -146,6 +148,29 @@ function ShellInner({
   const setLoginModalOpen = useMusicStore((s) => s.setLoginModalOpen)
   // 带滑出动画的覆盖层关闭（0.5s 滑出后卸载）
   const closePlayerOverlay = useMusicStore((s) => s.closePlayerOverlay)
+  const [chatOpen, setChatOpen] = useState(false)
+  const [chatUnread, setChatUnread] = useState(0)
+
+  useEffect(() => {
+    setChatOpen(false)
+    setChatUnread(0)
+  }, [roomId])
+
+  const openChat = useCallback(() => {
+    setChatOpen(true)
+    setChatUnread(0)
+  }, [])
+
+  const toggleChat = useCallback(() => {
+    setChatOpen((open) => {
+      if (!open) setChatUnread(0)
+      return !open
+    })
+  }, [])
+
+  const handleNewComment = useCallback((comment: CommentItem) => {
+    setChatUnread((current) => nextMusicChatUnread(current, comment.username, username, chatOpen))
+  }, [chatOpen, username])
 
   // ===== 播放器覆盖层右上角收起按钮：触摸显形（3s 后隐藏） =====
   // 桌面保留触摸/悬停显形；移动客户端的全视口播放器由 music-ui.css
@@ -287,7 +312,8 @@ function ShellInner({
     // 高度用 100dvh：移动浏览器地址栏收展时 h-screen(100vh) 会造成底部
     // 播放条被遮挡/跳动；不支持的旧浏览器声明无效，回退 h-screen 类
     <div
-      className="music-app-shell relative flex h-screen min-w-0 flex-col overflow-hidden"
+      className="mx-root music-app-shell relative flex h-screen min-w-0 flex-col overflow-hidden"
+      data-miuix-listen-shell="true"
       style={
         {
           height: '100%',
@@ -343,7 +369,7 @@ function ShellInner({
       {/* ===== 顶部导航（模式切换滑块/标签注入右侧）。
           底板占满全屏（h-screen）：听模式下全局 Header 默认隐藏，顶栏位置
           由本导航填充；Header 经横条触发显示时以 fixed 悬浮覆盖，不推挤 ===== */}
-      <MusicTopNav isHost={isHost} roomModeMenu={roomModeMenu} />
+      <MusicTopNav isHost={isHost} roomModeMenu={roomModeMenu} onOpenChat={openChat} chatOpen={chatOpen} chatUnread={chatUnread} />
 
       {/* ===== 内容页（flex-1 滚动，多页切换；底部让位给悬浮播放条，
           手机端底距收窄并叠加 iOS 安全区） ===== */}
@@ -400,17 +426,23 @@ function ShellInner({
       {/* ===== 右侧悬浮工具坞（语音聊天 / 房间状态 / 流量统计）：默认仅显示
           一条右缘竖线，hover 滑出侧边栏（悬浮不挤压内容）；
           完整播放器覆盖层打开期间整坞卸载，保持沉浸 ===== */}
-      <div hidden={playerOverlayOpen || playerOverlayClosing}>
-        <MusicSideDock
-          commentsOnly={commentsOnlyDock}
-          showVoice={!voiceManagedExternally}
-          socket={socket}
-          roomId={roomId}
-          username={username}
-          isHost={isHost}
-          canManage={canManage}
-        />
-      </div>
+      {(!playerOverlayOpen || commentsOnlyDock) && (
+        <div>
+          <MusicSideDock
+            commentsOnly={commentsOnlyDock}
+            hideHandle={commentsOnlyDock}
+            open={commentsOnlyDock ? chatOpen : undefined}
+            onOpenChange={commentsOnlyDock ? setChatOpen : undefined}
+            onNewComment={commentsOnlyDock ? handleNewComment : undefined}
+            showVoice={!voiceManagedExternally}
+            socket={socket}
+            roomId={roomId}
+            username={username}
+            isHost={isHost}
+            canManage={canManage}
+          />
+        </div>
+      )}
 
       {/* ===== 完整播放器覆盖层（ListenTogetherPanel 复用外层引擎；
           整页从视口底部滑入 / 滑出，对应 Hydrogen .player 过渡） ===== */}
@@ -429,6 +461,7 @@ function ShellInner({
             isHost={isHost}
             username={username}
             canManage={canManage}
+            onToggleRoomChat={commentsOnlyDock ? toggleChat : undefined}
           />
 
         </div>

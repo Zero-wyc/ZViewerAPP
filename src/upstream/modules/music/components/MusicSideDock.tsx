@@ -17,7 +17,7 @@ import type { Socket } from 'socket.io-client'
 import { VoiceChatPanel } from '@/modules/voice-chat/components/VoiceChatPanel'
 import { TrafficPanel } from '@/modules/room/components/TrafficPanel'
 import { RoomInfoPanel } from '@/modules/room/components/RoomInfoPanel'
-import { CommentPanel } from '@/components/CommentPanel'
+import { CommentPanel, type CommentItem } from '@/components/CommentPanel'
 import { cn } from '@/lib/utils'
 import { useSystemSettingsStore } from '@/store/systemSettingsStore'
 
@@ -31,6 +31,13 @@ interface MusicSideDockProps {
   showVoice?: boolean
   /** 移动房间已有独立房间/语音入口，侧栏仅保留评论。 */
   commentsOnly?: boolean
+  /** Miuix 顶栏控制的聊天弹层状态。省略时保留旧侧栏的内部开关。 */
+  open?: boolean
+  onOpenChange?: (open: boolean) => void
+  /** 让外层在弹层关闭时统计未读消息，评论监听仍常驻。 */
+  onNewComment?: (comment: CommentItem) => void
+  /** 移动端使用顶栏入口时不再显示右缘竖线把手。 */
+  hideHandle?: boolean
 }
 
 /** 鼠标移出后的收起延迟：覆盖「把手 → 面板」之间的空隙移动与误滑出 */
@@ -44,8 +51,18 @@ export function MusicSideDock({
   canManage,
   showVoice = true,
   commentsOnly = false,
+  open: controlledOpen,
+  onOpenChange,
+  onNewComment,
+  hideHandle = false,
 }: MusicSideDockProps) {
-  const [open, setOpen] = useState(false)
+  const [internalOpen, setInternalOpen] = useState(false)
+  const open = controlledOpen ?? internalOpen
+  const setOpen = useCallback((value: boolean | ((previous: boolean) => boolean)) => {
+    const next = typeof value === 'function' ? value(open) : value
+    if (controlledOpen === undefined) setInternalOpen(next)
+    onOpenChange?.(next)
+  }, [controlledOpen, onOpenChange, open])
   const showVoiceChatButton = useSystemSettingsStore(state => state.showVoiceChatButton)
   const showTrafficPanel = useSystemSettingsStore(state => state.showTrafficPanel)
   const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -76,7 +93,7 @@ export function MusicSideDock({
   return (
     <>
       {/* 右缘竖线把手：默认态的唯一可见元素；hover 滑出侧边栏，点击切换（触屏兜底） */}
-      <button
+      {!hideHandle && <button
         type="button"
         aria-expanded={open}
         aria-label={commentsOnly ? (open ? '收起侧边评论' : '展开侧边评论') : (open ? '收起侧边工具栏' : '展开侧边工具栏')}
@@ -91,12 +108,13 @@ export function MusicSideDock({
         <span aria-hidden="true" className="pointer-events-none w-[5px] rounded-l-md max-md:w-2"
           style={{ backgroundColor: open ? 'var(--md-sys-color-primary)' : 'color-mix(in srgb, var(--md-sys-color-on-surface) 38%, transparent)' }}
         />
-      </button>
+      </button>}
 
       {/* 悬浮侧边栏：三面板纵向堆叠同时可见（各自高度上限 + 容器滚动兜底）。
           毛玻璃：半透明底 + backdrop 高斯模糊（移动端经 lt-blur-surface 降档 8px） */}
       <aside
         aria-hidden={!open}
+        data-miuix-chat-sheet={commentsOnly ? 'true' : undefined}
         onPointerEnter={(event) => { if (!commentsOnly && event.pointerType === 'mouse') handleEnter() }}
         onPointerLeave={(event) => { if (!commentsOnly && event.pointerType === 'mouse') handleLeave() }}
         className={cn(
@@ -117,6 +135,10 @@ export function MusicSideDock({
           boxShadow: '0 8px 28px color-mix(in srgb, var(--md-sys-color-shadow) 18%, transparent)',
         }}
       >
+        {commentsOnly && <header className="music-chat-sheet-header">
+          <strong>聊天</strong>
+          <button type="button" aria-label="关闭聊天" onClick={() => setOpen(false)}>×</button>
+        </header>}
         {/* 内容区：三面板纵向堆叠、常挂载（保持语音连接/房间监听）。
             side-dock-body：内嵌 glass-card 面板去白底只留分隔描边（见 index.css） */}
         <div className="side-dock-body zen-scroll flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto p-2">
@@ -139,6 +161,7 @@ export function MusicSideDock({
               roomId={roomId}
               commentsOnly
               allowDanmaku={false}
+              onNewComment={onNewComment}
             />
           </div>
           {/* 房间状态（成员/设置较多，内部滚动） */}

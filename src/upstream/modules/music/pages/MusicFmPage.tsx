@@ -583,7 +583,7 @@ export function MusicFmPage({ roomId, isHost }: MusicFmPageProps) {
 
   if (!loginStatus.loggedIn) {
     return (
-      <div className="flex min-h-full flex-col px-6 pb-32 pt-6 md:px-8">
+          <div className="mx-root miuix-music-page flex min-h-full flex-col px-6 pb-32 pt-6 md:px-8" data-miuix-music-page="fm">
         <PageBlockHeader titleEN="PERSONAL FM" titleCN="私人漫游" />
         <MusicLoginGate hint="登录后开启专属音乐漫游" />
       </div>
@@ -664,7 +664,7 @@ export function MusicFmPage({ roomId, isHost }: MusicFmPageProps) {
 
   return (
     // 手机端：外层留白收窄 + 底距叠加安全区（播放条悬浮让位不变）
-    <div className="flex min-h-full justify-center px-6 pb-[118px] pt-3 md:px-8 max-md:px-3 max-md:pb-[calc(96px+env(safe-area-inset-bottom))]">
+    <div className="mx-root miuix-music-page flex min-h-full justify-center px-6 pb-[118px] pt-3 md:px-8 max-md:px-3 max-md:pb-[calc(96px+env(safe-area-inset-bottom))]" data-miuix-music-page="fm">
       <style>{`${FM_LAYOUT_STYLE}${FM_INTRO_STYLE}`}</style>
       {/* ===== fm-panel 面板（半透明底 + 四角方块 + 开场动画；
           手机端内边距 34px 收窄为 16px） ===== */}

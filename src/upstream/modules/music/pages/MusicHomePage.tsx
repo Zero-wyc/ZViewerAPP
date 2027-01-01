@@ -212,7 +212,7 @@ export function MusicHomePage({
   const [bnBanner, setBnBanner] = useState<NcmBannerItem | null>(null)
 
   return (
-    <div className="music-home-page flex min-h-full flex-col">
+        <div className="mx-root miuix-music-page music-home-page flex min-h-full flex-col" data-miuix-music-page="home">
       <style>{BANNER_TIMER_STYLE}</style>
 
       {/* ===== page-header：Banner + 每日推荐 + 最新音乐（三卡横排；

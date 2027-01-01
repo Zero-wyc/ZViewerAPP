@@ -622,7 +622,7 @@ export function MusicCloudPage({
 
   if (!loginStatus.loggedIn) {
     return (
-      <div className="flex min-h-full flex-col px-6 pb-32 pt-6 md:px-8 max-md:px-4 max-md:pb-28 max-md:pt-4">
+      <div className="mx-root miuix-music-page flex min-h-full flex-col px-6 pb-32 pt-6 md:px-8 max-md:px-4 max-md:pb-28 max-md:pt-4" data-miuix-music-page="cloud">
         <MusicLoginGate hint="登录后查看网易云云盘歌曲" />
       </div>
     )
@@ -631,7 +631,7 @@ export function MusicCloudPage({
   return (
     // 桌面：定高双栏各自内滚；手机端改单列自然流（分类卡 → 上传框 → 文件列表
     // 依次堆叠，整页随 main 滚动，列表不再内部滚动）
-    <div className="flex h-[calc(100vh-190px)] min-h-[540px] w-full gap-8 px-6 pt-6 md:px-8 max-md:h-auto max-md:min-h-0 max-md:flex-col max-md:gap-5 max-md:px-4 max-md:pt-4">
+    <div className="mx-root miuix-music-page flex h-[calc(100vh-190px)] min-h-[540px] w-full gap-8 px-6 pt-6 md:px-8 max-md:h-auto max-md:min-h-0 max-md:flex-col max-md:gap-5 max-md:px-4 max-md:pt-4" data-miuix-music-page="cloud">
       {/* ==================== 左栏 ==================== */}
       <div className="flex w-[55%] min-w-[320px] max-w-[450px] shrink-0 flex-col max-md:w-full max-md:min-w-0 max-md:max-w-none">
         {/* 「我的云盘」标题（黑色小方块 tip + 标题） */}

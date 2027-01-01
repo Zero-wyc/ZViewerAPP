@@ -97,7 +97,7 @@ export function MusicSettingsPage() {
   }
 
   return (
-    <div className="music-settings-page">
+    <div className="mx-root miuix-music-page music-settings-page" data-miuix-music-page="settings">
       <header className="music-settings-header">
         <button type="button" onClick={() => setPage('home')} aria-label="返回">
           <ChevronLeft size={22} />
@@ -107,6 +107,7 @@ export function MusicSettingsPage() {
       <div className="music-settings-content zen-scroll">
         <h2>音乐</h2>
         <div className="mobile-settings-group">
+          <h3 className="music-settings-group-title">音质</h3>
           {/* 音质选择（Selector 9 档） */}
           <SettingOption name="音质选择">
             <Select
@@ -127,6 +128,7 @@ export function MusicSettingsPage() {
               }
             />
           </SettingOption>
+          <h3 className="music-settings-group-title">画面与歌词</h3>
           {/* 背景封面模糊（性能类：开启需确认） */}
           <SettingOption name="开启背景封面模糊">
             <Switch
@@ -182,6 +184,7 @@ export function MusicSettingsPage() {
               }
             />
           </SettingOption>
+          <h3 className="music-settings-group-title">播放</h3>
           {/* 歌曲无缝衔接（流量类：开启需确认） */}
           <SettingOption name="歌曲无缝衔接">
             <Switch
@@ -236,6 +239,7 @@ export function MusicSettingsPage() {
               }
             />
           </SettingOption>
+          <h3 className="music-settings-group-title">启动与搜索</h3>
           {/* 进入一起听默认页（创建/切换/离开房间重置后落到哪一页；
               应用刷新后的页面恢复优先于本设置） */}
           <SettingOption name="进入一起听默认页">
@@ -269,6 +273,7 @@ export function MusicSettingsPage() {
               }
             />
           </SettingOption>
+          <h3 className="music-settings-group-title">歌词字号</h3>
           <SettingOption name="歌词字体大小">
             <SettingNumberInput
               label="歌词字体大小"

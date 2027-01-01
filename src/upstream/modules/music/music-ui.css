@@ -908,3 +908,401 @@
 @media (prefers-reduced-motion:reduce) {
   .music-sheet-backdrop,.music-sheet-backdrop > .music-sheet { animation-duration:1ms!important; }
 }
+
+/* ========================================================================
+   ZViewer Miuix listen-together surface
+   The music module keeps its data, playback and network components in the
+   upstream tree. This final layer gives every formal listen page the shared
+   mobile shell, card, row and sheet language used by the Miuix client.
+   ======================================================================== */
+html[data-ui="miuix"] .music-app-shell {
+  --md-sys-color-primary: var(--mx-primary) !important;
+  --md-sys-color-on-primary: var(--mx-on-primary) !important;
+  --md-sys-color-surface: var(--mx-surface) !important;
+  --md-sys-color-surface-container: var(--mx-card) !important;
+  --md-sys-color-surface-container-high: var(--mx-card) !important;
+  --md-sys-color-surface-container-highest: var(--mx-field) !important;
+  --md-sys-color-on-surface: var(--mx-text) !important;
+  --md-sys-color-on-surface-variant: var(--mx-text-summary) !important;
+  --md-sys-color-outline: var(--mx-outline) !important;
+  --md-sys-color-outline-variant: var(--mx-divider) !important;
+  color: var(--mx-text);
+  font-family: var(--mx-font);
+}
+
+html[data-ui="miuix"] .music-app-shell .music-top-nav {
+  min-height: calc(var(--safe-top) + var(--mx-bar-h));
+  padding: var(--safe-top) 12px 0;
+  gap: 8px;
+  border-bottom: 0;
+  background: transparent;
+  color: var(--mx-text);
+}
+html[data-ui="miuix"] .music-app-shell .music-nav-icon,
+html[data-ui="miuix"] .music-app-shell .music-chat-button {
+  width: 44px;
+  height: 44px;
+  border: 0 !important;
+  border-radius: 50%;
+  color: var(--mx-text);
+  background: var(--mx-field);
+}
+html[data-ui="miuix"] .music-app-shell .music-chat-button {
+  position: relative;
+  flex: none;
+}
+html[data-ui="miuix"] .music-app-shell .music-chat-button[data-badge]::after {
+  content: attr(data-badge);
+  position: absolute;
+  top: 0;
+  right: -3px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: var(--mx-error);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 18px;
+  text-align: center;
+}
+html[data-ui="miuix"] .music-app-shell .music-nav-tabs {
+  min-height: 44px;
+  gap: 4px;
+  justify-content: flex-start;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+html[data-ui="miuix"] .music-app-shell .music-nav-tabs::-webkit-scrollbar { display: none; }
+html[data-ui="miuix"] .music-app-shell .music-nav-tab {
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: var(--mx-r-tab);
+  color: var(--mx-text-summary) !important;
+  font-size: var(--mx-fs-summary);
+  font-weight: var(--mx-fw-medium);
+  opacity: 1;
+}
+html[data-ui="miuix"] .music-app-shell .music-nav-tab[data-active="true"] {
+  color: var(--mx-primary) !important;
+  background: var(--mx-nav-ind);
+}
+html[data-ui="miuix"] .music-app-shell .music-nav-tracker { display: none; }
+html[data-ui="miuix"] .music-app-shell .music-search-field {
+  min-height: 45px;
+  border: 0 !important;
+  border-radius: 23px !important;
+  background: var(--mx-field) !important;
+  box-shadow: none !important;
+}
+html[data-ui="miuix"] .music-app-shell .music-search-field input {
+  color: var(--mx-text) !important;
+  caret-color: var(--mx-primary) !important;
+}
+html[data-ui="miuix"] .music-app-shell .music-nav-popup {
+  border: 0;
+  border-radius: var(--mx-r-popup);
+  background: var(--mx-gl-menu) !important;
+  color: var(--mx-text);
+  box-shadow: var(--mx-shadow);
+  backdrop-filter: blur(var(--mx-blur-popup));
+  -webkit-backdrop-filter: blur(var(--mx-blur-popup));
+}
+
+html[data-ui="miuix"] .music-app-shell .music-page-content {
+  scrollbar-width: none;
+  color: var(--mx-text);
+}
+html[data-ui="miuix"] .music-app-shell .music-page-content::-webkit-scrollbar { display: none; }
+html[data-ui="miuix"] .music-app-shell .miuix-music-page {
+  min-width: 0;
+  color: var(--mx-text);
+  font-family: var(--mx-font);
+}
+html[data-ui="miuix"] .music-app-shell .miuix-music-page :is(h1, h2, h3) {
+  color: var(--mx-text);
+  font-weight: var(--mx-fw-medium);
+}
+html[data-ui="miuix"] .music-app-shell .miuix-music-page :is(.glass, .glass-card, .glass-bg, .zen-card) {
+  border: 0 !important;
+  border-color: transparent !important;
+  border-radius: var(--mx-r-card) !important;
+  background: var(--mx-card) !important;
+  box-shadow: none !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+html[data-ui="miuix"] .music-app-shell .miuix-music-page :is(button, input, textarea, select) {
+  font-family: var(--mx-font);
+}
+html[data-ui="miuix"] .music-app-shell .miuix-music-page :is(button, [role="button"]) {
+  min-height: 44px;
+}
+html[data-ui="miuix"] .music-app-shell .music-home-highlights,
+html[data-ui="miuix"] .music-app-shell .music-home-sections {
+  padding-left: 12px;
+  padding-right: 12px;
+}
+html[data-ui="miuix"] .music-app-shell .music-home-highlights {
+  gap: 12px;
+  padding-top: 16px;
+}
+html[data-ui="miuix"] .music-app-shell .music-home-sections {
+  gap: 12px;
+  margin-top: 12px;
+}
+html[data-ui="miuix"] .music-app-shell :is(.music-home-section, .music-newest-card, .music-login-card, .music-daily-card, .music-recommendation-card, .music-banner-frame) {
+  border: 0 !important;
+  border-radius: var(--mx-r-card) !important;
+  background: var(--mx-card) !important;
+  box-shadow: none !important;
+}
+html[data-ui="miuix"] .music-app-shell .music-section-eyebrow {
+  color: var(--mx-text-small-title) !important;
+  background: transparent !important;
+  font-size: var(--mx-fs-small-title);
+  letter-spacing: 0;
+}
+html[data-ui="miuix"] .music-app-shell :is(.music-song-row, .music-library-row, .music-cloud-row) {
+  min-height: var(--mx-row-min);
+  border: 0 !important;
+  border-bottom: .5px solid var(--mx-divider) !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  color: var(--mx-text);
+}
+html[data-ui="miuix"] .music-app-shell :is(.music-song-row, .music-library-row, .music-cloud-row):active,
+html[data-ui="miuix"] .music-app-shell :is(.music-song-row, .music-library-row, .music-cloud-row)[data-active="true"] {
+  background: var(--mx-nav-ind) !important;
+}
+html[data-ui="miuix"] .music-app-shell :is(.music-song-row, .music-library-row) :is(.text-\[var\(--md-sys-color-on-surface\)\], .text-white) {
+  color: var(--mx-text) !important;
+}
+html[data-ui="miuix"] .music-app-shell :is(.music-song-row, .music-library-row) :is(.text-\[var\(--md-sys-color-on-surface-variant\)\], .text-white\/70) {
+  color: var(--mx-text-summary) !important;
+}
+html[data-ui="miuix"] .music-app-shell .music-widget-host {
+  bottom: calc(var(--safe-bottom) + 12px) !important;
+  width: min(100% - 24px, 520px);
+}
+html[data-ui="miuix"] .music-app-shell .music-widget-bar {
+  min-height: 64px;
+  border: 0 !important;
+  border-radius: var(--mx-r-card) !important;
+  background: var(--mx-gl-bar) !important;
+  color: var(--mx-text);
+  box-shadow: var(--mx-shadow-float);
+  -webkit-backdrop-filter: blur(var(--mx-blur));
+  backdrop-filter: blur(var(--mx-blur));
+}
+html[data-ui="miuix"] .music-app-shell .music-widget-bar[data-compact="true"] {
+  min-height: 64px;
+}
+html[data-ui="miuix"] .music-app-shell .music-widget-bar :is(button, [role="button"]) {
+  min-height: 44px;
+  min-width: 44px;
+}
+html[data-ui="miuix"] .music-app-shell .music-widget-cover {
+  width: 44px;
+  height: 44px;
+  border: 0 !important;
+  border-radius: var(--mx-r-art);
+}
+
+/* 音乐设置页：保留 SettingOption 的源码顺序和控件行为，改成 Miuix 分组卡片。 */
+html[data-ui="miuix"] .music-app-shell .music-settings-page {
+  padding-bottom: calc(112px + var(--safe-bottom));
+}
+html[data-ui="miuix"] .music-app-shell .music-settings-header {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: calc(var(--safe-top) + var(--mx-bar-h));
+  padding: var(--safe-top) 12px 0;
+  background: var(--mx-surface);
+}
+html[data-ui="miuix"] .music-app-shell .music-settings-header button {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  color: var(--mx-text);
+  background: var(--mx-field);
+}
+html[data-ui="miuix"] .music-app-shell .music-settings-header h1 {
+  font-size: var(--mx-fs-title3);
+  font-weight: var(--mx-fw-medium);
+}
+html[data-ui="miuix"] .music-app-shell .music-settings-content {
+  padding: 12px;
+  color: var(--mx-text);
+}
+html[data-ui="miuix"] .music-app-shell .music-settings-content > h2 { display: none; }
+html[data-ui="miuix"] .music-app-shell .music-settings-group-title {
+  padding: 12px 16px 8px;
+  color: var(--mx-text-small-title);
+  font-size: var(--mx-fs-small-title);
+  font-weight: var(--mx-fw-bold);
+}
+html[data-ui="miuix"] .music-app-shell .mobile-settings-group {
+  margin-bottom: 8px;
+  overflow: hidden;
+  border-radius: var(--mx-r-card);
+  background: var(--mx-card);
+}
+html[data-ui="miuix"] .music-app-shell .music-setting-option {
+  min-height: var(--mx-row-min);
+  padding: 12px 16px;
+  border-bottom: .5px solid var(--mx-divider);
+  color: var(--mx-text);
+}
+html[data-ui="miuix"] .music-app-shell .music-setting-option:last-child { border-bottom: 0; }
+html[data-ui="miuix"] .music-app-shell .music-setting-control {
+  min-width: 44px;
+  color: var(--mx-text-summary);
+}
+html[data-ui="miuix"] .music-app-shell .music-setting-number {
+  width: 72px;
+  min-height: 40px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: var(--mx-r-ctl);
+  background: var(--mx-field);
+  color: var(--mx-text);
+  text-align: right;
+}
+html[data-ui="miuix"] .music-app-shell .music-setting-note {
+  padding: 8px 16px 12px;
+  color: var(--mx-text-summary);
+  font-size: var(--mx-fs-foot1);
+  line-height: 1.45;
+}
+
+/* 房间聊天：CommentPanel 常驻以继续接收 new-comment，呈现层改为 Miuix 底部弹层。 */
+html[data-ui="miuix"] .music-app-shell .music-side-dock[data-miuix-chat-sheet="true"] {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  display: flex;
+  width: 100%;
+  max-width: none;
+  max-height: none !important;
+  flex-direction: column;
+  justify-content: flex-end;
+  transform: none;
+  border: 0 !important;
+  border-radius: 0;
+  background: var(--mx-dim-glass) !important;
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+html[data-ui="miuix"] .music-app-shell .music-side-dock[data-miuix-chat-sheet="true"].invisible {
+  visibility: hidden;
+  opacity: 0;
+  pointer-events: none;
+}
+html[data-ui="miuix"] .music-app-shell .music-side-dock[data-miuix-chat-sheet="true"]:not(.invisible) {
+  visibility: visible;
+  opacity: 1;
+  pointer-events: auto;
+}
+html[data-ui="miuix"] .music-app-shell .music-chat-sheet-header,
+html[data-ui="miuix"] .music-app-shell .music-side-dock[data-miuix-chat-sheet="true"] .side-dock-body {
+  width: min(100%, 640px);
+  margin: 0 auto;
+  background: var(--mx-gl-popup);
+  box-shadow: var(--mx-shadow);
+}
+html[data-ui="miuix"] .music-app-shell .music-chat-sheet-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 52px;
+  padding: 0 16px;
+  border-radius: var(--mx-r-sheet) var(--mx-r-sheet) 0 0;
+  color: var(--mx-text);
+}
+html[data-ui="miuix"] .music-app-shell .music-chat-sheet-header strong {
+  font-size: var(--mx-fs-title4);
+  font-weight: var(--mx-fw-medium);
+}
+html[data-ui="miuix"] .music-app-shell .music-chat-sheet-header button {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  color: var(--mx-text);
+  background: var(--mx-field);
+  font-size: 24px;
+  line-height: 1;
+  text-align: center;
+}
+html[data-ui="miuix"] .music-app-shell .music-side-dock[data-miuix-chat-sheet="true"] .side-dock-body {
+  max-height: min(72vh, 620px);
+  padding: 8px 12px calc(var(--safe-bottom) + 12px);
+  border-radius: 0;
+  overflow-y: auto;
+}
+html[data-ui="miuix"] .music-app-shell .music-side-dock[data-miuix-chat-sheet="true"] .side-dock-body > div {
+  min-height: 0;
+  height: min(60vh, 520px);
+}
+html[data-ui="miuix"] .music-app-shell .music-side-dock[data-miuix-chat-sheet="true"] .side-dock-body .glass-card {
+  min-height: 100%;
+  padding: 8px;
+  border-radius: var(--mx-r-card) !important;
+  background: var(--mx-card) !important;
+}
+
+/* 完整播放页、歌词和歌曲评论共用可读的实色 Miuix 表面。视频背景继续由
+   PlayerBackgroundLayer 管理，控件不再对视频做实时模糊。 */
+html[data-ui="miuix"] .music-app-shell .music-player-panel {
+  font-family: var(--mx-font);
+}
+html[data-ui="miuix"] .music-app-shell .music-player-card-face,
+html[data-ui="miuix"] .music-app-shell .music-player-lyrics,
+html[data-ui="miuix"] .music-app-shell .music-player-combined-card,
+html[data-ui="miuix"] .music-app-shell .music-player-mobile-tools {
+  border: 0 !important;
+  border-radius: var(--mx-r-card) !important;
+  box-shadow: none !important;
+}
+html[data-ui="miuix"] .music-app-shell .music-player-mobile-tools,
+html[data-ui="miuix"] .music-app-shell .music-player-side-tools {
+  background: rgba(0,0,0,.24) !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+html[data-ui="miuix"] .music-app-shell .music-player-song-actions button,
+html[data-ui="miuix"] .music-app-shell .music-player-transport-row button,
+html[data-ui="miuix"] .music-app-shell .music-player-side-tools button {
+  min-width: 44px;
+  min-height: 44px;
+  border-radius: 50%;
+}
+html[data-ui="miuix"] .music-app-shell .music-player-song-actions button:active,
+html[data-ui="miuix"] .music-app-shell .music-player-side-tools button:active {
+  background: rgba(255,255,255,.14);
+}
+html[data-ui="miuix"] .music-app-shell .music-player-lyric-line {
+  font-family: var(--mx-font) !important;
+}
+html[data-ui="miuix"] .music-app-shell .music-player-notice .zen-notice-bar {
+  border-radius: var(--mx-r-ctl);
+  background: var(--mx-card) !important;
+  color: var(--mx-text);
+  box-shadow: var(--mx-shadow-float);
+}
+
+@media (max-width: 599.98px) {
+  html[data-ui="miuix"] .music-app-shell .music-top-nav { padding-inline: 8px; }
+  html[data-ui="miuix"] .music-app-shell .music-nav-tabs { flex: 1; }
+  html[data-ui="miuix"] .music-app-shell .music-nav-tab { padding-inline: 8px; font-size: 13px; }
+  html[data-ui="miuix"] .music-app-shell .music-page-content { padding-bottom: calc(100px + var(--safe-bottom)); }
+  html[data-ui="miuix"] .music-app-shell .music-home-highlights,
+  html[data-ui="miuix"] .music-app-shell .music-home-sections { padding-inline: 12px; }
+  html[data-ui="miuix"] .music-app-shell .music-side-dock[data-miuix-chat-sheet="true"] .side-dock-body > div { height: min(58vh, 500px); }
+}

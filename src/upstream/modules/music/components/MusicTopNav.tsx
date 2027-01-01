@@ -38,6 +38,7 @@ import {
   FoldVertical,
   LogIn,
   LogOut,
+  MessageCircle,
   Search,
   Settings,
   UnfoldVertical,
@@ -74,6 +75,11 @@ export interface MusicTopNavProps {
   isHost: boolean
   /** 房间模式切换分组（房间内提供；独立音乐页不传则隐藏该分组） */
   roomModeMenu?: RoomModeMenuState
+  /** 打开一起听房间实时聊天弹层。 */
+  onOpenChat?: () => void
+  /** 关闭聊天期间收到的他人消息数。 */
+  chatUnread?: number
+  chatOpen?: boolean
 }
 
 /** 菜单内房间模式项的实心方块指示尺寸（Hydrogen 选中标记语言） */
@@ -109,7 +115,7 @@ const PANEL_CORNERS = [
   'left-[3px] bottom-[3px] border-l border-b',
 ] as const
 
-export function MusicTopNav({ isHost, roomModeMenu }: MusicTopNavProps) {
+export function MusicTopNav({ isHost, roomModeMenu, onOpenChat, chatUnread = 0, chatOpen = false }: MusicTopNavProps) {
   const page = useMusicStore((s) => s.page)
   const setPage = useMusicStore((s) => s.setPage)
   const setSearchKeywords = useMusicStore((s) => s.setSearchKeywords)
@@ -533,6 +539,18 @@ export function MusicTopNav({ isHost, roomModeMenu }: MusicTopNavProps) {
 
   return (
     <header className="music-top-nav relative flex shrink-0 items-center gap-4 px-6 pt-4 pb-2 md:px-8 max-md:gap-2 max-md:px-3 max-md:pt-3 max-md:pb-1.5">
+      <button
+        type="button"
+        data-chat-button
+        data-badge={chatUnread > 0 ? (chatUnread > 99 ? '99+' : String(chatUnread)) : undefined}
+        className="music-chat-button music-nav-icon flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition-opacity active:scale-90"
+        aria-label="打开房间聊天"
+        aria-expanded={chatOpen}
+        onClick={onOpenChat}
+        title="房间聊天"
+      >
+        <MessageCircle className="h-5 w-5" />
+      </button>
       {/* ===== 宽屏：常驻搜索框，背景增加不透明度；不依赖悬停。
           外层与账户区对称；中等宽度收窄，大屏聚焦时 220→260px 加宽。
           窄屏改用下方搜索图标 + 全宽搜索层 ===== */}

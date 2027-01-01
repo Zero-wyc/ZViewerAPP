@@ -976,4 +976,25 @@ TypeScript/Vite、Android Debug APK 与 HarmonyOS 未签名 Debug HAP 构建通�
 
 最终安装包保存在 `release/client-v2.2.0/`：`ZViewer-Android-2.2.0-release.apk` 为 76,767,409 字节，`ZViewer-HarmonyOS-2.2.0-release.hap` 为 14,330,925 字节。每包仅构建后计算一次 SHA256，后续上传复用 `package-metadata.json` 与 `SHA256SUMS.txt`，不重新计算。正式包检查独立于此前 Debug 包及用户真机反馈。
 
+## 第 5 批“一起听”Miuix 页面迁移（2027-01-01，本地 Debug 验证）
+
+本轮基于 `dev/miuix-ui` 的 `008837f`，工作仅在 `.clawbench/worktrees/batch5-listen` 的 `codex/feat-batch5` 完成，范围限定为“一起听”正式页面迁移和现有入口接线。首页、搜索、私人漫游、我的音乐、云盘、B站音乐、设置、播放页、歌词、评论和聊天均接入统一 Miuix 页面壳。聊天支持顶栏和播放页入口、底部弹层、他人消息未读累计、进入房间清零和 `99+` 显示。音乐设置保留原有 19 项 `SettingOption` 顺序，仅补充 Miuix 分组标题。原有播放、队列、评论、房间、歌词、解析和设置业务路径未改写。
+
+- 新增 `scripts/music-miuix-page.test.mjs`，并注册 `npm run test:music:miuix`，覆盖正式页面接入、聊天未读规则和设置项契约。
+- `CommentPanel`、`MusicSideDock`、`MusicTopNav`、`MusicAppShell`、`ListenTogetherPanel` 和 `PlayerCardFace` 完成聊天状态与入口接线。
+- 各音乐正式页面增加 Miuix 页面根标记，`music-ui.css` 补充统一壳、列表、播放页、歌词、评论、设置和聊天弹层样式。
+
+### 本轮验证与构建
+
+| 检查 | 结果与边界 |
+| --- | --- |
+| TypeScript 与 Web | `npm run typecheck`、`npm run build`、`npm run android:sync`、`npm run harmony:web` 均通过。 |
+| 本批页面检查 | `npm run test:music:miuix` 3/3 通过。 |
+| 现有脚本回归 | `test:maintenance` 302/302，`test:music:toolbar` 8/8，`test:connection` 18/18，`test:alignment` 203/204 通过且 1 项既有跳过，`test:packaging` 9/9，`test:upstream` 6/6。 |
+| Android | `ZV-Android/gradlew.bat assembleDebug --no-daemon` 通过，版本 2.7.9 / versionCode 279，包名 `com.zviewer.mobile.debug`，最低 API 24。 |
+| HarmonyOS | Hvigor Debug `assembleHap` 通过，版本 2.7.9 / versionCode 279，最低 API 23，未配置签名，HAP 为 unsigned。 |
+| 安装包 | `release/batch5-listen-20270101/ZViewer-Android-2.7.9-batch5-listen-debug.apk`，59,241,046 字节，SHA-256 `D938A6D2D6E9B66DD7D46177BE782395653D6D9D54F3F7FE7D2EC9C8E7A1C9BD`。`release/batch5-listen-20270101/ZViewer-HarmonyOS-2.7.9-batch5-listen-debug-unsigned.hap`，20,135,567 字节，SHA-256 `67CC28D94DFF8DE5A26452609C989A27F857852327D21E84EB7353511A0D2E76`。 |
+
+本轮未连接 Android 或 HarmonyOS 设备，未完成实体设备 UI、真实多人房间聊天、真实网络播放、锁屏后台和系统音频路由验收。未构建 iOS，未做第 3 批返工、鸿蒙组网或第 6 批投屏、语音、横屏和平板改动。HarmonyOS 包仍需有效签名后才能安装。
+
 </details>

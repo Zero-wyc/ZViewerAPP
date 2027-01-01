@@ -38,6 +38,8 @@ interface CommentPanelProps {
    * 一起听等无视频画面的场景传 false——弹幕没有渲染层，发了也无人可见。
    */
   allowDanmaku?: boolean
+  /** 收到实时评论时通知外层，聊天弹层关闭期间用于维护未读数。 */
+  onNewComment?: (comment: CommentItem) => void
 }
 
 interface SendCommentResponse {
@@ -64,11 +66,13 @@ export function useRoomComments({
   roomId,
   view,
   follow = true,
+  onNewComment,
 }: {
   socket: Socket | null
   roomId: string
   view: string
   follow?: boolean
+  onNewComment?: (comment: CommentItem) => void
 }) {
   const { name: roomDisplayName } = useRoomDisplayName(roomId)
   const currentUser = useAuthStore((state) => state.user)
@@ -79,6 +83,7 @@ export function useRoomComments({
   )
   const [comments, setComments] = useState<CommentItem[]>([])
   const [input, setInput] = useState('')
+  const seenCommentIdsRef = useRef(new Set<number>())
   const [sending, setSending] = useState(false)
   const [sendAsDanmaku, setSendAsDanmaku] = useState(false)
   const listRef = useRef<HTMLDivElement>(null)
@@ -146,10 +151,10 @@ export function useRoomComments({
     if (!socket || !roomId) return
 
     const handleNewComment = (comment: CommentItem) => {
-      setComments((prev) => {
-        if (prev.some((c) => c.id === comment.id)) return prev
-        return [...prev, comment]
-      })
+      if (seenCommentIdsRef.current.has(comment.id)) return
+      seenCommentIdsRef.current.add(comment.id)
+      onNewComment?.(comment)
+      setComments((prev) => [...prev, comment])
     }
 
     socket.on('new-comment', handleNewComment)
@@ -165,6 +170,7 @@ export function useRoomComments({
         { roomId },
         (response: CommentHistoryResponse) => {
           if (response.success && response.comments) {
+            for (const comment of response.comments) seenCommentIdsRef.current.add(comment.id)
             setComments(response.comments)
           } else if (retryCount < 5) {
             retryCount++
@@ -191,7 +197,7 @@ export function useRoomComments({
       socket.off('new-comment', handleNewComment)
       if (retryTimer) clearTimeout(retryTimer)
     }
-  }, [socket, roomId])
+  }, [socket, roomId, onNewComment])
 
   useLayoutEffect(() => {
     const list = listRef.current
@@ -262,6 +268,7 @@ export function CommentPanel({
   roomId,
   commentsOnly = false,
   allowDanmaku = true,
+  onNewComment,
 }: CommentPanelProps) {
   const [rightPanelTab, setRightPanelTab] = useState<
     'comments' | 'tracks' | 'realtime'
@@ -270,7 +277,7 @@ export function CommentPanel({
     comments, input, setInput, sending, sendAsDanmaku, setSendAsDanmaku,
     listRef, autoScroll, toggleAutoScroll, handleCommentScroll, handleSendComment,
     roomDisplayName, currentUser,
-  } = useRoomComments({ socket, roomId, view: rightPanelTab })
+  } = useRoomComments({ socket, roomId, view: rightPanelTab, onNewComment })
 
   return (
     <div className="glass-card flex min-h-0 flex-1 flex-col gap-3 overflow-hidden rounded-[var(--md-sys-shape-corner)] p-4">
