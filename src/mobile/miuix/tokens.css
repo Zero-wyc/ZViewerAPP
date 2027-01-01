@@ -18,7 +18,7 @@
   --mx-fw-normal: 400;       /* 大标题 U/basic/TopAppBar.kt */
   --mx-fw-medium: 500;       /* 行标题 U/basic/Component.kt */
   --mx-fw-bold: 700;         /* 分组小标题 */
-  --mx-font: "HarmonyOS Sans SC", "HarmonyOS Sans", system-ui, -apple-system, "Noto Sans SC", "Noto Sans CJK SC", "Microsoft YaHei UI", sans-serif;
+  --mx-font: var(--zv-font-family);
 
   /* 间距 */
   --mx-gutter: 12px;         /* 卡片外边距，example/SettingsPage.kt */

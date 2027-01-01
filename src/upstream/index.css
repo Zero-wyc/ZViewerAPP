@@ -159,9 +159,7 @@
   --ease-soft: cubic-bezier(0.4, 0, 0.2, 1);
 
   /* 字体与排版基准 */
-  --md-sys-font-family:
-    'Bricolage Grotesque', ui-sans-serif, system-ui, -apple-system,
-    BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --md-sys-font-family: var(--zv-font-family);
   font-family: var(--md-sys-font-family);
   line-height: 1.5;
   font-weight: 400;

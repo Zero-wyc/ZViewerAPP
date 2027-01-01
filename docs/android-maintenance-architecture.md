@@ -643,6 +643,19 @@ Gradle的 `buildBilibiliCore` 调用 `scripts/build-bilicore.mjs` 生成ARM64 AA
 - TypeScript 检查与维护回归 172/172 通过；Android ARM64 签名构建、ABI/版本/签名及 Web 资源一致性检查通过。iOS Go 基线检查失败已在文首明确登记，不计为通过；没有实体设备验收。
 - 本轮未启用 R8、未替换字体/模型、未实施跨 iOS 业务抽取，也未发布 GitHub Release。共享改造与进一步减重是经过源码和包内容审计的后续建议。
 
+## 2027-01-01 全局字体与图标风格审计
+
+- 共享字体基础设施集中在 `src/font.css`，通过 `--zv-font-family` 为启动页、全局根节点、Miuix 令牌、上游 Material 变量和投屏诊断统一使用 `HarmonyOS Sans SC`。Android 继续使用 `public/fonts/harmonyos-sans.css` 内置字体，HarmonyOS 继续使用系统提供的同名字体。
+- 弹幕默认字体改为单一的 `HarmonyOS Sans SC`，旧存档中的旧默认字体仍按迁移规则切换，用户主动选择的字体保持原值。字幕默认回到共享 `--md-sys-font-family`，避免播放器局部重新继承设备字体。
+- Miuix 图标统一复用 `ICON_VIEWBOX`、共享尺寸和几何策略。Lucide 图标统一线宽、线帽、线连接和溢出规则。一起看控制栏的弹幕图标移除文字节点，改用共享字幕矢量路径；聊天弹幕按钮继续由共享 CSS 绘制矢量图形。
+- 本轮只做字体、图标和测试契约调整，没有改动音乐、房间协议、播放器控制行为或音量状态逻辑。未推送远程，也未进行 Android/HarmonyOS 真机视觉验收。
+
+### 本轮验证
+
+- `npm run typecheck`：通过。
+- `npm run build`：通过。仍有上游 dash.js CommonJS、chunk 体积和 playsvideo 动态导入提示，未阻断构建。
+- `node --test scripts/font-icon-audit.test.mjs scripts/miuix-round7-ui.test.mjs`：6/6 通过。
+- `npm run test:maintenance`：309/309 通过。
 ## 历史版本记录
 
 <details>

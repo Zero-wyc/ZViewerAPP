@@ -48,8 +48,7 @@ const DEFAULT_FILTERS: DanmakuTypeFilters = {
 }
 
 const DEFAULT_ADVANCED: DanmakuAdvancedStyle = {
-  fontFamily:
-    '"HarmonyOS Sans SC", "HarmonyOS Sans", "PingFang SC", sans-serif',
+  fontFamily: 'HarmonyOS Sans SC',
   strokeWidth: 0,
   shadowBlur: 2,
   density: 1,

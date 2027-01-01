@@ -1,0 +1,19 @@
+/* The interface font is bundled with the Android client and is the named
+ * HarmonyOS face on HarmonyOS. Keep the stack single-family so WebView does
+ * not silently inherit a device-specific UI font. */
+:root {
+  --zv-font-family: "HarmonyOS Sans SC";
+  --zv-font-family-mono: var(--zv-font-family);
+}
+
+:where(html, body, #root) {
+  font-family: var(--zv-font-family);
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+:where(button, input, textarea, select, optgroup, option) {
+  font-family: inherit;
+}

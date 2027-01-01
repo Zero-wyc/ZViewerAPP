@@ -34,7 +34,7 @@ interface SubtitleOverlayProps {
   fontFamily?: string // CSS font-family，空串表示默认
 }
 
-const DEFAULT_SUBTITLE_FONT_FAMILY = '"HarmonyOS Sans SC", "Noto Sans SC", sans-serif'
+const DEFAULT_SUBTITLE_FONT_FAMILY = 'var(--md-sys-font-family)'
 
 /** 计算字幕元素的 CSS transform */
 function getTransform(

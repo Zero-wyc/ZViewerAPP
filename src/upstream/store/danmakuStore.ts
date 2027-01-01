@@ -40,7 +40,7 @@ export interface DanmakuStyleState {
 
 /** 客户端默认弹幕字体：安卓内置、鸿蒙系统自带 HarmonyOS Sans */
 export const DANMAKU_FONT_FAMILY =
-  '"HarmonyOS Sans SC", "HarmonyOS Sans", "PingFang SC", sans-serif'
+  'HarmonyOS Sans SC'
 /** v2 及以前保存的默认字体，升级时换成新的默认值 */
 const LEGACY_DANMAKU_FONT_FAMILY =
   '"Microsoft YaHei", "PingFang SC", "Helvetica Neue", Arial, sans-serif'

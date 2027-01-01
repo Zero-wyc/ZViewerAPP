@@ -1,5 +1,5 @@
 :root {
-  font-family: Inter, "Source Han Sans CN", "Microsoft YaHei", system-ui, sans-serif;
+  font-family: var(--zv-font-family);
   color: #f5f7fa;
   background: #0e1116;
   font-synthesis: none;

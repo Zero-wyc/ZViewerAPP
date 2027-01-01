@@ -1,12 +1,12 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { ButtonHTMLAttributes, CSSProperties, HTMLAttributes, InputHTMLAttributes, ReactNode } from 'react'
-import { ICONS, type IconName } from './icons'
+import { ICONS, ICON_VIEWBOX, type IconName } from './icons'
 import { Popup, type PopupItem } from './layers'
 
 const cx = (...names: (string | false | undefined)[]) => names.filter(Boolean).join(' ')
 
 export function Icon({ name, className }: { name: IconName; className?: string }) {
-  return <svg className={cx('mx-ic', className)} viewBox="0 -960 960 960" aria-hidden="true"><path d={ICONS[name]} /></svg>
+  return <svg className={cx('mx-ic', className)} viewBox={ICON_VIEWBOX} aria-hidden="true"><path d={ICONS[name]} /></svg>
 }
 
 export function Spinner() {

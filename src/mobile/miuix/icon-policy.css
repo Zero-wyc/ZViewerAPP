@@ -1,0 +1,56 @@
+/* Shared icon geometry. Miuix icons remain filled Material paths. Lucide
+ * icons keep their outline semantics, but use the same box and stroke weight
+ * wherever they are embedded in the mobile shell. */
+:root {
+  --zv-icon-size: 24px;
+  --zv-icon-stroke-width: 2;
+}
+
+:where(svg.lucide) {
+  display: block;
+  width: var(--zv-icon-size);
+  height: var(--zv-icon-size);
+  flex: none;
+  overflow: visible;
+  stroke-width: var(--zv-icon-stroke-width);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+html[data-ui="miuix"] :where(.mx-ic) {
+  display: block;
+  width: var(--zv-icon-size);
+  height: var(--zv-icon-size);
+  flex: none;
+  overflow: visible;
+  fill: currentColor;
+  stroke: none;
+}
+
+html[data-ui="miuix"] :where(.mx-iconbtn, .mx-watch-control, .player-tool, .vc-icon-btn) {
+  line-height: 0;
+  overflow: visible;
+}
+
+html[data-ui="miuix"] :where(.mx-iconbtn, .mx-watch-control, .player-tool, .vc-icon-btn) > :where(svg, .mx-ic) {
+  flex: none;
+  overflow: visible;
+}
+
+/* The composer used a literal Chinese character as a button glyph. Hide the
+ * text and render the shared vector shape without changing its click contract. */
+html[data-ui="miuix"] .rm-dmk {
+  font-family: var(--zv-font-family);
+  font-size: 0;
+  line-height: 0;
+}
+
+html[data-ui="miuix"] .rm-dmk::before {
+  content: "";
+  display: block;
+  width: 20px;
+  height: 20px;
+  background: currentColor;
+  -webkit-mask: url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI+PHBhdGggZD0iTTQgNGgxNnYxMmgtOGwtNCA0VjR6bTQgNWg4djJIOHYtMnptMCA0aDV2Mkg4di0yeiIvPjwvc3ZnPg==") center / contain no-repeat;
+  mask: url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI+PHBhdGggZD0iTTQgNGgxNnYxMmgtOGwtNCA0VjR6bTQgNWg4djJIOHYtMnptMCA0aDV2Mkg4di0yeiIvPjwvc3ZnPg==") center / contain no-repeat;
+}

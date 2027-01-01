@@ -142,7 +142,7 @@ test('danmaku saved with the old default font moves to HarmonyOS Sans; a chosen 
   const persisted = {}
   await load('upstream/store/danmakuStore.ts', { mocks: { create: () => value => value, persist: (state, options) => Object.assign(persisted, options), isNativeRuntime: () => true } })
   const migrate = fontFamily => persisted.migrate({ style: { advanced: { fontFamily, density: 2 } } }, 2).style.advanced
-  assert.deepEqual({ ...migrate('"Microsoft YaHei", "PingFang SC", "Helvetica Neue", Arial, sans-serif') }, { fontFamily: '"HarmonyOS Sans SC", "HarmonyOS Sans", "PingFang SC", sans-serif', density: 2 })
+  assert.deepEqual({ ...migrate('"Microsoft YaHei", "PingFang SC", "Helvetica Neue", Arial, sans-serif') }, { fontFamily: 'HarmonyOS Sans SC', density: 2 })
   assert.equal(migrate('Georgia, serif').fontFamily, 'Georgia, serif')
 })
 
