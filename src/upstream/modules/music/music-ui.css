@@ -929,32 +929,22 @@ html[data-ui="miuix"] .music-app-shell {
   color: var(--mx-text);
   font-family: var(--mx-font);
 }
+/* 房间页的标题栏已经让出状态栏，里面的导航不再重复留白 */
+.app-shell-room .music-app-shell { --safe-top: 0px; }
 
 html[data-ui="miuix"] .music-app-shell .music-top-nav {
-  min-height: calc(var(--safe-top) + var(--mx-bar-h));
+  min-height: calc(var(--safe-top) + 56px);
   padding: var(--safe-top) 12px 0;
   gap: 8px;
   border-bottom: 0;
   background: transparent;
   color: var(--mx-text);
 }
-
-/* MobileRoom already owns the status-bar inset. Keeping another safe-area
-   inset here leaves a large empty band above the music navigation. */
-.app-shell-room .music-app-shell .music-top-nav {
-  min-height: 52px;
-  height: 52px;
-  padding: 0 8px;
-  gap: 6px;
-}
-.app-shell-room .music-app-shell :is(.music-nav-icon, .music-chat-button) {
-  width: 40px;
-  height: 40px;
-}
 html[data-ui="miuix"] .music-app-shell .music-nav-icon,
 html[data-ui="miuix"] .music-app-shell .music-chat-button {
-  width: 44px;
-  height: 44px;
+  flex: none;
+  width: 40px;
+  height: 40px;
   border: 0 !important;
   border-radius: 50%;
   color: var(--mx-text);
@@ -981,7 +971,7 @@ html[data-ui="miuix"] .music-app-shell .music-chat-button[data-badge]::after {
   text-align: center;
 }
 html[data-ui="miuix"] .music-app-shell .music-nav-tabs {
-  min-height: 44px;
+  min-height: 40px;
   gap: 4px;
   justify-content: flex-start;
   overflow-x: auto;
@@ -989,17 +979,17 @@ html[data-ui="miuix"] .music-app-shell .music-nav-tabs {
 }
 html[data-ui="miuix"] .music-app-shell .music-nav-tabs::-webkit-scrollbar { display: none; }
 html[data-ui="miuix"] .music-app-shell .music-nav-tab {
-  min-height: 44px;
-  padding: 0 12px;
-  border-radius: var(--mx-r-tab);
+  min-height: 40px;
+  padding: 0 14px;
+  border-radius: 20px;
   color: var(--mx-text-summary) !important;
   font-size: var(--mx-fs-summary);
   font-weight: var(--mx-fw-medium);
   opacity: 1;
 }
 html[data-ui="miuix"] .music-app-shell .music-nav-tab[data-active="true"] {
-  color: var(--mx-primary) !important;
-  background: var(--mx-nav-ind);
+  color: var(--mx-text) !important;
+  background: var(--mx-field);
 }
 html[data-ui="miuix"] .music-app-shell .music-nav-tracker { display: none; }
 html[data-ui="miuix"] .music-app-shell .music-search-field {
@@ -1049,8 +1039,23 @@ html[data-ui="miuix"] .music-app-shell .miuix-music-page :is(.glass, .glass-card
 html[data-ui="miuix"] .music-app-shell .miuix-music-page :is(button, input, textarea, select) {
   font-family: var(--mx-font);
 }
-html[data-ui="miuix"] .music-app-shell .miuix-music-page :is(button, [role="button"]) {
+/* 自带高度的小按钮（行内设置、视频卡角标、关闭）不拉高，否则圆形会变成竖椭圆 */
+html[data-ui="miuix"] .music-app-shell .miuix-music-page :is(button, [role="button"]):not([class^="h-"], [class*=" h-"], .bili-region-chip *) {
   min-height: 44px;
+}
+/* 横屏歌单详情右上角：旧的描边方框改成和其他页面一样的圆角填充块 */
+html[data-ui="miuix"] .music-app-shell .music-library-header > :last-child:not(:first-child) { gap: 6px; }
+html[data-ui="miuix"] .music-app-shell .music-library-header > :last-child:not(:first-child) > * {
+  height: 32px;
+  margin-top: 0;
+  border: 0;
+  border-radius: 16px;
+  background: var(--mx-field);
+  color: var(--mx-text);
+  font-size: 12px;
+  font-weight: var(--mx-fw-medium);
+  text-align: center;
+  clip-path: none !important;
 }
 html[data-ui="miuix"] .music-app-shell .music-home-highlights,
 html[data-ui="miuix"] .music-app-shell .music-home-sections {
@@ -1134,13 +1139,13 @@ html[data-ui="miuix"] .music-app-shell .music-settings-header {
   display: flex;
   align-items: center;
   gap: 8px;
-  min-height: calc(var(--safe-top) + var(--mx-bar-h));
+  min-height: calc(var(--safe-top) + 56px);
   padding: var(--safe-top) 12px 0;
   background: var(--mx-surface);
 }
 html[data-ui="miuix"] .music-app-shell .music-settings-header button {
-  width: 44px;
-  height: 44px;
+  width: 40px;
+  height: 40px;
   border-radius: 50%;
   color: var(--mx-text);
   background: var(--mx-field);
@@ -1313,9 +1318,35 @@ html[data-ui="miuix"] .music-app-shell .music-player-notice .zen-notice-bar {
 @media (max-width: 599.98px) {
   html[data-ui="miuix"] .music-app-shell .music-top-nav { padding-inline: 8px; }
   html[data-ui="miuix"] .music-app-shell .music-nav-tabs { flex: 1; }
-  html[data-ui="miuix"] .music-app-shell .music-nav-tab { padding-inline: 8px; font-size: 13px; }
+  html[data-ui="miuix"] .music-app-shell .music-nav-tab { padding-inline: 12px; font-size: 14px; }
   html[data-ui="miuix"] .music-app-shell .music-page-content { padding-bottom: calc(100px + var(--safe-bottom)); }
   html[data-ui="miuix"] .music-app-shell .music-home-highlights,
   html[data-ui="miuix"] .music-app-shell .music-home-sections { padding-inline: 12px; }
   html[data-ui="miuix"] .music-app-shell .music-side-dock[data-miuix-chat-sheet="true"] .side-dock-body > div { height: min(58vh, 500px); }
+}
+
+/* 歌曲过滤框的放大镜是绝对定位，需要输入框自己做参照，否则会跑到屏幕左边 */
+.song-search-box { position: relative; }
+.song-search-box input { padding-left: 18px; }
+
+/* 手机横屏：播放条贴底，页面高度留给列表；歌单详情的头部压成一行，"播放全部"并到右侧 */
+@media (orientation: landscape) and (max-height: 519.98px) {
+  html[data-ui="miuix"] .music-app-shell .music-widget-host[data-expanded="false"] { bottom: calc(8px + var(--safe-bottom, 0px)); }
+  html[data-ui="miuix"] .music-app-shell .music-page-content { padding-bottom: calc(84px + var(--safe-bottom, 0px)); }
+  html[data-ui="miuix"] .music-app-shell .music-page-content:has(> [data-miuix-music-page="mymusic"]) { padding-bottom: 0; }
+  html[data-ui="miuix"] .music-app-shell [data-miuix-music-page="mymusic"] { padding-top: 8px; }
+  html[data-ui="miuix"] .music-app-shell :is(.music-library-list, .music-library-songs) { padding-top: 4px; padding-bottom: calc(84px + var(--safe-bottom, 0px)); }
+  html[data-ui="miuix"] .music-app-shell div:has(> .music-library-header) {
+    display: grid; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) auto; column-gap: 12px; align-items: center;
+  }
+  html[data-ui="miuix"] .music-app-shell .music-library-header { align-items: center; gap: 8px; padding: 8px; }
+  html[data-ui="miuix"] .music-app-shell .music-library-header > :first-child { flex: 1; width: auto; align-items: center; }
+  html[data-ui="miuix"] .music-app-shell .music-library-header > :first-child > :first-child { width: 56px; height: 56px; }
+  html[data-ui="miuix"] .music-app-shell .music-library-header h2 { -webkit-line-clamp: 1; width: 100%; font-size: 16px; }
+  html[data-ui="miuix"] .music-app-shell .music-library-header > :last-child:not(:first-child) { width: 124px; gap: 4px; }
+  html[data-ui="miuix"] .music-app-shell .music-library-header > :last-child:not(:first-child) > * { height: 28px; }
+  html[data-ui="miuix"] .music-app-shell .music-library-header > :last-child:not(:first-child) > div:not(.song-search-box) { display: none; }
+  html[data-ui="miuix"] .music-app-shell .music-library-play-all { padding: 0; }
+  html[data-ui="miuix"] .music-app-shell .music-library-play-all > div { margin: 0; }
+  html[data-ui="miuix"] .music-app-shell .music-library-songs { grid-column: 1 / -1; align-self: stretch; }
 }

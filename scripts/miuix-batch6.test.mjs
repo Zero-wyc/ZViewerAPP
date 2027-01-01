@@ -57,10 +57,13 @@ test('the old environment switch is gone while compatibility exports remain', as
   assert.match(await read('src/mobile/ClassicHome.tsx'), /export function ClassicHome/)
 })
 
-test('Lucide React ISC notice is recorded', async () => {
-  const notices = await read('THIRD-PARTY-NOTICES.md')
-  assert.match(notices, /Lucide React/)
-  assert.match(notices, /ISC/)
+test('notices cover the Material Symbols set that replaced lucide-react', async () => {
+  for (const file of ['THIRD-PARTY-NOTICES.md', 'public/licenses/THIRD-PARTY-NOTICES.md']) {
+    const notices = await read(file)
+    assert.match(notices, /Material Symbols Rounded/)
+    assert.match(notices, /miuix\/lucide\.tsx/)
+    assert.match(notices, /Source Han Sans CN Bold/)
+  }
 })
 
 test('screen-share and voice state-machine entry contracts remain intact', async () => {

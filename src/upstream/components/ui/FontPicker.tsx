@@ -1,7 +1,9 @@
 import { useCallback, useState } from 'react'
 import { Card, Icon, Row, SmallTitle, Spinner } from '../../../mobile/miuix/ui'
 import { canQueryLocalFonts, queryLocalFonts } from '@/lib/local-fonts'
+import { BUNDLED_FONT_OPTIONS, resolveFontChoice } from '@/lib/app-fonts'
 import { cn } from '@/lib/utils'
+import { isNativeRuntime } from '../../../platform/runtime'
 import { subtitleFontCandidates } from '@/modules/subtitles/ass-font-override'
 import { MAOKEN_ZHUYUAN, isMaokenZhuyuan } from '@/modules/subtitles/bundled-subtitle-fonts'
 
@@ -115,6 +117,16 @@ export function FontPickerPanel({
       onClick={() => onChange(fontFamily)}
     />
   )
+
+  // 手机客户端只提供安装包自带的字体，避免换成手机自己的字体
+  if (isNativeRuntime()) {
+    const current = resolveFontChoice(value)
+    return (
+      <div className={cn('mx-root', className)}>
+        <Card>{BUNDLED_FONT_OPTIONS.map((f) => renderItem(f.label, f.label, f.value, f.value === current))}</Card>
+      </div>
+    )
+  }
 
   return (
     <div className={cn('mx-root', className)}>

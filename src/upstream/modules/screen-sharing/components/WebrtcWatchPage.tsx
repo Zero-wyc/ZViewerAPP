@@ -356,7 +356,7 @@ function WebrtcWatchPage({ roomId, playerOnly }: WebrtcWatchPageProps) {
         <button type="button" onClick={handleUnmute}
           className="absolute left-1/2 top-4 z-20 flex min-h-11 max-w-[90%] -translate-x-1/2 items-center gap-2 rounded-full px-4 py-2 text-sm font-medium text-white shadow-lg"
           style={{ backgroundColor: 'rgba(0, 0, 0, 0.72)' }}>
-          <Icon name="volume_up" className="h-4 w-4 shrink-0" />
+          <Icon name="volume_up_f" className="h-4 w-4 shrink-0" />
           点击开启声音
         </button>
       )}

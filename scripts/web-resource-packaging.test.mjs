@@ -93,7 +93,7 @@ test('bounded cache evicts old data and reads it again when needed', async t => 
 const HARMONYOS_SANS_SHA256 = '8978e05044e7089ad6a9de38c505c8148305607983487435a916d2610700a7ca'
 const fontUrl = name => new URL(`../public/fonts/${name}`, import.meta.url)
 
-test('the bundled HarmonyOS Sans file is unmodified, licensed and declared for Android', async () => {
+test('the bundled HarmonyOS Sans file is unmodified, licensed and declared for both clients', async () => {
   const font = await readFile(fontUrl('HarmonyOS_Sans_SC.ttf'))
   assert.equal(createHash('sha256').update(font).digest('hex'), HARMONYOS_SANS_SHA256)
   assert.match(await readFile(fontUrl('LICENSE-HarmonyOS-Sans.txt'), 'utf8'), /HarmonyOS Sans Fonts License Agreement/)
@@ -112,17 +112,24 @@ async function distFixture(t, html) {
   return { dist: join(root, 'dist'), web: join(root, 'web') }
 }
 
-test('HarmonyOS resources leave out the 20.6 MB font and its stylesheet but keep other fonts', async t => {
+test('HarmonyOS resources ship the interface font uncompressed and keep its stylesheet link', async t => {
   const f = await distFixture(t, '<html><head>\n    <link rel="preload" href="./fonts/HarmonyOS_Sans_SC.ttf" as="font" type="font/ttf" crossorigin />\n    <link rel="stylesheet" href="./fonts/harmonyos-sans.css" />\n    <link rel="icon" href="/favicon.jpg" /></head></html>')
+  const font = Buffer.from('compressible '.repeat(400))
+  await writeFile(join(f.dist, 'fonts', 'HarmonyOS_Sans_SC.ttf'), font)
   await copyWebAssets(f.dist, f.web, 'window.$& = 1')
-  assert.deepEqual((await readdir(join(f.web, 'fonts'))).sort(), ['LICENSE-HarmonyOS-Sans.txt', 'NotoSansSC-Regular.woff2'])
   const html = await readFile(join(f.web, 'index.html'), 'utf8')
-  assert.doesNotMatch(html, /harmonyos/i)
+  assert.match(html, /href="\.\/fonts\/harmonyos-sans\.css"/)
   assert.match(html, /href="\.\/favicon\.jpg"/)
   assert.ok(html.includes('<script>window.$& = 1</script></head>'), 'the bridge is injected verbatim')
+  const entries = await packWeb(f.web)
+  assert.equal(entries.find(entry => entry.path === 'fonts/HarmonyOS_Sans_SC.ttf').compressed, false)
+  assert.deepEqual(await readFile(join(f.web, 'fonts', 'HarmonyOS_Sans_SC.ttf')), font)
+  const page = await readFile(new URL('../ZV-HarmonyOS/entry/src/main/ets/pages/Index.ets', import.meta.url), 'utf8')
+  assert.match(page, /\$rawfile\('web\/fonts\/HarmonyOS_Sans_SC\.ttf'\)/)
+  assert.match(page, /endsWith\('\.ttf'\)\) return 'font\/ttf'/)
 })
 
-test('renaming the font link fails the HarmonyOS sync instead of silently shipping it', async t => {
+test('renaming the font link fails the HarmonyOS sync instead of falling back to the device font', async t => {
   const f = await distFixture(t, '<html><head><link rel="stylesheet" href="./fonts/renamed.css" /></head></html>')
-  await assert.rejects(copyWebAssets(f.dist, f.web, ''), /exactly once/)
+  await assert.rejects(copyWebAssets(f.dist, f.web, ''), /must link fonts\/HarmonyOS_Sans_SC\.ttf/)
 })

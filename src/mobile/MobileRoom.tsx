@@ -257,8 +257,8 @@ export default function MobileRoom({ roomId, onLeave }: { roomId: string; onLeav
         <IconBtn icon="arrow_back" label="离开房间" onClick={() => setLeaveOpen(true)} />
         <div className="mobile-room-title"><strong>{name || roomId}</strong><span>{role}，{music ? '一起听' : mode === 'screen-share' ? '投屏' : '一起看'}</span></div>
         {ready && <ScreenOrientationButton className="mx-iconbtn mobile-orientation-button" />}
-        {ready && showVoiceChatButton && <IconBtn icon={voiceJoined ? (voiceMicEnabled ? 'mic' : 'mic_off') : 'headphones_f'} label="语音聊天" className={`mobile-voice-trigger ${voiceJoined ? 'is-connected' : ''}`} title={voiceJoined ? (voiceMicEnabled ? '语音已连接' : '语音已静音') : '语音聊天'} aria-expanded={voiceOpen} onClick={() => setVoiceOpen(value => !value)} />}
-        <IconBtn icon="settings_f" label="房间设置" onClick={() => setSettingsOpen(true)} />
+        {ready && showVoiceChatButton && <IconBtn icon={voiceJoined ? (voiceMicEnabled ? 'mic_f' : 'mic_off_f') : 'headphones_f'} label="语音聊天" className={`mobile-voice-trigger ${voiceJoined ? 'is-connected' : ''}`} title={voiceJoined ? (voiceMicEnabled ? '语音已连接' : '语音已静音') : '语音聊天'} aria-expanded={voiceOpen} onClick={() => setVoiceOpen(value => !value)} />}
+        <IconBtn icon="group_f" label="房间设置" onClick={() => setSettingsOpen(true)} />
       </header>
       {(!ready || music) && <div className="rm-notes mx-root">{notices}</div>}
       {!ready ? (

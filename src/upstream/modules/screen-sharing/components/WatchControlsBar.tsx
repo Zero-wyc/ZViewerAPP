@@ -39,7 +39,7 @@ function getConnectionStateText(state: WatchControlsBarProps['connectionState'])
 function getConnectionStateTone(state: WatchControlsBarProps['connectionState']): string {
   if (state === 'connected') return 'is-success'
   if (state === 'connecting') return 'is-primary'
-  if (state === 'failed' || state === 'closed') return 'is-danger'
+  if (state === 'disconnected' || state === 'failed' || state === 'closed') return 'is-danger'
   return ''
 }
 
@@ -72,9 +72,9 @@ export function WatchControlsBar({
   return <Card className={cn('mx-watch-controls', hidden && 'is-hidden')}>
     <div className="mx-watch-controls-row">
       <IconBtn className="mx-watch-control" icon={isPlaying ? 'pause_f' : 'play_arrow_f'} label={isPlaying ? '暂停' : '播放'} onClick={action(onTogglePlayPause)} />
-      {hasRemoteAudio && <IconBtn className="mx-watch-control" icon={isMuted ? 'volume_off' : 'volume_up'} label={isMuted ? '取消静音' : '静音'} onClick={action(onToggleMute)} />}
+      {hasRemoteAudio && <IconBtn className="mx-watch-control" icon={isMuted ? 'volume_off_f' : 'volume_up_f'} label={isMuted ? '取消静音' : '静音'} onClick={action(onToggleMute)} />}
       <PlayerDisplayControls fullscreen={isWebFullscreen} onFullscreen={onToggleWebFullscreen ?? onFullscreen} />
-      {isPiPSupported && <IconBtn className="mx-watch-control" icon={isPictureInPicture ? 'fullscreen_exit' : 'fullscreen'} label={isPictureInPicture ? `退出${pipLabel}` : pipLabel} disabled={!isPictureInPicture && !canEnterPiP} onClick={action(onTogglePiP)} />}
+      {isPiPSupported && <IconBtn className="mx-watch-control" icon={isPictureInPicture ? 'fullscreen_exit' : 'picture_in_picture_f'} label={isPictureInPicture ? `退出${pipLabel}` : pipLabel} disabled={!isPictureInPicture && !canEnterPiP} onClick={action(onTogglePiP)} />}
       <IconBtn className="mx-watch-control" icon="refresh" label="刷新连接" onClick={action(onRefresh)} />
     </div>
     {!isWebFullscreen && <div className="mx-watch-status-row">

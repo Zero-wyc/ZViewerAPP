@@ -522,7 +522,7 @@ export function PlayerControlBar({
             <span className="rm-ctl-time rm-ctl-time-inline mx-tnum">
               {isLive ? <><b>直播</b>{watchTogether.duration > 0 && formatDuration(currentTime)}</> : `${formatDuration(currentTime)} / ${formatDuration(duration)}`}
             </span>
-            <ControlButton label={danmakuEnabled ? '关闭弹幕' : '开启弹幕'} onClick={onToggleDanmaku}><Icon name={danmakuEnabled ? 'comment_f' : 'comments_disabled_f'} /></ControlButton>
+            <ControlButton label={danmakuEnabled ? '关闭弹幕' : '开启弹幕'} onClick={onToggleDanmaku}><Icon name={danmakuEnabled ? 'danmaku_f' : 'danmaku_off_f'} /></ControlButton>
             {!isLive && <ControlButton ref={rateButtonRef} label="播放倍速" disabled={!canControl} expanded={rateOpen} onClick={() => setRateOpen(true)}>
               <span className="rm-ctl-rate mx-tnum">{formatPlaybackRate(playbackRate)}x</span>
             </ControlButton>}
@@ -593,7 +593,7 @@ export function PlayerControlBar({
 
           {/* 弹幕开关：开启时不显示底色，通过图标是否带斜线区分状态 */}
             <ControlButton label={danmakuEnabled ? '关闭弹幕' : '开启弹幕'} onClick={onToggleDanmaku}>
-              <Icon name={danmakuEnabled ? 'comment_f' : 'comments_disabled_f'} />
+              <Icon name={danmakuEnabled ? 'danmaku_f' : 'danmaku_off_f'} />
             </ControlButton>
 
           <ControlButton
@@ -636,14 +636,14 @@ export function PlayerControlBar({
 
           {/* 音量键只切换静音状态，保留 video.volume 供手势和系统音量策略使用。 */}
           <ControlButton label={muted ? '取消静音' : '静音'} onClick={toggleMute}>
-            <Icon name={muted ? 'volume_off' : 'volume_up'} />
+            <Icon name={muted ? 'volume_off_f' : 'volume_up_f'} />
           </ControlButton>
 
           {/* 房主专属：同步进度（桌面端直接显示） */}
           {isHost && !isLive && (
             <div className="player-secondary hidden md:block">
               <ControlButton label="同步进度" onClick={onSync}>
-                <Icon name="refresh" />
+                <Icon name="sync" />
               </ControlButton>
             </div>
           )}

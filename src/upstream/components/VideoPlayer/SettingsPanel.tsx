@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react'
 import { Card, Icon, IconBtn, Note, Row, Seg, SliderRow, SmallTitle, Spinner, SwitchRow } from '../../../mobile/miuix/ui'
 import { FontPickerPanel } from '@/components/ui/FontPicker'
+import { BUNDLED_FONT_OPTIONS, resolveFontChoice } from '@/lib/app-fonts'
 import type { SubtitleTrack, EmbeddedTrackInfo } from '@/hooks/useSubtitles'
 import type { SubtitleRendererPreference } from '@/lib/subtitle-renderer-support'
 import { subtitleFontCandidates } from '@/modules/subtitles/ass-font-override'
@@ -148,10 +149,11 @@ export function SettingsPanel(props: SettingsPanelProps) {
   const showBrowserPanel =
     browserOpen && isSubtitleView && browseMovieId != null
   const subtitleLibassActive = subtitleLibassFont !== undefined
-  const requestedFont = subtitleFontCandidates(subtitleFontFamily ?? '')[0]
+  const fontChoice = resolveFontChoice(subtitleFontFamily)
+  const requestedFont = subtitleFontCandidates(fontChoice)[0]
   const requestedFontLabel = isMaokenZhuyuan(requestedFont)
     ? MAOKEN_ZHUYUAN.label
-    : requestedFont
+    : BUNDLED_FONT_OPTIONS.find(option => option.value && option.value === fontChoice)?.label ?? requestedFont
   const subtitleFontFallback = requestedFont && subtitleLibassActive &&
     requestedFont.toLowerCase() !== subtitleLibassFont?.toLowerCase() &&
     !(isMaokenZhuyuan(requestedFont) && isMaokenZhuyuan(subtitleLibassFont)) &&

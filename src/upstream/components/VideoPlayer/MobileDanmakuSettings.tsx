@@ -1,3 +1,4 @@
+import { BUNDLED_FONT_OPTIONS, resolveFontChoice } from '@/lib/app-fonts'
 import { Card, Row, SliderRow, SmallTitle, SwitchRow } from '../../../mobile/miuix/ui'
 import { DEFAULT_DANMAKU_STYLE, type DanmakuAdvancedStyle, type DanmakuStyleState, type DanmakuTypeFilters } from '@/store/danmakuStore'
 
@@ -20,8 +21,9 @@ const percent = (value: number) => `${Math.round(value * 100)}%`
 const pixels = (value: number) => `${value}px`
 
 export function MobileDanmakuSettings({ style, onStyleChange, onFilterChange, onAdvancedChange, onReset, onChooseFont }: MobileDanmakuSettingsProps) {
-  const fontName = style.advanced.fontFamily === DEFAULT_DANMAKU_STYLE.advanced.fontFamily
-    ? '默认' : style.advanced.fontFamily.replace(/["']/g, '').split(',')[0] || '默认'
+  const font = resolveFontChoice(style.advanced.fontFamily)
+  const fontName = BUNDLED_FONT_OPTIONS.find(option => option.value === font)?.label
+    ?? (font === DEFAULT_DANMAKU_STYLE.advanced.fontFamily ? '默认' : font.replace(/["']/g, '').split(',')[0])
 
   return (
     <>

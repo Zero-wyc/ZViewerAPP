@@ -100,15 +100,15 @@ export function VoiceChatPanel({
           const memberMuted = voiceMutedIds.has(member.id)
           return <div className="mx-voice-member" key={member.id}>
             <div className="mx-voice-member-main">
-              <span className={cn('mx-voice-member-avatar', me && 'is-me')}><Icon name={me ? (micEnabled ? 'mic' : 'mic_off') : 'group_f'} /></span>
+              <span className={cn('mx-voice-member-avatar', me && 'is-me')}><Icon name={me ? (micEnabled ? 'mic_f' : 'mic_off_f') : 'group_f'} /></span>
               <span className={cn('mx-voice-member-name', memberMuted && 'is-muted')} title={memberMuted ? '已被语音禁言' : undefined}>{displayName(member, me)}</span>
               <span className="mx-voice-level"><i style={{ width: `${Math.max(2, audioLevel * 100)}%` }} /></span>
-              {memberMuted && <Icon name="volume_off" className="mx-voice-muted" />}
-              {me && !micEnabled && <Icon name="mic_off" className="mx-voice-muted" />}
-              {!me && <IconBtn className="mx-voice-mini-btn" icon="volume_up" label={`调整 ${displayName(member, false)} 音量`} aria-pressed={editingPeer === member.id} onClick={() => setEditingPeer(previous => previous === member.id ? null : member.id)} />}
+              {memberMuted && <Icon name="mic_off_f" className="mx-voice-muted" />}
+              {me && !micEnabled && <Icon name="mic_off_f" className="mx-voice-muted" />}
+              {!me && <IconBtn className="mx-voice-mini-btn" icon="volume_up_f" label={`调整 ${displayName(member, false)} 音量`} aria-pressed={editingPeer === member.id} onClick={() => setEditingPeer(previous => previous === member.id ? null : member.id)} />}
               {canManageVoice && component.backend !== 'piik' && !me && <>
-                <IconBtn className="mx-voice-mini-btn" icon={memberMuted ? 'volume_up' : 'volume_off'} label={memberMuted ? '解除语音禁言' : '语音禁言'} onClick={() => { void muteVoiceMember(member.id, !memberMuted).then(result => { if (!result.success && result.message) message.error(result.message) }) }} />
-                <IconBtn className="mx-voice-mini-btn" icon="person_remove" label="移出语音" onClick={() => { void kickVoiceMember(member.id).then(result => { if (result.success) message.success(`已将 ${displayName(member, false)} 移出语音`); else if (result.message) message.error(result.message) }) }} />
+                <IconBtn className="mx-voice-mini-btn" icon={memberMuted ? 'mic_f' : 'mic_off_f'} label={memberMuted ? '解除语音禁言' : '语音禁言'} onClick={() => { void muteVoiceMember(member.id, !memberMuted).then(result => { if (!result.success && result.message) message.error(result.message) }) }} />
+                <IconBtn className="mx-voice-mini-btn" icon="person_remove_f" label="移出语音" onClick={() => { void kickVoiceMember(member.id).then(result => { if (result.success) message.success(`已将 ${displayName(member, false)} 移出语音`); else if (result.message) message.error(result.message) }) }} />
               </>}
             </div>
             {!me && editingPeer === member.id && <SliderRow title="单独音量" value={Math.round(peerVolume * 100)} min={0} max={100} format={value => `${value}%`} onChange={value => setPeerVolume(member.id, value / 100)} />}
@@ -117,15 +117,15 @@ export function VoiceChatPanel({
       </div>}
 
       {joined && audioBlocked && <Btn primary onClick={() => void resumeAudio()}>点击恢复语音声音</Btn>}
-      {componentMissing && !joined && <div className="mx-voice-note"><p>{component.message}</p>{component.state === 'error' && component.message && <p role="alert">{component.message}</p>}</div>}
+      {componentMissing && !joined && <div className="mx-voice-note">{component.message && <p role={component.state === 'error' ? 'alert' : undefined}>{component.message}</p>}</div>}
       {!joined && !joining && !componentMissing && <p className="mx-voice-note">点击加入即可与房间内其他观众语音交流</p>}
 
       <div className="mx-voice-actions">
         {joined ? <>
-          <Btn onClick={toggleMic}><Icon name={micEnabled ? 'mic' : 'mic_off'} />{micEnabled ? '静音' : '取消静音'}</Btn>
+          <Btn onClick={toggleMic}><Icon name={micEnabled ? 'mic_f' : 'mic_off_f'} />{micEnabled ? '静音' : '取消静音'}</Btn>
           <IconBtn icon="headphones_f" label={monitorEnabled ? '关闭反送' : '开启反送'} aria-pressed={monitorEnabled} onClick={toggleMonitor} />
-          <Btn danger onClick={leave}><Icon name="call_end" />断开</Btn>
-        </> : componentMissing ? <Btn primary busy={componentBusy} disabled={!socket?.connected || componentBusy} onClick={refresh}><Icon name="refresh" />{componentBusy ? '正在查询语音服务' : '重新检查语音服务'}</Btn> : <Btn primary busy={joining} disabled={!socket?.connected} onClick={join}><Icon name="call" />加入语音</Btn>}
+          <Btn danger onClick={leave}><Icon name="call_end_f" />断开</Btn>
+        </> : componentMissing ? <Btn primary busy={componentBusy} disabled={!socket?.connected || componentBusy} onClick={refresh}><Icon name="refresh" />{componentBusy ? '正在查询语音服务' : '重新检查语音服务'}</Btn> : <Btn primary busy={joining} disabled={!socket?.connected} onClick={join}><Icon name="call_f" />加入语音</Btn>}
       </div>
     </Card>
   )
@@ -134,7 +134,7 @@ export function VoiceChatPanel({
   return createPortal(
     <div className="mx-voice-floating">
       {expanded && panel}
-      {!expanded && <IconBtn className={cn('mx-voice-trigger', joined && 'is-connected')} icon={joined ? (micEnabled ? 'mic' : 'mic_off') : 'headphones_f'} label="语音聊天" data-badge={joined && memberCount > 1 ? String(memberCount) : undefined} onClick={() => setExpanded(true)} />}
+      {!expanded && <IconBtn className={cn('mx-voice-trigger', joined && 'is-connected')} icon={joined ? (micEnabled ? 'mic_f' : 'mic_off_f') : 'headphones_f'} label="语音聊天" data-badge={joined && memberCount > 1 ? String(memberCount) : undefined} onClick={() => setExpanded(true)} />}
     </div>,
     document.body,
   )

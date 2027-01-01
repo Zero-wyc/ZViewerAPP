@@ -53,6 +53,8 @@ export default defineConfig({
   plugins: [dashjsNullGuardPlugin, react()],
   resolve: {
     alias: {
+      // 沿用上游的页面从 lucide-react 取图标，统一换成 Miuix 界面同款图形
+      'lucide-react': new URL('./src/mobile/miuix/lucide.tsx', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1'),
       '@': new URL('./src/upstream', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1'),
       mediabunny: new URL('./vendor/mediabunny', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1'),
     },

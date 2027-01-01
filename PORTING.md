@@ -103,9 +103,14 @@ the contract. Their look lives in the last section of `miuix/bridge.css`. `Card.
 is untouched and styled there through `.glass-card`. When upstream changes one of
 these files, take its new props or behaviour and keep the hooks above.
 
-HarmonyOS Sans must stay unmodified. `public/fonts/harmonyos-sans.css` declares it
-for Android; `ZV-HarmonyOS/scripts/web-assets.mjs` removes the font, that stylesheet
-and its link from the HarmonyOS resources because the system already provides it.
+HarmonyOS Sans must stay unmodified. Both packages ship it through
+`public/fonts/harmonyos-sans.css`; the HarmonyOS system face is not used because it
+follows the font the user picked in system settings. `pack-web.mjs` leaves the TTF
+uncompressed and `Index.ets` serves it straight from rawfile.
+
+`lucide-react` is an alias (vite.config.ts, tsconfig.app.json) for
+`src/mobile/miuix/lucide.tsx`, which draws the same names with Material Symbols.
+When upstream imports a new icon name, add one line there.
 
 ## Change workflow
 

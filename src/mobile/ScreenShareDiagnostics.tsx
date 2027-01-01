@@ -90,7 +90,7 @@ export function ScreenShareDiagnostics({ edges, settings, overlay = false, relay
   const aggregate = aggregateEdgeStats(edges)
   return <Card className={`screen-share-diagnostics-card${overlay ? ' screen-share-diagnostics-overlay' : ''}`}>
     <details className="screen-share-diagnostics">
-      <summary><Icon name="activity" /><span>连接与画质</span><Icon name="keyboard_arrow_down" /></summary>
+      <summary><Icon name="monitor_heart_f" /><span>连接与画质</span><Icon name="keyboard_arrow_down" /></summary>
       <div className="screen-share-diagnostics-content">
         <p>连接 {aggregate.connectedCount} / {aggregate.edgeCount}{relaying ? ' · 服务器转发' : ''} · {edges.some(edge => edge.direction === 'inbound') ? '接收' : '发送'} {number(aggregate.bitrate == null ? null : aggregate.bitrate / 1e6, 'Mbps', 2)}</p>
         {settings && <>

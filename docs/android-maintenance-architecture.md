@@ -1068,3 +1068,32 @@ TypeScript/Vite、Android Debug APK 与 HarmonyOS 未签名 Debug HAP 构建通�
 
 本轮未启动 iOS，未连接 NAS，未推送远端，也未发布 GitHub Release。当前没有 Android ADB 或 HarmonyOS ARM64 真机视觉证据。HarmonyOS HAP 未签名，需要有效签名后才能安装。Android 和 HarmonyOS 的布局、全屏图标边缘、系统字体回退、字幕裁切与低分辨率弹幕密度仍需在实体设备上确认。
 
+## 2027-01-01 Miuix 第 8 批：实机截图问题返修
+
+按用户手机截图逐条返修，并复查了第 7 批的改动。本节与前文冲突时以本节为准。
+
+### 改动与原因
+
+- **服务器行高亮**：按下和选中的底色改由 `.mx-split` 里的行按钮 `::before` 铺满整行（含右侧编辑按钮），不再只盖住左半边。见 `src/mobile/miuix/pages.css`。
+- **一起听顶部**：房间内的 `.music-app-shell` 把 `--safe-top` 归零，状态栏高度只由房间顶栏让一次。导航固定 56px 高，图标统一为 40px 圆形。44px 最小高度不再作用于自带高度的小按钮，避免圆形被拉成竖椭圆。
+- **手机横屏歌单**：歌单头部压成一行，“播放全部”并到右侧，播放条贴底，列表用滚动内边距避让播放条。歌曲列表必须继续自己滚动，因为分页哨兵以它为 `IntersectionObserver` 的根；改成外层滚动会一次加载完所有分页。`.song-search-box` 需要 `position: relative`，否则放大镜会跑到屏幕左边。
+- **图标**：`src/mobile/miuix/icons.ts` 里 13 个手绘路径全部换成官方 Material Symbols Rounded（wght 500，`_f` 为实心）。`lucide-react` 已移除，`vite.config.ts` 和 `tsconfig.app.json` 把该名字指向 `src/mobile/miuix/lucide.tsx`，上游代码的导入不用改。新增上游图标时要在这个文件补映射，否则类型检查报错。弹幕开关使用矢量“弹”字。
+- **音量键**：只切换静音。音量已经是 0 时取消静音会恢复到 1，否则点了没有声音。
+- **字体**：`src/upstream/lib/app-fonts.ts` 的 `resolveFontChoice` 统一处理界面、字幕和弹幕字体。客户端只提供内置字体，旧存档里的系统字体会回到默认。Tailwind 的 sans、serif、mono 都指向 `--zv-font-family`。
+- **弹幕**：`danmakuPolicy.ts` 的 `DanmakuLanes` 在发射前分配轨道，没有空位的弹幕直接丢弃，不再叠放。显示区域越小，同一轨道的间隔越大（100%、75%、50%、25% 对应屏宽的 5%、27%、49%、70%）。描边改用 `text-shadow`（`text-outline.ts`），行高 1.4，避免字形上下被裁。旋转或全屏后按当前进度重新排布。
+- **字幕**：`layoutCues` 按实际行高排布，描边与弹幕共用同一实现。
+- **语音面板**：禁言按钮使用麦克风图标，去掉重复的错误文字。
+- **安卓字体**：沿用包内未修改的 `HarmonyOS_Sans_SC.ttf`，没有变化。
+
+### 本轮验证
+
+| 检查 | 结果与边界 |
+| --- | --- |
+| 类型检查与测试 | `npm run typecheck` 通过；14 组测试全部通过，其中维护回归 309/309、对齐 204/204、B站 98/98、piik 80/80 |
+| 无头 Chrome（模拟数据） | 竖屏、横屏、深浅色截图检查；10 个页面未发现系统字体；旋转并全屏后 6 次采样最多 50 条弹幕，无重叠 |
+| Android Debug APK | `release/miuix-ui-20270101-r2/ZViewer-Android-2.7.9-miuix-ui-r2-debug.apk`，62,487,039 字节，versionCode 279，SHA-256 见同目录 `SHA256SUMS.txt` |
+| HarmonyOS Debug HAP | `release/miuix-ui-20270101-r2/ZViewer-HarmonyOS-2.7.9-miuix-ui-r2-debug-unsigned.hap`，56,231,488 字节，未签名，SHA-256 见同目录 `SHA256SUMS.txt` |
+
+`login-session.test.mjs` 里有等待真实超时的用例，单文件约需 100 秒，不要因为久而判定卡死。
+
+本轮没有在模拟器或实体设备上验收，未启动 iOS，未连接 NAS，未推送，也未发布 Release。弹幕流畅度、字体加载和全屏图标边缘仍需在手机上确认。

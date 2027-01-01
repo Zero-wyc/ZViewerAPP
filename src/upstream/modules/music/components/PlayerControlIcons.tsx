@@ -1,50 +1,30 @@
 /**
- * 播放器原版 SVG 图标集（Hydrogen Player.vue / MusicWidget.vue 的 path 原样移植）。
- *
- * 播放控制使用实心三角、端点切歌和双竖条；song-control 的歌词类型切换（罗马音 A /
- * 翻译 译字 / 原词 方框T）、喜欢（描边心 ↔ 红心实心 #E5404F）、播放模式
- * 三态均来自 Hydrogen iconfont 的原始 path。颜色统一 currentColor，
- * active/inactive 由父级文字色控制（Hydrogen 原版为 #000 / #8a8a8a）。
+ * 播放器图标集。播放控制、喜欢、播放模式、弹幕开关用 Miuix 界面同款 Material Symbols
+ * （src/mobile/miuix/icons.ts）；歌词类型切换（罗马音 A / 翻译 译字 / 原词 方框T）保留
+ * Hydrogen Player.vue 的原始 path。颜色统一 currentColor，由父级文字色控制。
  */
+import { cn } from '@/lib/utils'
+import { Icon } from '../../../../mobile/miuix/ui'
 import type { PlayMode } from '../types'
 
 /** 上一首：实心三角与起点竖条。 */
 export function ControlPrevIcon({ className }: { className?: string }) {
-  return (
-    <svg viewBox="0 0 24 24" fill="currentColor" className={className} aria-hidden="true">
-      <rect x="5" y="5" width="3" height="14" rx="1" />
-      <path d="M18 5.8a1 1 0 0 0-1.5-.86L8 11.14a1 1 0 0 0 0 1.72l8.5 6.2a1 1 0 0 0 1.5-.86Z" />
-    </svg>
-  )
+  return <Icon name="skip_previous_f" className={className} />
 }
 
 /** 下一首：实心三角与终点竖条。 */
 export function ControlNextIcon({ className }: { className?: string }) {
-  return (
-    <svg viewBox="0 0 24 24" fill="currentColor" className={className} aria-hidden="true">
-      <rect x="16" y="5" width="3" height="14" rx="1" />
-      <path d="M6 5.8a1 1 0 0 1 1.5-.86l8.5 6.2a1 1 0 0 1 0 1.72l-8.5 6.2A1 1 0 0 1 6 18.2Z" />
-    </svg>
-  )
+  return <Icon name="skip_next_f" className={className} />
 }
 
 /** 播放：实心三角。 */
 export function ControlPlayIcon({ className }: { className?: string }) {
-  return (
-    <svg viewBox="0 0 24 24" fill="currentColor" className={className} aria-hidden="true">
-      <path d="M7 4.7a1.4 1.4 0 0 1 2.1-1.2l11 7.3a1.4 1.4 0 0 1 0 2.4l-11 7.3A1.4 1.4 0 0 1 7 19.3Z" />
-    </svg>
-  )
+  return <Icon name="play_arrow_f" className={className} />
 }
 
 /** 暂停：两条圆角实心竖条。 */
 export function ControlPauseIcon({ className }: { className?: string }) {
-  return (
-    <svg viewBox="0 0 24 24" fill="currentColor" className={className} aria-hidden="true">
-      <rect x="5" y="3" width="5" height="18" rx="1.3" />
-      <rect x="14" y="3" width="5" height="18" rx="1.3" />
-    </svg>
-  )
+  return <Icon name="pause_f" className={className} />
 }
 
 /** 罗马音切换图标（Hydrogen t=1673182533775 / p-id 47744 原版 path） */
@@ -91,152 +71,47 @@ export function OriginalLyricIcon({ className }: { className?: string }) {
   )
 }
 
-/** 歌词模糊切换图标（水滴造型，呼应「雾化/模糊」意象；fill currentColor 随开关着色） */
+/** 歌词模糊切换图标，随开关着色 */
 export function LyricBlurIcon({ className }: { className?: string }) {
-  return (
-    <svg
-      viewBox="0 0 1024 1024"
-      className={className}
-      fill="currentColor"
-      aria-hidden="true"
-    >
-      <path d="M512 96C460 208 224 464 224 656a288 288 0 0 0 576 0C800 464 564 208 512 96Z" />
-    </svg>
-  )
+  return <Icon name="blur_on" className={className} />
 }
 
-/** 喜欢描边心（Hydrogen t=1668786418014 / p-id 1417 原版 path） */
+/** 喜欢描边心 */
 export function LikeOutlineIcon({ className }: { className?: string }) {
-  return (
-    <svg
-      viewBox="0 0 1024 1024"
-      className={className}
-      fill="currentColor"
-      aria-hidden="true"
-    >
-      <path d="M736.603 35.674c-87.909 0-169.647 44.1-223.447 116.819C459.387 79.756 377.665 35.674 289.708 35.674c-158.47 0-287.397 140.958-287.397 314.233 0 103.371 46.177 175.887 83.296 234.151 107.88 169.236 379.126 379.846 390.616 388.725 11.068 8.557 24.007 12.837 36.917 12.837 12.939 0 25.861-4.28 36.917-12.837 11.503-8.879 282.765-219.488 390.614-388.725C977.808 525.793 1024 453.277 1024 349.907 1023.999 176.632 895.071 35.674 736.603 35.674zM888.196 544.065C785.507 705.207 513.139 915.679 513.139 915.679S240.802 705.206 138.081 544.065c-37.884-59.491-71.805-116.034-71.805-194.158 0-134.904 100.025-244.309 223.433-244.309 91.199 0 169.491 59.833 204.225 145.493l0-0.427 0.094 0c2.588 8.933 10.132 15.445 19.113 15.445 9.013 0 16.558-6.512 19.128-15.445l0.265 0c34.813-85.404 112.996-145.066 204.07-145.066 123.378 0 223.433 109.405 223.433 244.309C960.035 428.031 926.111 484.574 888.196 544.065z" />
-    </svg>
-  )
+  return <Icon name="favorite" className={className} />
 }
 
-/** 喜欢红心实心（Hydrogen t=1668786896650 / p-id 9976 原版 path，#E5404F） */
+/** 喜欢红心实心 */
 export function LikeFilledIcon({ className }: { className?: string }) {
-  return (
-    <svg viewBox="0 0 1025 1024" className={className} aria-hidden="true">
-      <path
-        d="M1024.549 360.609c0-170.492-133.815-309.265-298.055-309.265-81.129 0-157.91 34.998-213.344 94.701-55.509-59.702-132.367-94.701-213.344-94.701C135.49 51.344 1.751 190.041 1.751 360.609c0 5.719 0.534 10.827 0.991 15.021-0.076 1.373-0.152 2.745-0.152 4.194 0 30.193 7.319 63.361 21.73 98.59 0.458 1.295 0.915 2.516 1.449 3.657 90.812 217.844 440.412 468.474 455.279 479.985 9.227 7.092 20.205 10.6 31.263 10.6 11.209 0 22.266-3.659 31.566-10.903 12.733-9.911 310.941-224.551 429.279-427.603 4.498-6.861 7.854-13.494 10.828-19.215 0.914-1.829 1.753-3.658 2.744-5.413l0.382-0.839c0.382-0.686 0.839-1.449 1.296-2.059 7.091-13.802 12.732-26.611 17.232-39.116 12.274-32.177 18.3-60.847 18.3-87.61 0-2.058-0.077-3.888-0.229-5.414C1024.093 370.979 1024.549 366.251 1024.549 360.609z"
-        fill="#E5404F"
-      />
-    </svg>
-  )
+  return <Icon name="favorite_f" className={cn('text-[#E5404F]', className)} />
 }
 
 /** 播放模式：按顺序播放（不循环——列表行 + 箭头指向末尾竖线；
  *  B站 推荐连播仅在此模式启用） */
 export function ModeOrderIcon({ className }: { className?: string }) {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      className={className}
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      <path d="M3 6h13" />
-      <path d="M3 12h8" />
-      <path d="M3 18h8" />
-      <path d="M17 12h4" />
-      <path d="m18 15 3-3-3-3" />
-    </svg>
-  )
+  return <Icon name="playlist_play" className={className} />
 }
 
-/** 播放模式：顺序循环（Hydrogen t=1670376314067 / p-id 3090 原版 path） */
+/** 播放模式：顺序循环 */
 export function ModeSequenceIcon({ className }: { className?: string }) {
-  return (
-    <svg
-      viewBox="0 0 1024 1024"
-      className={className}
-      fill="currentColor"
-      aria-hidden="true"
-    >
-      <path d="M342.69 297.61c-22.96 0-41.3-18.63-41.3-41.32 0-22.67 18.34-41.03 41.3-41.03h457.64c61.35 0 117.2 25.32 157.94 65.49 40.76 40.71 65.73 96.88 65.73 158.23v146.07c0 61.65-24.97 117.52-65.73 158.23-40.73 40.17-96.58 65.46-157.94 65.46H342.69c-61.68 0-117.52-25.29-158.23-65.46-36.09-36.62-60.52-85.52-64.6-139.06h-95.4C11.09 604.22 0 592.88 0 579.52c0-6.71 2.93-13.1 7.57-17.16l67.21-67.82 67.8-67.48c9.29-9.59 24.73-9.59 34.32 0h0.56l67.5 67.48 67.21 67.82c9.58 9.29 9.58 25 0 34.91-5.24 4.65-12.22 7.57-19.23 6.95h-91.02c4.05 31.15 18.9 59.66 40.11 80.9h0.3c25.88 25.59 61.41 41.56 100.37 41.56h457.64c38.66 0 74.16-15.98 99.75-41.56C925.97 659.53 942 624.01 942 585.05V438.98c0-38.96-16.03-74.46-41.91-100.05-25.59-25.91-61.09-41.32-99.75-41.32H342.69zM187.63 555.35h47.74l-25.32-25.88v-0.27l-50.32-50.05-50.34 50.05v0.27L83.8 555.35h103.83z" />
-    </svg>
-  )
+  return <Icon name="repeat" className={className} />
 }
 
-/** 播放模式：随机播放（Hydrogen t=1668787163705 / p-id 2181 原版 path） */
+/** 播放模式：随机播放 */
 export function ModeShuffleIcon({ className }: { className?: string }) {
-  return (
-    <svg
-      viewBox="0 0 1024 1024"
-      className={className}
-      fill="currentColor"
-      aria-hidden="true"
-    >
-      <path d="M694.4 854.4H195.2l48 44.8c9.6 6.4 16 16 16 28.8-3.2 19.2-19.2 32-38.4 32-9.6 0-22.4-6.4-28.8-12.8l-108.8-96c-12.8-12.8-16-35.2 0-48L192 704c6.4-6.4 19.2-9.6 28.8-9.6 19.2 0 35.2 16 35.2 35.2 0 9.6-6.4 19.2-12.8 25.6l-41.6 38.4h496c112 0 198.4-89.6 198.4-198.4v-86.4c0-19.2 12.8-32 32-32s32 12.8 32 32v86.4c0 140.8-118.4 259.2-265.6 259.2zM329.6 169.6h496l-48-44.8c-9.6-6.4-16-16-16-28.8 3.2-19.2 19.2-32 38.4-32 9.6 0 22.4 6.4 28.8 12.8l108.8 96c12.8 12.8 16 35.2 0 48L832 320c-6.4 6.4-19.2 9.6-28.8 9.6-19.2 0-35.2-16-35.2-35.2 0-9.6 6.4-19.2 12.8-25.6l41.6-38.4H326.4C217.6 233.6 128 323.2 128 435.2v89.6c0 19.2-12.8 32-32 32s-32-12.8-32-32v-86.4C64 288 182.4 169.6 329.6 169.6z" />
-    </svg>
-  )
+  return <Icon name="shuffle" className={className} />
 }
 
-/** 播放模式：单曲循环（Hydrogen t=1668787191526 / p-id 2501 原版 path，带数字 1） */
+/** 播放模式：单曲循环 */
 export function ModeRepeatOneIcon({ className }: { className?: string }) {
-  return (
-    <svg
-      viewBox="0 0 1024 1024"
-      className={className}
-      fill="currentColor"
-      aria-hidden="true"
-    >
-      <path d="M928 476.8c-19.2 0-32 12.8-32 32v86.4c0 108.8-86.4 198.4-198.4 198.4H201.6l41.6-38.4c6.4-6.4 12.8-16 12.8-25.6 0-19.2-16-35.2-35.2-35.2-9.6 0-22.4 3.2-28.8 9.6l-108.8 99.2c-16 12.8-12.8 35.2 0 48l108.8 96c6.4 6.4 19.2 12.8 28.8 12.8 19.2 0 35.2-12.8 38.4-32 0-12.8-6.4-22.4-16-28.8l-48-44.8h499.2c147.2 0 265.6-118.4 265.6-259.2v-86.4c0-19.2-12.8-32-32-32zM96 556.8c19.2 0 32-12.8 32-32v-89.6c0-112 89.6-201.6 198.4-204.8h496l-41.6 38.4c-6.4 6.4-12.8 16-12.8 25.6 0 19.2 16 35.2 35.2 35.2 9.6 0 22.4-3.2 28.8-9.6l105.6-99.2c16-12.8 12.8-35.2 0-48l-108.8-96c-6.4-6.4-19.2-12.8-28.8-12.8-19.2 0-35.2 12.8-38.4 32 0 12.8 6.4 22.4 16 28.8l48 44.8H329.6C182.4 169.6 64 288 64 438.4v86.4c0 19.2 12.8 32 32 32z" />
-      <path d="M544 672V352h-48L416 409.6l16 41.6 60.8-41.6V672z" />
-    </svg>
-  )
+  return <Icon name="repeat_one" className={className} />
 }
 
 /** 弹幕开关图标：与「一起看」播放器控制栏的弹幕开关同款（PlayerControlBar
- *  DanmakuIcon）——圆角屏幕内带「弹」字，关闭时叠加斜线区分状态。
+ *  DanmakuIcon）——圆角框内带「弹」字，关闭时叠加斜线区分状态；
  *  checked = 弹幕开启（无斜线）；描边/文字走 currentColor 适配工具栏黑白切换 */
-export function DanmakuTvIcon({
-  checked,
-  className,
-}: {
-  checked: boolean
-  className?: string
-}) {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      fill="none"
-      className={className}
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden
-    >
-      {/* 圆角屏幕机身 */}
-      <rect x="3" y="4" width="18" height="16" rx="2" />
-      {/* 「弹」字（与一起看同款：text 渲染居中） */}
-      <text
-        x="12"
-        y="16.5"
-        textAnchor="middle"
-        fill="currentColor"
-        stroke="none"
-        fontSize="10"
-        fontWeight="600"
-        fontFamily="var(--zv-font-family)"
-      >
-        弹
-      </text>
-      {/* 关闭态：叠加斜线（与一起看同款状态语言） */}
-      {!checked && <line x1="5" y1="5" x2="19" y2="19" />}
-    </svg>
-  )
+export function DanmakuTvIcon({ checked, className }: { checked: boolean; className?: string }) {
+  return <Icon name={checked ? 'danmaku_f' : 'danmaku_off_f'} className={className} />
 }
 
 /** 播放模式图标（四态自动切换；song-control / 手机工具行按钮共用。

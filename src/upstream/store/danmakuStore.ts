@@ -38,7 +38,7 @@ export interface DanmakuStyleState {
   advanced: DanmakuAdvancedStyle
 }
 
-/** 客户端默认弹幕字体：安卓内置、鸿蒙系统自带 HarmonyOS Sans */
+/** 客户端默认弹幕字体，双端随包提供 */
 export const DANMAKU_FONT_FAMILY =
   'HarmonyOS Sans SC'
 /** v2 及以前保存的默认字体，升级时换成新的默认值 */

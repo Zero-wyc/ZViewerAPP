@@ -4,9 +4,12 @@ import type {
   DanmakuTypeFilters,
 } from '@/store/danmakuStore'
 import type { DanmakuItem } from '@/modules/danmaku/types'
+import { resolveFontChoice } from '@/lib/app-fonts'
+import { outlineShadow } from '@/lib/text-outline'
 import {
+  DanmakuLanes,
+  danmakuGapRatio,
   findFirstDanmakuIndex,
-  resolveDanmakuDensity,
   shouldRenderDanmaku,
 } from './danmakuPolicy'
 
@@ -46,6 +49,9 @@ const DEFAULT_FILTERS: DanmakuTypeFilters = {
   color: true,
   advanced: true,
 }
+
+/** 行高倍数：行间留白，字形上下不贴边 */
+const LINE_HEIGHT = 1.4
 
 const DEFAULT_ADVANCED: DanmakuAdvancedStyle = {
   fontFamily: 'HarmonyOS Sans SC',
@@ -106,9 +112,10 @@ export class DanmakuEngineAdapter {
   private tracks = new Map<string, DanmakuTrackData>()
   private enabled = true
   private opacity = 1
-  private requestedDensity = 1
-  private densityRatio = 1
+  private density = 1
   private displayArea = 1
+  private lanes = new DanmakuLanes()
+  private measureContext: CanvasRenderingContext2D | null = null
   private blockKeywords: string[] = []
   private blockModes: number[] = []
   private baseFontSize = 25
@@ -120,6 +127,7 @@ export class DanmakuEngineAdapter {
   private advanced: DanmakuAdvancedStyle = { ...DEFAULT_ADVANCED }
   private scaleWithScreen = true
   private containerWidth = 0
+  private containerHeight = 0
   private baseSpeed = 144
 
   constructor(container: HTMLElement, media?: HTMLVideoElement) {
@@ -133,7 +141,7 @@ export class DanmakuEngineAdapter {
     })
 
     this.containerWidth = container.offsetWidth
-    this.updateEffectiveDensity()
+    this.containerHeight = container.offsetHeight
   }
 
   private getEffectiveFontSize(itemSize?: number): number {
@@ -158,19 +166,20 @@ export class DanmakuEngineAdapter {
     const size = this.getEffectiveFontSize(itemSize)
     const style: Partial<CSSStyleDeclaration> = {
       fontSize: `${size}px`,
-      fontFamily: this.advanced.fontFamily,
+      fontFamily: this.getFontFamily(),
       fontWeight: '500',
-      lineHeight: '1.2',
+      lineHeight: String(LINE_HEIGHT),
       whiteSpace: 'nowrap',
       overflow: 'visible',
       boxSizing: 'border-box',
+      // 每条弹幕单独成层，移动时只合成、不重绘文字和阴影
+      willChange: 'transform',
     } as Partial<CSSStyleDeclaration>
 
-    if (this.advanced.strokeWidth > 0) {
-      style.webkitTextStroke = `${this.advanced.strokeWidth}px rgba(0, 0, 0, 0.8)`
-    }
-
+    // 描边画在字形外侧；宽度按 25px 基准字号等比缩放，小字号不会糊成一团
     const shadows: string[] = []
+    const outline = outlineShadow((this.advanced.strokeWidth / 2) * Math.min(1, size / 25 + 0.25), 'rgba(0, 0, 0, 0.8)')
+    if (outline) shadows.push(outline)
     const blur = Math.max(0, this.advanced.shadowBlur)
     if (blur > 0) {
       shadows.push(`0 1px ${blur}px rgba(0, 0, 0, 0.85)`)
@@ -186,7 +195,30 @@ export class DanmakuEngineAdapter {
     return style
   }
 
-  private convertBiliItem(item: DanmakuItem): DanmakuComment {
+  private getFontFamily(): string {
+    return resolveFontChoice(this.advanced.fontFamily) || DEFAULT_ADVANCED.fontFamily
+  }
+
+  private measureText(text: string, size: number): number {
+    this.measureContext ??= document.createElement('canvas').getContext('2d')
+    if (!this.measureContext) return text.length * size
+    this.measureContext.font = `500 ${size}px ${this.getFontFamily()}`
+    return this.measureContext.measureText(text).width
+  }
+
+  /** 按当前舞台尺寸、字号和速度更新排队参数；任何一项变化都会清空占位 */
+  private configureLanes(): void {
+    const internal = this.danmaku as unknown as { _: { width: number; height: number; duration: number } } | null
+    if (!internal) return
+    this.lanes.configure({
+      width: internal._.width,
+      height: internal._.height,
+      duration: internal._.duration,
+      lineHeight: Math.ceil(this.getEffectiveFontSize() * LINE_HEIGHT),
+    })
+  }
+
+  private convertBiliItem(item: DanmakuItem, gap: number): DanmakuComment {
     const mode = mapBiliModeToDanmakuJs(item.mode)
     return {
       text: item.content,
@@ -194,6 +226,8 @@ export class DanmakuEngineAdapter {
       time: item.time + this.getTrackOffset('default'),
       style: {
         ...this.getCommentStyle(item.color, item.size),
+        // 间隔算进节点宽度，danmaku.js 排行时会一起让开
+        ...(mode === 'rtl' ? { paddingRight: `${Math.round(gap)}px` } : {}),
       } as Partial<CSSStyleDeclaration>,
     }
   }
@@ -276,6 +310,7 @@ export class DanmakuEngineAdapter {
   }
 
   clear(): void {
+    this.lanes.reset()
     this.danmaku?.clear()
     this.resetDanmakuComments()
     this.emitted.clear()
@@ -295,7 +330,10 @@ export class DanmakuEngineAdapter {
 
     if (this.lastTime >= 0 && Math.abs(time - this.lastTime) > 3) {
       this.emitted.clear()
+      this.lanes.reset()
     }
+    this.configureLanes()
+    const gap = danmakuGapRatio(this.displayArea) * this.containerWidth
 
     for (const [trackId, track] of this.tracks) {
       const windowStart = Math.max(0, time - 0.6)
@@ -312,7 +350,7 @@ export class DanmakuEngineAdapter {
         const key = `${trackId}:${item.id}`
         if (this.emitted.has(key)) continue
         this.emitted.add(key)
-        if (!shouldRenderDanmaku(trackId, item.id, this.densityRatio)) continue
+        if (!shouldRenderDanmaku(trackId, item.id, this.density)) continue
         if (
           isBlocked(
             item.content,
@@ -324,13 +362,20 @@ export class DanmakuEngineAdapter {
           continue
         if (isBlockedByType(item, this.filters)) continue
 
-        const cmt = this.convertBiliItem(item)
+        // 没有空行就不显示，避免叠在别的弹幕上
+        const mode = mapBiliModeToDanmakuJs(item.mode)
+        const size = this.getEffectiveFontSize(item.size)
+        const width = this.measureText(item.content, size) + (mode === 'rtl' ? gap : 0)
+        if (!this.lanes.admit(mode === 'top' || mode === 'bottom' ? mode : 'scroll', effectiveTime, width, size * LINE_HEIGHT)) continue
+
+        const cmt = this.convertBiliItem(item, gap)
         cmt.time = effectiveTime
         this.danmaku.emit(cmt)
       }
     }
 
     this.lastTime = time
+    this.pruneEmittedComments()
   }
 
   setEnabled(enabled: boolean): void {
@@ -351,13 +396,11 @@ export class DanmakuEngineAdapter {
   }
 
   setDensity(ratio: number): void {
-    this.requestedDensity = Math.max(0, Math.min(1, ratio))
-    this.updateEffectiveDensity()
+    this.density = Math.max(0, Math.min(1, ratio))
   }
 
   setDisplayArea(displayArea: number): void {
     this.displayArea = Math.max(0.25, Math.min(1, displayArea))
-    this.updateEffectiveDensity()
   }
 
   setSpeed(factor: number): void {
@@ -438,17 +481,25 @@ export class DanmakuEngineAdapter {
   }
 
   resize(): void {
+    const width = this.container.offsetWidth
+    const height = this.container.offsetHeight
+    const changed = width !== this.containerWidth || height !== this.containerHeight
+    this.containerWidth = width
+    this.containerHeight = height
     this.danmaku?.resize()
-    this.containerWidth = this.container.offsetWidth
-    this.updateEffectiveDensity()
+    // 旋转、全屏后行高和行数都变了，旧弹幕留在原处会和新弹幕叠在一起
+    if (changed && this.lastTime >= 0) this.seek(this.lastTime)
   }
 
-  private updateEffectiveDensity(): void {
-    this.densityRatio = resolveDanmakuDensity({
-      requestedDensity: this.requestedDensity,
-      displayArea: this.displayArea,
-      containerWidth: this.containerWidth,
-    })
+  /**
+   * danmaku.js 会一直保留已经发射过的弹幕和它们的 DOM 节点，长视频里越积越多。
+   * 已发射的部分只在 seek 时有用，而 seek 会由本类重新补发，可以直接丢掉。
+   */
+  private pruneEmittedComments(): void {
+    const internal = this.danmaku as unknown as { comments: unknown[]; _: { position: number } } | null
+    if (!internal || internal._.position < 64) return
+    internal.comments.splice(0, internal._.position)
+    internal._.position = 0
   }
 
   /**
@@ -467,10 +518,18 @@ export class DanmakuEngineAdapter {
     if (!this.danmaku) return
     const internal = this.danmaku as unknown as {
       comments: unknown[]
-      _: { position: number }
+      _: { position: number; space: Record<string, unknown[]> }
     }
     internal.comments = []
     internal._.position = 0
+    // 占位表也要清空（结构同 danmaku.js 的 resetSpace），否则新弹幕会去避让已经不在画面上的旧弹幕
+    const max = Number.MAX_SAFE_INTEGER
+    for (const mode of ['ltr', 'rtl', 'top', 'bottom']) {
+      internal._.space[mode] = [
+        { range: 0, time: -max, width: max, height: 0 },
+        { range: max, time: max, width: 0, height: 0 },
+      ]
+    }
   }
 
   destroy(): void {

@@ -58,14 +58,17 @@ approach in CSS/TypeScript, modified from the original Kotlin sources. The icons
 `src/mobile/miuix/icons.ts` are Material Symbols Rounded
 (https://github.com/google/material-design-icons), Copyright Google LLC, Apache
 License 2.0. The license text is at `public/licenses/Miuix-Apache-2.0.txt`.
+`src/mobile/miuix/lucide.tsx` renders the same set for modules that still import
+`lucide-react` names. The danmaku toggle outlines the character U+5F39 from
+Source Han Sans CN Bold (Copyright Adobe, SIL Open Font License 1.1).
 
 ## Interface font (HarmonyOS Sans)
 
 This software uses HarmonyOS Sans. `public/fonts/HarmonyOS_Sans_SC.ttf` is
-Copyright 2021 Huawei Device Co., Ltd., distributed unmodified with the Android
-package under the HarmonyOS Sans Fonts License Agreement at
+Copyright 2021 Huawei Device Co., Ltd., distributed unmodified with both
+client packages under the HarmonyOS Sans Fonts License Agreement at
 `public/fonts/LICENSE-HarmonyOS-Sans.txt`. Do not subset, convert or otherwise
-modify it. The HarmonyOS package uses the font built into the system.
+modify it.
 
 ## Subtitle rendering (libass)
 

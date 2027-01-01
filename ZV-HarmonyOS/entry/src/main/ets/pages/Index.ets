@@ -19,6 +19,8 @@ const LOCAL_PAGE = `${LOCAL_ORIGIN}/index.html`;
 interface PollQrArgument { key: string; }
 const bilibiliProxy = new BilibiliLocalProxy();
 const serverConnection = new ServerConnection();
+// 界面字体有 20 MB，交给 ArkWeb 直接读包内文件，不进内存缓存，也不排在脚本的解压队列里。
+const UI_FONT_PATH = 'fonts/HarmonyOS_Sans_SC.ttf';
 interface ProbeArgument { url: string; allowUntrustedCertificate?: boolean; }
 interface ServerCredentialArgument { id: string; secret?: string; }
 interface ScreenShareArgument { sessionId: string; }
@@ -37,6 +39,7 @@ function mimeType(path: string): string {
   if (path.endsWith('.webp')) return 'image/webp';
   if (path.endsWith('.woff2')) return 'font/woff2';
   if (path.endsWith('.woff')) return 'font/woff';
+  if (path.endsWith('.ttf')) return 'font/ttf';
   return 'application/octet-stream';
 }
 
@@ -300,6 +303,13 @@ struct Index {
     const rawPath = url.slice(LOCAL_ORIGIN.length + 1).split(/[?#]/)[0] || 'index.html';
     if (!/^[A-Za-z0-9_./-]+$/.test(rawPath) || rawPath.includes('..')) {
       response.setResponseCode(400);
+      return response;
+    }
+    if (rawPath === UI_FONT_PATH) {
+      response.setResponseData($rawfile('web/fonts/HarmonyOS_Sans_SC.ttf'));
+      response.setResponseMimeType(mimeType(rawPath));
+      response.setResponseCode(200);
+      response.setReasonMessage('OK');
       return response;
     }
     response.setResponseIsReady(false);

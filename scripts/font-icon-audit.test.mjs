@@ -26,18 +26,32 @@ test('the client has one bundled interface font with no device-font fallback', a
   assert.doesNotMatch(startup, /#startup[^}]*font:[^;]*(?:system-ui|sans-serif)/i)
   assert.match(startup, /#startup[^}]*font-family:\s*["']HarmonyOS Sans SC["']/i)
 })
-test('shared icon policy normalizes vector geometry and removes the danmaku text glyph', async () => {
-  const icons = await read('src/mobile/miuix/icons.ts')
-  const ui = await read('src/mobile/miuix/ui.tsx')
-  const policy = await read('src/mobile/miuix/icon-policy.css')
 
+test('every icon is a filled Material Symbols path in one viewBox', async () => {
+  const icons = await read('src/mobile/miuix/icons.ts')
+  const lucide = await read('src/mobile/miuix/lucide.tsx')
+  const policy = await read('src/mobile/miuix/icon-policy.css')
   assert.match(icons, /export const ICON_VIEWBOX\s*=\s*["']0 -960 960 960["']/)
-  assert.match(ui, /viewBox=\{ICON_VIEWBOX\}/)
-  assert.match(policy, /svg\.lucide\)\s*\{[\s\S]*stroke-width:\s*var\(--zv-icon-stroke-width\)/)
+  assert.match(lucide, /viewBox=\{ICON_VIEWBOX\}/)
   assert.match(policy, /\.mx-ic\)\s*\{[\s\S]*fill:\s*currentColor/)
-  assert.match(policy, /\.rm-dmk\s*\{[\s\S]*font-size:\s*0/)
-  assert.match(policy, /\.rm-dmk::before\s*\{[\s\S]*mask(?:-image)?:\s*url\(/)
-  assert.match(policy, /overflow:\s*visible/)
+  // 官方 500 字重的路径带小数坐标；手画的近似图形（整数坐标）会又扁又粗
+  for (const [name, path] of [...icons.matchAll(/^  (\w+): '([^']+)'/gm), ...lucide.matchAll(/icon\('(\w+)', '([^']+)'/g)].map(match => match.slice(1))) {
+    assert.ok(path.length > 60 || /^(add|Plus|remove|Minus|check|stop)/.test(name), `${name} looks hand-drawn`)
+    assert.match(path, /\d\.\d/, `${name} is not an official weight-500 outline`)
+  }
+})
+
+test('lucide-react resolves to the Miuix icon set and covers every imported name', async () => {
+  assert.match(await read('vite.config.ts'), /'lucide-react': new URL\('\.\/src\/mobile\/miuix\/lucide\.tsx'/)
+  assert.match(await read('tsconfig.app.json'), /"lucide-react": \["\.\/src\/mobile\/miuix\/lucide\.tsx"\]/)
+  assert.doesNotMatch(await read('package.json'), /lucide-react/)
+})
+
+test('the danmaku buttons use text in the bundled font or a vector, never a device glyph', async () => {
+  assert.doesNotMatch(await read('src/mobile/miuix/icon-policy.css'), /rm-dmk/)
+  assert.match(await read('src/mobile/miuix/room/ChatPanel.tsx'), /rm-dmk.*>弹<\/button>/)
+  assert.match(await read('src/upstream/modules/music/components/PlayerControlIcons.tsx'), /'danmaku_f' : 'danmaku_off_f'/)
+  assert.match(await read('tailwind.config.js'), /mono: \['var\(--zv-font-family\)'\]/)
 })
 
 test('screen-share diagnostics also uses the shared interface font', async () => {

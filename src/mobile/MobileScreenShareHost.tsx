@@ -77,9 +77,9 @@ export default function MobileScreenShareHost({ socket, roomId, streamPush, room
       <AppIcon />
       <div><h2>屏幕共享</h2><p>把正在看的内容分享给房间</p></div>
     </header>
-    {streamPush ? <Card className="mx-share-message"><Icon name="monitor" /><p>当前房间使用 OBS 推流，请在电脑推流软件中开始。</p></Card> : <>
+    {streamPush ? <Card className="mx-share-message"><Icon name="monitor_f" /><p>当前房间使用 OBS 推流，请在电脑推流软件中开始。</p></Card> : <>
       <Card className="mx-share-status" role="status" aria-live="polite">
-        <span className="mobile-screen-share-symbol" aria-hidden="true"><Icon name={snapshot.state === 'requesting-permission' ? 'shield' : snapshot.state === 'paused' ? 'pause_f' : 'monitor'} /></span>
+        <span className="mobile-screen-share-symbol" aria-hidden="true"><Icon name={snapshot.state === 'requesting-permission' ? 'shield_lock_f' : snapshot.state === 'paused' ? 'pause_f' : 'monitor_f'} /></span>
         <div className="mobile-screen-share-status-copy"><strong>{labels[snapshot.state]}</strong><span>{running || busy ? transportLabels[snapshot.transport] : '开始后，房间观众就能看到你的屏幕'}</span></div>
         <span className="mobile-screen-share-viewers"><Icon name="group_f" /><span><strong>{roomViewerCount}</strong> 位成员</span></span>
       </Card>
@@ -100,12 +100,12 @@ export default function MobileScreenShareHost({ socket, roomId, streamPush, room
       </Card>
       {running && <ScreenShareDiagnostics edges={snapshot.edges ?? []} settings={snapshot.settings} />}
       {snapshot.state === 'paused' && <Card className="mx-share-message"><Icon name="info_f" /><p>画面和声音已暂停发送。停止共享后，系统采集才会结束。</p></Card>}
-      {!running && <Note><Icon name="shield" />开始后需在系统弹窗中授权，请注意隐藏屏幕上的个人信息。</Note>}
+      {!running && <Note><Icon name="shield_lock_f" />开始后需在系统弹窗中授权，请注意隐藏屏幕上的个人信息。</Note>}
       <div className="mobile-screen-share-actions">
-        {!running && !busy && <Btn primary disabled={!capability?.video || !socket?.connected || !controller || !snapshot.ready} onClick={() => { void controller?.start({ ...selectedAudio, ...videoOptions }) }}><Icon name="monitor" />{snapshot.ready ? '开始共享' : '正在连接共享服务'}</Btn>}
+        {!running && !busy && <Btn primary disabled={!capability?.video || !socket?.connected || !controller || !snapshot.ready} onClick={() => { void controller?.start({ ...selectedAudio, ...videoOptions }) }}><Icon name="monitor_f" />{snapshot.ready ? '开始共享' : '正在连接共享服务'}</Btn>}
         {busy && <Btn disabled><Spinner />正在连接共享服务</Btn>}
         {running && <Btn onClick={() => { void controller?.pause(snapshot.state === 'sharing') }}><Icon name={snapshot.state === 'sharing' ? 'pause_f' : 'play_arrow_f'} />{snapshot.state === 'sharing' ? '暂停' : '恢复'}</Btn>}
-        {(running || busy) && <Btn danger disabled={snapshot.state === 'stopping'} onClick={() => { void controller?.stop() }}><Icon name="stop" />{snapshot.state === 'requesting-permission' ? '取消共享' : '停止共享'}</Btn>}
+        {(running || busy) && <Btn danger disabled={snapshot.state === 'stopping'} onClick={() => { void controller?.stop() }}><Icon name="stop_f" />{snapshot.state === 'requesting-permission' ? '取消共享' : '停止共享'}</Btn>}
       </div>
       <details className="mobile-screen-share-help">
         <summary><Icon name="info_f" />共享说明<Icon name="keyboard_arrow_down" /></summary>

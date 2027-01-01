@@ -13,8 +13,10 @@ export async function packWeb(root) {
       if (!item.isFile()) throw new Error(`Unsupported web resource: ${name}`)
       if (/live2d|cubism|mediapipe/i.test(name)) throw new Error(`Unsupported client resource: ${name}`)
       const data = await readFile(path)
-      const compressed = deflateSync(data, { level: 9 })
-      const compress = data.length >= 1024 && compressed.length + 64 < data.length && data.length <= 32 * 1024 * 1024
+      // 20 MB 的界面字体保持原样：由 ArkWeb 直接读 rawfile，启动时不必先解压
+      const stored = name.endsWith('.ttf')
+      const compressed = stored ? data : deflateSync(data, { level: 9 })
+      const compress = !stored && data.length >= 1024 && compressed.length + 64 < data.length && data.length <= 32 * 1024 * 1024
       if (compress) {
         if (!inflateSync(compressed).equals(data)) throw new Error(`Compression mismatch: ${name}`)
         await writeFile(path + '.zlib', compressed)

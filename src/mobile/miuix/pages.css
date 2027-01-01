@@ -24,6 +24,7 @@
 .mx-empty { padding: 72px 32px; text-align: center; color: var(--mx-text-summary); font-size: var(--mx-fs-body1); }
 .mx-empty .mx-pillbtn { margin-top: 16px; min-height: 40px; padding: 0 22px !important; border-radius: 20px; }
 [data-wallpaper="1"] .mx-empty { color: var(--mx-text-2); }
+.mx-note .mx-ic { display: inline-block; width: 18px; height: 18px; margin-right: 6px; vertical-align: -4px; }
 .mx-note { padding: 0 var(--mx-small-title-inset) 12px; font-size: var(--mx-fs-foot1); color: var(--mx-text-summary); }
 [data-wallpaper="1"] .mx-note, [data-wallpaper="1"] .mx-small, [data-wallpaper="1"] .mx-large p { color: var(--mx-text-2); }
 
@@ -78,8 +79,11 @@ html[data-keyboard="1"] .mx-snacks { --snack-b: 12px; }
 .mx-check { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; pointer-events: none; }
 .mx-row > .mx-check { position: absolute; right: 40px; }
 .mx-row:focus-within:has(.mx-check:focus-visible) .mx-switch { outline: 2px solid var(--mx-primary); outline-offset: 2px; }
-/* 整行可点，行尾另有独立按钮 */
-.mx-split { display: flex; align-items: center; } .mx-split > .mx-row { flex: 1; min-width: 0; padding-right: 4px; } .mx-split > .mx-iconbtn { margin-right: 6px; color: var(--mx-text-action); }
+/* 整行可点，行尾另有独立按钮。按下时的底色画在 ::before 上并铺满整行，连同行尾的勾选、删除一起盖住 */
+.mx-split { position: relative; isolation: isolate; display: flex; align-items: center; }
+.mx-split > :is(.mx-row, .server-candidate-main)::before { content: ""; position: absolute; z-index: -1; inset: 0; background: var(--mx-press); opacity: 0; transition: opacity .3s .2s; pointer-events: none; }
+.mx-split > :is(.mx-row, .server-candidate-main):not(:disabled):active::before { opacity: 1; transition: opacity .1s; }
+.mx-split > button.mx-row { position: static; } .mx-split > .mx-row { flex: 1; min-width: 0; padding-right: 4px; } .mx-split > .mx-iconbtn { margin-right: 6px; color: var(--mx-text-action); }
 
 /* 沿用旧类名的元素：测试和其他页面仍按这些类名查找，这里只改外观 */
 .mx-root .rooms-view { display: contents; }
@@ -89,10 +93,9 @@ html[data-keyboard="1"] .mx-snacks { --snack-b: 12px; }
 .mx-root .mobile-loading .mx-pillbtn { min-height: 40px; padding: 0 22px !important; border-radius: 20px; }
 .mx-root .error-banner { margin: 0; padding: 0; border: 0; border-radius: 0; background: none; color: inherit; font-size: inherit; line-height: inherit; }
 .mx-root .mesh-badge { display: inline; min-height: 0; padding: 0; border: 0; border-radius: 0; background: none; color: inherit; font-size: inherit; font-weight: inherit; line-height: inherit; white-space: normal; }
-.mx-root .server-candidate-main { position: relative; display: block; width: 100%; min-height: var(--mx-row-min); padding: 12px 4px 12px var(--mx-inset); color: inherit; font-size: inherit; }
+.mx-root .server-candidate-main { position: static; display: block; width: 100%; min-height: var(--mx-row-min); padding: 12px 4px 12px var(--mx-inset); color: inherit; font-size: inherit; }
 .mx-root .server-candidate-main > span { display: block; white-space: normal; overflow-wrap: anywhere; font-weight: var(--mx-fw-medium); }
 .mx-root .server-candidate-main > small { display: block; white-space: normal; font-size: var(--mx-fs-summary); color: var(--mx-text-summary); }
-.mx-root .server-candidate-main:active { background: var(--mx-press); }
 .mx-split > .mx-ic { color: var(--mx-primary); margin: 0 4px; } .mx-split > .mx-ic:last-child { margin-right: 16px; }
 
 /* 更新说明原文、二维码 */

@@ -54,6 +54,7 @@ import { SettingsPanel } from '@/components/VideoPlayer/SettingsPanel'
 import { SubtitleLayer } from '@/components/VideoPlayer/SubtitleLayer'
 import { isCliProxyUrl } from '@/modules/player/services/url-proxy'
 import { getEmbyMediaSourceId } from '@/modules/emby/playbackMode'
+import { resolveFontChoice } from '@/lib/app-fonts'
 import type { ArtSlots } from './WatchTogetherPanel'
 import {
   isIOSDevice,
@@ -772,6 +773,7 @@ export function WatchTogetherCore({
   // SubtitleLayer 负责分派：ASS/SSA 且脚本定型时走 libass（JASSUB），
   // 其余（SRT/VTT/PGS、流式提取中途、能力不足）走兼容层（原 SubtitleOverlay）。
   const subtitleRenderMode = useSubtitleRenderMode()
+  const subtitleFontFamily = resolveFontChoice(subtitles.subtitleFontFamily)
   const [subtitleLibassFont, setSubtitleLibassFont] = useState<string | null>()
   const activeSubtitleTrack =
     subtitles.activeTrackIndex >= 0
@@ -1710,7 +1712,7 @@ export function WatchTogetherCore({
           background-color: transparent;
           color: #ffffff;
           text-shadow: 0 0 4px rgba(0, 0, 0, 0.9), 0 1px 3px rgba(0, 0, 0, 0.9);
-          ${subtitles.subtitleFontFamily ? `font-family: ${subtitles.subtitleFontFamily};` : ''}
+          font-family: ${subtitleFontFamily || 'var(--zv-font-family)'};
         }
       `}</style>
 
@@ -1750,7 +1752,7 @@ export function WatchTogetherCore({
             shiftY={subtitles.subtitleShiftY}
             strokeWidth={subtitles.subtitleStrokeWidth}
             shadowBlur={subtitles.subtitleShadowBlur}
-            fontFamily={subtitles.subtitleFontFamily}
+            fontFamily={subtitleFontFamily}
             track={activeSubtitleTrack}
             trackKey={subtitleTrackKey}
             rendererPreference={subtitleRenderMode.preference}

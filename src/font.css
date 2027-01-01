@@ -1,6 +1,11 @@
-/* The interface font is bundled with the Android client and is the named
- * HarmonyOS face on HarmonyOS. Keep the stack single-family so WebView does
- * not silently inherit a device-specific UI font. */
+/* The interface font ships inside both client packages (public/fonts/harmonyos-sans.css).
+ * Keep the stack single-family so WebView does not silently inherit a
+ * device-specific UI font. */
+@font-face {
+  font-family: "Noto Sans SC";
+  src: url("/fonts/NotoSansSC-Regular.woff2") format("woff2");
+  font-display: swap;
+}
 :root {
   --zv-font-family: "HarmonyOS Sans SC";
   --zv-font-family-mono: var(--zv-font-family);

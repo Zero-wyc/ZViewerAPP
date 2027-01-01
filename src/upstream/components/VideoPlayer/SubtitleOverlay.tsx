@@ -18,7 +18,8 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ParsedCue } from '@/lib/subtitleParser'
 import { resolveSubtitleRenderMetrics } from '@/modules/subtitles/render-metrics'
 import { sanitizeCueHtml } from '@/modules/subtitles/sanitize-cue'
-import { clampSubtitlePercent, resolveSubtitlePosition } from '@/modules/subtitles/subtitle-layout'
+import { clampSubtitlePercent, layoutCues, resolveSubtitlePosition } from '@/modules/subtitles/subtitle-layout'
+import { outlineShadow } from '@/lib/text-outline'
 
 interface SubtitleOverlayProps {
   video: HTMLVideoElement | null
@@ -34,51 +35,15 @@ interface SubtitleOverlayProps {
   fontFamily?: string // CSS font-family，空串表示默认
 }
 
-/** 计算字幕元素的 CSS transform */
+/** 计算字幕元素的 CSS transform。定位边取自字幕原始位置，整体上下移动时不跳变 */
 function getTransform(
-  line: number,
+  bottomAligned: boolean,
   align: 'left' | 'center' | 'right'
 ): string {
   const translateX =
     align === 'center' ? '-50%' : align === 'right' ? '-100%' : '0%'
-  const translateY = line > 50 ? '-100%' : '0%'
+  const translateY = bottomAligned ? '-100%' : '0%'
   return `translate(${translateX}, ${translateY})`
-}
-
-/** 同一槽位判定阈值：line 差值小于该值视为同一区域（百分比高度） */
-const LINE_SLOT_THRESHOLD = 7
-/** 槽位步进：重叠 cue 逐条下移的间距（百分比高度） */
-const LINE_SLOT_STEP = 9
-
-/**
- * 计算激活 cue 的最终垂直位置（防重叠布局）。
- *
- * 同一时刻可能存在多条激活 cue（双语字幕、ASS 多层、ffmpeg 提取的时间轴
- * 部分重叠等）。若它们声明了相同/相近的 line 位置，直接按各自 line 渲染
- * 会导致文字完全重叠不可读。
- *
- * 策略：按 line 升序遍历，每条 cue 分配到不低于前一条（+ 步进）的槽位，
- * 使重叠的 cue 垂直依次排列；无重叠的 cue 保持原始位置不变。
- */
-function layoutCues(
-  cues: ParsedCue[]
-): Array<ParsedCue & { resolvedLine: number }> {
-  const sorted = [...cues].sort((a, b) => (a.line ?? 100) - (b.line ?? 100))
-  const result: Array<ParsedCue & { resolvedLine: number }> = []
-  for (const cue of sorted) {
-    const base = clampSubtitlePercent(cue.line ?? 100)
-    const prev = result[result.length - 1]
-    const bottomAligned = base > 50
-    const sameBand = prev && bottomAligned === (prev.resolvedLine > 50) &&
-      Math.abs(base - prev.resolvedLine) < LINE_SLOT_THRESHOLD
-    const resolvedLine = sameBand
-      ? bottomAligned
-        ? clampSubtitlePercent(prev.resolvedLine - LINE_SLOT_STEP)
-        : clampSubtitlePercent(prev.resolvedLine + LINE_SLOT_STEP)
-      : base
-    result.push({ ...cue, resolvedLine })
-  }
-  return result
 }
 
 export function SubtitleOverlay({
@@ -192,12 +157,6 @@ export function SubtitleOverlay({
     }
   }, [video, cues, enabled, offset])
 
-  // 防重叠布局：重叠 cue 垂直堆叠而非叠字（useMemo 须在 early return 之前调用）
-  const laidOut = useMemo(
-    () => layoutCues(activeCues.filter((c) => !c.bitmap)),
-    [activeCues]
-  )
-
   // 视口相对字号：按实际画面高度（扣黑边）换算成 px，描边/阴影同步等比缩放。
   const metrics = useMemo(
     () =>
@@ -209,6 +168,13 @@ export function SubtitleOverlay({
       }),
     [fontScale, pictureRect.height, strokeWidth, shadowBlur]
   )
+
+  // 防重叠布局：重叠 cue 垂直堆叠而非叠字（useMemo 须在 early return 之前调用）
+  const laidOut = useMemo(() => {
+    const containerHeight = pictureRect.height + pictureRect.y * 2
+    const lineHeight = containerHeight > 0 ? (metrics.fontSizePx * 1.25 * 100) / containerHeight : 9
+    return layoutCues(activeCues.filter((c) => !c.bitmap), lineHeight)
+  }, [activeCues, metrics.fontSizePx, pictureRect.height, pictureRect.y])
 
   // 轨道被清空/关闭时不再渲染旧 cue。
   if (!video || !enabled || cues.length === 0 || activeCues.length === 0)
@@ -260,7 +226,7 @@ export function SubtitleOverlay({
               position: 'absolute',
               left: `${position}%`,
               top: `${top}%`,
-              transform: getTransform(top, align),
+              transform: getTransform(cue.bottomAligned, align),
               maxWidth: '88%',
               boxSizing: 'border-box',
               fontSize: `${metrics.fontSizePx}px`,
@@ -268,18 +234,12 @@ export function SubtitleOverlay({
               fontWeight: 500,
               color: '#ffffff',
               backgroundColor: 'transparent',
-              // 描边：paint-order 让描边画在填充之下，不侵蚀字形
-              ...(metrics.strokeWidthPx > 0
-                ? {
-                    WebkitTextStroke: `${metrics.strokeWidthPx}px rgba(0, 0, 0, 0.9)`,
-                    paintOrder: 'stroke fill',
-                  }
-                : {}),
-              // 阴影：模糊半径可调，0 关闭
+              // 描边画在字形外侧，不侵蚀笔画；阴影模糊半径可调，0 关闭
               textShadow:
-                metrics.shadowBlurPx > 0
-                  ? `0 0 ${metrics.shadowBlurPx}px rgba(0, 0, 0, 0.9)`
-                  : 'none',
+                [
+                  outlineShadow(metrics.strokeWidthPx / 2, 'rgba(0, 0, 0, 0.9)'),
+                  metrics.shadowBlurPx > 0 && `0 0 ${metrics.shadowBlurPx}px rgba(0, 0, 0, 0.9)`,
+                ].filter(Boolean).join(', ') || 'none',
               textAlign: align,
               whiteSpace: 'pre-wrap',
               overflowWrap: 'anywhere',

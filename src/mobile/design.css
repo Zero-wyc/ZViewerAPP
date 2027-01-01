@@ -405,26 +405,20 @@ html[data-mobile-appearance-theme] .music-app-shell .arknights-comments {
   transform: translateX(-50%) scaleX(0); transition: transform var(--zv-t-s);
 }
 .bili-page-tab[aria-pressed="true"]::after { transform: translateX(-50%) scaleX(1); }
-html[data-mobile-appearance-theme] .bili-region-chip {
-  min-height: 40px;
-  padding-block: 4px;
-  gap: 6px;
+/* 分区标签：40px 高的胶囊，行内小按钮统一 28px 正圆、16px 图标，点击范围向外扩 */
+html[data-mobile-appearance-theme] .bili-region-chip { height: 40px; padding: 0 16px; gap: 6px; }
+html[data-mobile-appearance-theme] .bili-region-chip:has(> button + button) { padding-right: 6px; }
+html[data-mobile-appearance-theme] .bili-region-chip > button:first-child { align-self: stretch; }
+html[data-mobile-appearance-theme] .bili-region-chip > button + button {
+  position: relative; display: grid; place-items: center; flex: none;
+  width: 28px; height: 28px; padding: 0; border-radius: 50%;
 }
-html[data-mobile-appearance-theme] .bili-region-chip-action {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex: 0 0 32px;
-  width: 32px;
-  height: 32px;
-  padding: 0;
-  border-radius: 50%;
-}
-html[data-mobile-appearance-theme] .bili-region-chip-action svg {
-  width: 16px;
-  height: 16px;
-  flex: none;
-}
+html[data-mobile-appearance-theme] .bili-region-chip > button + button::after { content: ''; position: absolute; inset: -6px -3px; }
+html[data-mobile-appearance-theme] .bili-region-chip > button + button svg { width: 16px; height: 16px; }
+/* 视频卡角标按钮：24px 正圆，和时长一行对齐 */
+html[data-mobile-appearance-theme] .bili-video-card .aspect-video button { position: relative; width: 24px; height: 24px; padding: 0; border-radius: 50%; }
+html[data-mobile-appearance-theme] .bili-video-card .aspect-video button::after { content: ''; position: absolute; inset: -8px -2px; }
+html[data-mobile-appearance-theme] .bili-video-card .aspect-video button svg { width: 16px; height: 16px; }
 html[data-mobile-appearance-theme] .bili-video-card {
   overflow: hidden; border: 1px solid var(--appearance-line); border-radius: var(--zv-r-card); background: var(--appearance-field);
   padding-bottom: 10px; animation: zv-fade-up var(--zv-t-m) var(--zv-ease-std) backwards;

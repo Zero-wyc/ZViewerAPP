@@ -16,7 +16,7 @@
     "noEmit": true,
     "allowImportingTsExtensions": true,
     "jsx": "react-jsx"
-    ,"paths": { "@/*": ["./src/upstream/*"] }
+    ,"paths": { "@/*": ["./src/upstream/*"], "lucide-react": ["./src/mobile/miuix/lucide.tsx"] }
   },
   "include": ["src"],
   "exclude": ["src/**/__tests__/**"]
