@@ -4,7 +4,19 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 2px;
+  gap: 4px;
+  min-width: 0;
+}
+
+.player-controlbar .player-tool {
+  line-height: 0;
+  overflow: visible;
+}
+
+.player-controlbar .player-tool > .mx-ic {
+  flex: 0 0 24px;
+  width: 24px;
+  height: 24px;
 }
 
 .player-controlbar[data-landscape="true"] .player-secondary {
@@ -39,6 +51,8 @@
   flex: 0 0 auto;
   width: auto;
   margin-left: 0;
+  min-width: 88px;
+  gap: 4px;
 }
 
 .player-controlbar[data-landscape="true"] .player-tool[aria-pressed="true"],

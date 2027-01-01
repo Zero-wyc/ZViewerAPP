@@ -164,6 +164,7 @@ export const DanmakuLayer = forwardRef<DanmakuLayerHandle, DanmakuLayerProps>(
           engine.setEnabled(enabled)
           engine.setOpacity(opacity)
           engine.setDensity(density)
+          engine.setDisplayArea(displayArea)
           engine.setSpeed(speed)
           engine.setStyle({
             fontSize,
@@ -231,6 +232,7 @@ export const DanmakuLayer = forwardRef<DanmakuLayerHandle, DanmakuLayerProps>(
       const stage = stageRef.current
       if (!stage) return
       stage.style.height = `${Math.max(0.25, Math.min(1, displayArea)) * 100}%`
+      engineRef.current?.setDisplayArea(displayArea)
       engineRef.current?.resize()
     }, [displayArea])
 
@@ -258,32 +260,58 @@ export const DanmakuLayer = forwardRef<DanmakuLayerHandle, DanmakuLayerProps>(
       scaleWithScreen,
     ])
 
-    // 视频时间轴同步：timeupdate -> setTime, seeked -> seek
-    // timeupdate 每秒触发 4-8 次，用 rAF 节流合并到每帧一次，
-    // 避免 danmaku.js 引擎每秒 4-8 次重绘所有弹幕抢占 MSE 解码主线程。
+    // 视频时间轴同步：播放时用 rAF 保持弹幕跟随画面，暂停/跳转仍立即同步。
+    // 引擎内部只扫描当前时间窗，不会随着整条轨道长度线性增长。
     useEffect(() => {
       if (!videoElement) return
       let rafId: number | null = null
-      const handleTimeUpdate = () => {
-        if (rafId !== null) return
-        rafId = requestAnimationFrame(() => {
-          rafId = null
-          engineRef.current?.setTime(videoElement.currentTime)
-        })
+      let lastSyncedTime = Number.NaN
+
+      const cancelFrame = () => {
+        if (rafId === null) return
+        cancelAnimationFrame(rafId)
+        rafId = null
       }
-      const handleSeeked = () => {
-        if (rafId !== null) {
-          cancelAnimationFrame(rafId)
-          rafId = null
+
+      const syncFrame = () => {
+        rafId = null
+        const time = videoElement.currentTime
+        if (Number.isFinite(time) && time !== lastSyncedTime) {
+          lastSyncedTime = time
+          engineRef.current?.setTime(time)
         }
-        engineRef.current?.seek(videoElement.currentTime)
+        if (!videoElement.paused && !videoElement.ended) {
+          rafId = requestAnimationFrame(syncFrame)
+        }
       }
+
+      const scheduleFrame = () => {
+        if (rafId === null) rafId = requestAnimationFrame(syncFrame)
+      }
+
+      const handleTimeUpdate = () => scheduleFrame()
+      const handlePlay = () => scheduleFrame()
+      const handlePause = () => cancelFrame()
+      const handleSeeked = () => {
+        cancelFrame()
+        lastSyncedTime = videoElement.currentTime
+        engineRef.current?.seek(videoElement.currentTime)
+        if (!videoElement.paused && !videoElement.ended) scheduleFrame()
+      }
+
       videoElement.addEventListener('timeupdate', handleTimeUpdate)
+      videoElement.addEventListener('play', handlePlay)
+      videoElement.addEventListener('playing', handlePlay)
+      videoElement.addEventListener('pause', handlePause)
       videoElement.addEventListener('seeked', handleSeeked)
+      syncFrame()
       return () => {
         videoElement.removeEventListener('timeupdate', handleTimeUpdate)
+        videoElement.removeEventListener('play', handlePlay)
+        videoElement.removeEventListener('playing', handlePlay)
+        videoElement.removeEventListener('pause', handlePause)
         videoElement.removeEventListener('seeked', handleSeeked)
-        if (rafId !== null) cancelAnimationFrame(rafId)
+        cancelFrame()
       }
     }, [videoElement])
 

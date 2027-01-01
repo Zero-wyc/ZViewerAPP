@@ -1,4 +1,3 @@
-import { usePointerVolumeDrag } from '@/modules/music/hooks/useVolumeSliderDrag'
 /**
  * PlayerControlBar —— 一起看播放器底部自定义玻璃拟态控制栏。
  *
@@ -19,10 +18,10 @@ import { cn, formatDuration } from '@/lib/utils'
 import { DanmakuInput } from '@/components/VideoPlayer/parts/DanmakuInput'
 import type { WatchTogetherState } from '@/modules/sync-playback/types'
 import { formatPlaybackRate, normalizePlaybackRate } from '@/modules/sync-playback/services/playback-rate'
+import { toggleVideoMute } from './playerControlLogic'
 import './PlayerControlBar.css'
 
 const RATES = [0.5, 0.75, 1, 1.25, 1.5, 2]
-const VOLUME_STORAGE_KEY = 'zc-player-volume'
 
 /** Follow actual viewport orientation, matching the native display controls.
  * A wide portrait tablet must keep the portrait toolbar arrangement. */
@@ -36,37 +35,6 @@ function useLandscapeControls() {
     return () => orientation.removeEventListener('change', update)
   }, [])
   return landscape
-}
-
-/** 弹幕开关图标：圆角屏幕内带"弹"字，关闭时叠加斜线。 */
-function DanmakuIcon({ off }: { off?: boolean }) {
-  return (
-    <svg
-      width="18"
-      height="18"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    >
-      <rect x="3" y="4" width="18" height="16" rx="2" />
-      <text
-        x="12"
-        y="16.5"
-        textAnchor="middle"
-        fill="currentColor"
-        stroke="none"
-        fontSize="10"
-        fontWeight="600"
-        fontFamily="system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"
-      >
-        弹
-      </text>
-      {off && <line x1="5" y1="5" x2="19" y2="19" />}
-    </svg>
-  )
 }
 
 function useVideoCurrentTime(
@@ -90,15 +58,13 @@ function useVideoCurrentTime(
   return currentTime
 }
 
-function useVideoVolume(videoRef: React.RefObject<HTMLVideoElement>) {
-  const [volume, setVolume] = useState(1)
+function useVideoMuted(videoRef: React.RefObject<HTMLVideoElement>) {
   const [muted, setMuted] = useState(false)
 
   useEffect(() => {
     const video = videoRef.current
     if (!video) return
     const update = () => {
-      setVolume(video.volume)
       setMuted(video.muted)
     }
     update()
@@ -106,7 +72,7 @@ function useVideoVolume(videoRef: React.RefObject<HTMLVideoElement>) {
     return () => video.removeEventListener('volumechange', update)
   }, [videoRef])
 
-  return { volume, muted }
+  return muted
 }
 
 function useVideoPlaybackRate(
@@ -295,51 +261,11 @@ export function PlayerControlBar({
       : 0
   const absDiffSeconds = Math.abs(serverTimeDiff)
 
-  const { volume, muted } = useVideoVolume(videoRef)
+  const muted = useVideoMuted(videoRef)
   const playbackRate = useVideoPlaybackRate(videoRef)
 
   const progressRef = useRef<HTMLDivElement>(null)
   const [dragging, setDragging] = useState(false)
-
-  const volumeTrackRef = useRef<HTMLDivElement>(null)
-  const volumeContainerRef = useRef<HTMLDivElement>(null)
-  const [volumeOpen, setVolumeOpen] = useState(false)
-  const volumeCloseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const prevVolumeRef = useRef(volume || 1)
-
-  const openVolume = useCallback(() => {
-    if (volumeCloseTimerRef.current) {
-      clearTimeout(volumeCloseTimerRef.current)
-      volumeCloseTimerRef.current = null
-    }
-    setVolumeOpen(true)
-  }, [])
-
-  const scheduleCloseVolume = useCallback(() => {
-    if (volumeCloseTimerRef.current) clearTimeout(volumeCloseTimerRef.current)
-    volumeCloseTimerRef.current = setTimeout(() => {
-      setVolumeOpen(false)
-      volumeCloseTimerRef.current = null
-    }, 200)
-  }, [])
-
-  // 点外立即关闭：hover 延迟关闭只覆盖鼠标移出弹窗的场景，
-  // 点击控制栏其他按钮/页面空白处应直接收起音量弹层
-  useEffect(() => {
-    if (!volumeOpen) return
-    const handleOutside = (e: PointerEvent) => {
-      const el = volumeContainerRef.current
-      if (!el || el.contains(e.target as Node)) return
-      if (volumeCloseTimerRef.current) {
-        clearTimeout(volumeCloseTimerRef.current)
-        volumeCloseTimerRef.current = null
-      }
-      setVolumeOpen(false)
-    }
-    document.addEventListener('pointerdown', handleOutside, true)
-    return () =>
-      document.removeEventListener('pointerdown', handleOutside, true)
-  }, [volumeOpen])
 
   const [rateOpen, setRateOpen] = useState(false)
   const rateButtonRef = useRef<HTMLButtonElement>(null)
@@ -357,25 +283,6 @@ export function PlayerControlBar({
   const fullscreen = isFullscreen || isWebFullscreen
   // 竖屏不全屏时下面就有聊天输入框，发弹幕只在全屏时放进控制栏
   useEffect(() => { if (!fullscreen && !landscape) setComposerOpen(false) }, [fullscreen, landscape])
-
-  // 初始化时从 localStorage 恢复音量
-  useEffect(() => {
-    const video = videoRef.current
-    if (!video) return
-    const saved = localStorage.getItem(VOLUME_STORAGE_KEY)
-    if (saved === null) return
-    const v = parseFloat(saved)
-    if (!Number.isFinite(v)) return
-    const clamped = Math.min(1, Math.max(0, v))
-    if (video.volume !== clamped) {
-      video.volume = clamped
-    }
-  }, [videoRef])
-
-  // 音量变化时持久化
-  useEffect(() => {
-    localStorage.setItem(VOLUME_STORAGE_KEY, String(volume))
-  }, [volume])
 
   const computeTimeFromClientX = useCallback(
     (clientX: number): number => {
@@ -439,40 +346,10 @@ export function PlayerControlBar({
     }
   }, [canControl, videoRef, isPlaying, onTogglePlayback, onRequestPause, onRequestPlay])
 
-  const handleVolumePointer = useCallback(
-    (clientY: number) => {
-      const video = videoRef.current
-      if (!video) return
-      const el = volumeTrackRef.current
-      if (!el) return
-      const rect = el.getBoundingClientRect()
-      const ratio = Math.min(
-        1,
-        Math.max(0, (rect.bottom - clientY) / rect.height)
-      )
-      const v = ratio
-      video.muted = v === 0
-      video.volume = v
-    },
-    [videoRef]
-  )
-
-  const volumeCompute = useCallback((event: PointerEvent | React.PointerEvent) => handleVolumePointer(event.clientY), [handleVolumePointer])
-  const { handleVolumePointerDown } = usePointerVolumeDrag(volumeCompute)
-  useEffect(() => () => { if (volumeCloseTimerRef.current) clearTimeout(volumeCloseTimerRef.current) }, [])
-
   const toggleMute = useCallback(() => {
     const video = videoRef.current
     if (!video) return
-    if (video.muted) {
-      video.muted = false
-      if (video.volume === 0) {
-        video.volume = prevVolumeRef.current || 0.5
-      }
-    } else {
-      prevVolumeRef.current = video.volume
-      video.muted = true
-    }
+    toggleVideoMute(video)
   }, [videoRef])
 
   // React Compiler 推断依赖与手动指定不一致，但 videoRef 为稳定 ref，无需重创建。
@@ -489,7 +366,6 @@ export function PlayerControlBar({
   )
   /* eslint-enable react-hooks/preserve-manual-memoization */
 
-  const volumeIcon = muted || volume === 0 ? 'volume_off' : 'volume_up'
   const keepControlsVisible = moreOpen || rateOpen || composerOpen
   const rateOptions = RATES.map((rate) => {
     const active = Math.abs(playbackRate - rate) < 0.01
@@ -514,7 +390,7 @@ export function PlayerControlBar({
     )
   })
   const moreItems: PopupItem[] = [
-    { key: 'mute', title: muted || volume === 0 ? '取消静音' : '静音', onSelect: toggleMute },
+    { key: 'mute', title: muted ? '取消静音' : '静音', onSelect: toggleMute },
     ...(isHost && !isLive ? [{ key: 'sync', title: '同步进度', onSelect: onSync }] : []),
     { key: 'reload', title: '重新加载视频', onSelect: onReload },
     ...(fullscreen ? [{ key: 'send', title: composerOpen ? '收起弹幕输入' : '发送弹幕', onSelect: () => setComposerOpen(value => !value) }] : []),
@@ -716,12 +592,9 @@ export function PlayerControlBar({
           )}
 
           {/* 弹幕开关：开启时不显示底色，通过图标是否带斜线区分状态 */}
-          <ControlButton
-            label={danmakuEnabled ? '关闭弹幕' : '开启弹幕'}
-            onClick={onToggleDanmaku}
-          >
-            <DanmakuIcon off={!danmakuEnabled} />
-          </ControlButton>
+            <ControlButton label={danmakuEnabled ? '关闭弹幕' : '开启弹幕'} onClick={onToggleDanmaku}>
+              <Icon name={danmakuEnabled ? 'comment_f' : 'comments_disabled_f'} />
+            </ControlButton>
 
           <ControlButton
             label={composerOpen ? '收起弹幕输入' : '发送弹幕'}
@@ -761,42 +634,10 @@ export function PlayerControlBar({
           </div>
           )}
 
-          {/* 音量：容器包含按钮和弹窗，使用延迟关闭避免移动鼠标到弹窗时隐藏；
-              点外立即关闭见 volumeContainerRef 的 document pointerdown 捕获 */}
-          <div
-            ref={volumeContainerRef}
-            className="relative flex items-center"
-            onMouseEnter={openVolume}
-            onMouseLeave={scheduleCloseVolume}
-          >
-            <ControlButton
-              label={muted || volume === 0 ? '取消静音' : '静音'}
-              onClick={toggleMute}
-            >
-              <Icon name={volumeIcon} />
-            </ControlButton>
-            {volumeOpen && (
-              <div
-                className="glass absolute bottom-full left-1/2 z-30 flex -translate-x-1/2 flex-col items-center gap-2 rounded-xl p-2 pb-3 pt-4 shadow-lg"
-                onMouseEnter={openVolume}
-                onMouseLeave={scheduleCloseVolume}
-              >
-                <span className="w-5 text-center text-[11px] font-medium text-[var(--md-sys-color-on-surface)]">
-                  {Math.round((muted ? 0 : volume) * 100)}
-                </span>
-                <div
-                  ref={volumeTrackRef}
-                  className="touch-slider relative h-24 w-1.5 cursor-pointer rounded-full bg-[var(--md-sys-color-on-surface)]/20"
-                  onPointerDown={handleVolumePointerDown}
-                >
-                  <div
-                    className="absolute bottom-0 left-0 right-0 rounded-full bg-[var(--md-sys-color-primary)]"
-                    style={{ height: `${(muted ? 0 : volume) * 100}%` }}
-                  />
-                </div>
-              </div>
-            )}
-          </div>
+          {/* 音量键只切换静音状态，保留 video.volume 供手势和系统音量策略使用。 */}
+          <ControlButton label={muted ? '取消静音' : '静音'} onClick={toggleMute}>
+            <Icon name={muted ? 'volume_off' : 'volume_up'} />
+          </ControlButton>
 
           {/* 房主专属：同步进度（桌面端直接显示） */}
           {isHost && !isLive && (

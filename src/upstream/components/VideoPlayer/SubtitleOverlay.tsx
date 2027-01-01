@@ -18,6 +18,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ParsedCue } from '@/lib/subtitleParser'
 import { resolveSubtitleRenderMetrics } from '@/modules/subtitles/render-metrics'
 import { sanitizeCueHtml } from '@/modules/subtitles/sanitize-cue'
+import { clampSubtitlePercent, resolveSubtitlePosition } from '@/modules/subtitles/subtitle-layout'
 
 interface SubtitleOverlayProps {
   video: HTMLVideoElement | null
@@ -32,6 +33,8 @@ interface SubtitleOverlayProps {
   shadowBlur?: number // 阴影模糊半径（720p 基准 px，0~12），0 表示无阴影
   fontFamily?: string // CSS font-family，空串表示默认
 }
+
+const DEFAULT_SUBTITLE_FONT_FAMILY = '"HarmonyOS Sans SC", "Noto Sans SC", sans-serif'
 
 /** 计算字幕元素的 CSS transform */
 function getTransform(
@@ -65,12 +68,16 @@ function layoutCues(
   const sorted = [...cues].sort((a, b) => (a.line ?? 100) - (b.line ?? 100))
   const result: Array<ParsedCue & { resolvedLine: number }> = []
   for (const cue of sorted) {
-    const base = cue.line ?? 100
+    const base = clampSubtitlePercent(cue.line ?? 100)
     const prev = result[result.length - 1]
-    const resolvedLine =
-      prev && base < prev.resolvedLine + LINE_SLOT_THRESHOLD
-        ? prev.resolvedLine + LINE_SLOT_STEP
-        : base
+    const bottomAligned = base > 50
+    const sameBand = prev && bottomAligned === (prev.resolvedLine > 50) &&
+      Math.abs(base - prev.resolvedLine) < LINE_SLOT_THRESHOLD
+    const resolvedLine = sameBand
+      ? bottomAligned
+        ? clampSubtitlePercent(prev.resolvedLine - LINE_SLOT_STEP)
+        : clampSubtitlePercent(prev.resolvedLine + LINE_SLOT_STEP)
+      : base
     result.push({ ...cue, resolvedLine })
   }
   return result
@@ -131,6 +138,12 @@ export function SubtitleOverlay({
     lastKeyRef.current = null
     if (!video || !enabled || cues.length === 0) return
 
+    let rafId: number | null = null
+    const cancelFrame = () => {
+      if (rafId === null) return
+      cancelAnimationFrame(rafId)
+      rafId = null
+    }
     const update = () => {
       const time = video.currentTime - offset
       const active: ParsedCue[] = []
@@ -147,15 +160,37 @@ export function SubtitleOverlay({
       }
     }
 
-    video.addEventListener('timeupdate', update)
-    video.addEventListener('seeked', update)
-    video.addEventListener('play', update)
+    const frame = () => {
+      rafId = null
+      update()
+      if (!video.paused && !video.ended) rafId = requestAnimationFrame(frame)
+    }
+    const scheduleFrame = () => {
+      if (rafId === null) rafId = requestAnimationFrame(frame)
+    }
+    const handlePlay = () => scheduleFrame()
+    const handlePause = () => cancelFrame()
+    const handleSeeked = () => {
+      cancelFrame()
+      update()
+      if (!video.paused && !video.ended) scheduleFrame()
+    }
+
+    video.addEventListener('timeupdate', scheduleFrame)
+    video.addEventListener('play', handlePlay)
+    video.addEventListener('playing', handlePlay)
+    video.addEventListener('pause', handlePause)
+    video.addEventListener('seeked', handleSeeked)
     update()
+    if (!video.paused && !video.ended) scheduleFrame()
 
     return () => {
-      video.removeEventListener('timeupdate', update)
-      video.removeEventListener('seeked', update)
-      video.removeEventListener('play', update)
+      video.removeEventListener('timeupdate', scheduleFrame)
+      video.removeEventListener('play', handlePlay)
+      video.removeEventListener('playing', handlePlay)
+      video.removeEventListener('pause', handlePause)
+      video.removeEventListener('seeked', handleSeeked)
+      cancelFrame()
     }
   }, [video, cues, enabled, offset])
 
@@ -213,9 +248,9 @@ export function SubtitleOverlay({
       {laidOut.map((cue, i) => {
         const line = cue.resolvedLine
         // 垂直位移叠加在防重叠布局后的行位置上（百分比容器高）
-        const top = line + shiftY
+        const top = resolveSubtitlePosition(line, shiftY)
         // 水平位移叠加在 cue 原始位置上（百分比容器宽）
-        const position = (cue.position ?? 50) + shiftX
+        const position = clampSubtitlePercent((cue.position ?? 50) + shiftX)
         const align = cue.align ?? 'center'
 
         return (
@@ -227,10 +262,11 @@ export function SubtitleOverlay({
               position: 'absolute',
               left: `${position}%`,
               top: `${top}%`,
-              transform: getTransform(line, align),
-              maxWidth: '90%',
+              transform: getTransform(top, align),
+              maxWidth: '88%',
+              boxSizing: 'border-box',
               fontSize: `${metrics.fontSizePx}px`,
-              lineHeight: '1.4',
+              lineHeight: '1.2',
               color: '#ffffff',
               backgroundColor: 'transparent',
               // 描边：paint-order 让描边画在填充之下，不侵蚀字形
@@ -247,9 +283,9 @@ export function SubtitleOverlay({
                   : 'none',
               textAlign: align,
               whiteSpace: 'pre-wrap',
-              wordWrap: 'break-word',
-              padding: '0 0.3em',
-              ...(fontFamily ? { fontFamily } : {}),
+              overflowWrap: 'anywhere',
+              padding: '0 0.35em',
+              fontFamily: fontFamily || DEFAULT_SUBTITLE_FONT_FAMILY,
             }}
           />
         )

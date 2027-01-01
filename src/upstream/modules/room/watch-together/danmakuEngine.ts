@@ -4,6 +4,11 @@ import type {
   DanmakuTypeFilters,
 } from '@/store/danmakuStore'
 import type { DanmakuItem } from '@/modules/danmaku/types'
+import {
+  findFirstDanmakuIndex,
+  resolveDanmakuDensity,
+  shouldRenderDanmaku,
+} from './danmakuPolicy'
 
 type DanmakuComment = {
   text?: string
@@ -102,7 +107,9 @@ export class DanmakuEngineAdapter {
   private tracks = new Map<string, DanmakuTrackData>()
   private enabled = true
   private opacity = 1
+  private requestedDensity = 1
   private densityRatio = 1
+  private displayArea = 1
   private blockKeywords: string[] = []
   private blockModes: number[] = []
   private baseFontSize = 25
@@ -127,6 +134,7 @@ export class DanmakuEngineAdapter {
     })
 
     this.containerWidth = container.offsetWidth
+    this.updateEffectiveDensity()
   }
 
   private getEffectiveFontSize(itemSize?: number): number {
@@ -290,10 +298,11 @@ export class DanmakuEngineAdapter {
     for (const [trackId, track] of this.tracks) {
       const windowStart = Math.max(0, time - 0.6)
       const windowEnd = time + 0.05
+      const startIndex = findFirstDanmakuIndex(track.items, windowStart, track.offset)
 
-      for (const item of track.items) {
+      for (let index = startIndex; index < track.items.length; index += 1) {
+        const item = track.items[index]
         const effectiveTime = item.time + track.offset
-        if (effectiveTime < windowStart) continue
         if (effectiveTime > windowEnd) {
           if (effectiveTime > time + 1) break
           continue
@@ -301,7 +310,7 @@ export class DanmakuEngineAdapter {
         const key = `${trackId}:${item.id}`
         if (this.emitted.has(key)) continue
         this.emitted.add(key)
-        if (this.densityRatio < 1 && Math.random() > this.densityRatio) continue
+        if (!shouldRenderDanmaku(trackId, item.id, this.densityRatio)) continue
         if (
           isBlocked(
             item.content,
@@ -314,9 +323,7 @@ export class DanmakuEngineAdapter {
         if (isBlockedByType(item, this.filters)) continue
 
         const cmt = this.convertBiliItem(item)
-        if (trackId !== 'default') {
-          cmt.time = effectiveTime
-        }
+        cmt.time = effectiveTime
         this.danmaku.emit(cmt)
       }
     }
@@ -342,8 +349,13 @@ export class DanmakuEngineAdapter {
   }
 
   setDensity(ratio: number): void {
-    // 密度范围 0-1：<1 时按概率丢弃弹幕，>=1 时全部显示
-    this.densityRatio = Math.max(0, Math.min(1, ratio))
+    this.requestedDensity = Math.max(0, Math.min(1, ratio))
+    this.updateEffectiveDensity()
+  }
+
+  setDisplayArea(displayArea: number): void {
+    this.displayArea = displayArea
+    this.updateEffectiveDensity()
   }
 
   setSpeed(factor: number): void {
@@ -426,6 +438,14 @@ export class DanmakuEngineAdapter {
   resize(): void {
     this.danmaku?.resize()
     this.containerWidth = this.container.offsetWidth
+    this.updateEffectiveDensity()
+  }
+
+  private updateEffectiveDensity(): void {
+    this.densityRatio = resolveDanmakuDensity({
+      requestedDensity: this.requestedDensity,
+      displayArea: this.displayArea,
+    })
   }
 
   /**
