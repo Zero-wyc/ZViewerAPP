@@ -5,7 +5,7 @@
 - 会话证据先于实现结论。`30fcd6d^` 的 `src/main.tsx` 没有原生会话存储，返工计划记录该基线的 A4a、A6a、A6b 已通过。`30fcd6d` 增加 `MobileSessionStore` 后，这三项仍通过，A1 仍失败，因此没有证据证明第二份登录令牌修复了 A1。初次执行 `hdc list targets` 返回 `[Empty]`，启动本机模拟器后目标变为 `127.0.0.1:5555`，但最终 arm64 HAP 被模拟器以 ABI 不匹配拒绝安装，所以 `ZV_FLUSH_MS=0` 与 `ZV_FLUSH_MS=8000` 的真实设备对照仍未覆盖。结论是删除未经证实的 `MobileSessionStore`，登录会话只由网页 `localStorage` 管理。
 - EasyTier 鸿蒙 bridge 源码现在位于 `native/easytier-ohos/bridge/`，构建脚本位于 `scripts/build-easytier-ohos.ps1`。构建固定使用 EasyTier v2.7.2，提交 `2d5d1c9ee8538dbed4e3111f4f19e73a279a7d3c`，下载到临时目录后重新构建并替换 `libzvmesh.so`。仓库不再使用“源码保存在本地”的许可表述。
 - 鸿蒙节点策略抽到 `EasyTierPolicy.ets`。它逐个过滤无效节点，接受 `tcp://[::1]:11010` 形式的 IPv6，按 Android 规则给缺少协议的节点补 `tcp://`，网络名和网络密钥都先去首尾空格，网络名再转小写。配置生成、节点过滤和状态迁移由 `scripts/harmony-mesh-runtime.test.mjs` 运行时执行。
-- `EasyTierService` 的 `dispose()` 后，新的 `EntryAbility` 会调用 `revive()`。旧的停止任务仍串行完成，重新打开后不会永久停在 `destroyed` 状态。原生库能力检查允许 `libzvmesh.so` 缺失或导出不完整，组网回退为不支持，登录流程继续使用原地址。
+- `EntryAbility.onDestroy()` 调用 `EasyTierService.dispose()` 后，新的 Ability 会在 `onCreate()` 调用 `revive()`。旧的停止任务仍串行完成，重新打开后不会永久停在 `destroyed` 状态。原生库能力检查允许 `libzvmesh.so` 缺失或导出不完整，组网回退为不支持，登录流程继续使用原地址。
 - `scripts/harmony-abi.mjs` 已接入 `test:packaging`。它检查正式源码必须包含 ARM64 库，禁止 `ZV-HarmonyOS/entry/libs/x86_64`。运行时夹具会实际放入一个 x86_64 库并确认检查失败，保留了失败证明。正式 HAP 的 ABI 仍需以最终包清单为准。
 - `module.json5` 显式设置 `compressNativeLibs` 为 `false`。当前 HAP 的 `libzvmesh.so` 是 ZIP 未压缩条目，约 15.4 MB。离线压缩估算约 5.9 MB，但没有在目标 API 26 设备上证明压缩后 N-API 加载和后台恢复都安全，所以本次不启用压缩。
 - 2027-01-01 最终 HAP 构建成功。包内只有 `libs/arm64-v8a/libzvmesh.so`，没有 `libs/x86_64`。模拟器安装原始错误为 `install parse native so failed` 和 `Abi type supported by the device does not match the Abi type configured in the C++ project`。同一最终源码的临时 x86_64 构建还因本机 crates.io 索引更新无进展而停止，未把临时库放入正式源码或 HAP。

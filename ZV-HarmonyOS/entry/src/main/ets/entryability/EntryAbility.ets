@@ -3,6 +3,7 @@ import { hilog } from '@kit.PerformanceAnalysisKit';
 import { window } from '@kit.ArkUI';
 import { screenShareCapturePolicy } from '../services/ScreenShareCapturePolicy';
 import { NativeMediaSession } from '../services/NativeMediaSession';
+import { easyTierService } from '../services/EasyTierService';
 
 const DOMAIN = 0x5A56;
 
@@ -11,7 +12,7 @@ export default class EntryAbility extends UIAbility {
   // API 20+: run after the Ability has completed its background transition.
   onDidBackground(): void { NativeMediaSession.appVisibility(false); }
   onForeground(): void { NativeMediaSession.appVisibility(true); }
-  onDestroy(): void { screenShareCapturePolicy.end(); }
+  onDestroy(): void { screenShareCapturePolicy.end(); easyTierService.dispose(); }
   onCreate(_want: Want, _launchParam: AbilityConstant.LaunchParam): void {
     easyTierService.revive();
     hilog.info(DOMAIN, 'ZViewer', 'Ability created');
