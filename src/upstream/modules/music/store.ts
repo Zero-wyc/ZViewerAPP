@@ -26,6 +26,44 @@ import {
 export type MusicPage =
   'home' | 'fm' | 'cloud' | 'mymusic' | 'search' | 'bilibili' | 'settings'
 
+/** 「我的音乐」里能打开的详情 */
+export interface MusicDetailTarget {
+  kind: 'playlist' | 'album' | 'artist' | 'rec'
+  id: number
+  name: string
+  cover?: string
+  info?: string
+}
+
+/** 离开时的界面，返回时照原样恢复 */
+export interface MusicView {
+  page: MusicPage
+  detail: MusicDetailTarget | null
+  searchKeywords: string
+  scrollTop: number
+}
+
+const MAX_RETURN_STEPS = 20
+
+function pushView(state: Pick<MusicState, 'page' | 'myDetail' | 'searchKeywords' | 'returnStack'>): MusicView[] {
+  const scroller = typeof document === 'undefined' ? null : document.querySelector('.music-page-content')
+  return [...state.returnStack, {
+    page: state.page,
+    detail: state.page === 'mymusic' ? state.myDetail : null,
+    searchKeywords: state.searchKeywords,
+    scrollTop: scroller?.scrollTop ?? 0,
+  }].slice(-MAX_RETURN_STEPS)
+}
+
+/** 记忆当前页面：刷新/重开应用后由 loadInitialPage 恢复 */
+function rememberPage(page: MusicPage) {
+  try {
+    localStorage.setItem(MUSIC_PAGE_STORAGE_KEY, page)
+  } catch {
+    // ignore：隐私模式等场景写入失败可忽略
+  }
+}
+
 /** 上次所在主区域页面的持久化 key（刷新/重开应用后恢复原页面） */
 const MUSIC_PAGE_STORAGE_KEY = 'zviewer-music-page'
 
@@ -179,15 +217,14 @@ export interface MusicState {
   queuePopupOwner: 'widget' | 'player'
   /** 网易云扫码登录弹窗开关 */
   loginModalOpen: boolean
-  /** 待打开的专辑详情（播放条「查看专辑」跨页跳转目标；我的音乐页消费后置空） */
-  pendingAlbumDetail: { id: number; name: string; cover?: string } | null
-  /** 跨页跳转到「我的音乐」的详情打开目标（主页卡片：歌单/专辑/歌手/每日推荐） */
-  pendingMyDetail: {
-    kind: 'playlist' | 'album' | 'artist' | 'rec'
-    id: number
-    name: string
-    cover?: string
-  } | null
+  /** 「我的音乐」要打开的详情；'list' 表示回到歌单列表，消费后置空 */
+  pendingMyDetail: MusicDetailTarget | 'list' | null
+  /** 「我的音乐」当前打开的详情，跳走前记进返回记录 */
+  myDetail: MusicDetailTarget | null
+  /** 一起听内的返回记录：从首页卡片、搜索、设置、查看专辑进入的界面，返回时逐级退回 */
+  returnStack: MusicView[]
+  /** 刚退回的界面原来的滚动位置；非返回进入时为 0 */
+  returnScroll: number
 
   // ===== Actions =====
   /** 覆盖队列（按 order 升序排序后写入） */
@@ -219,6 +256,13 @@ export interface MusicState {
   setBiliSearchKeyword: (keyword: string | null) => void
   /** 切换主区域页面 */
   setPage: (page: MusicPage) => void
+  /** 进入搜索、设置这类下级页面，返回时回到当前界面 */
+  pushPage: (page: MusicPage) => void
+  /** 打开歌单/专辑/歌手/每日推荐详情，返回时回到当前界面 */
+  openMyDetail: (target: MusicDetailTarget) => void
+  setMyDetail: (target: MusicDetailTarget | null) => void
+  /** 退回上一个界面；没有记录时返回 false */
+  goBack: () => boolean
   /** 设置搜索关键词 */
   setSearchKeywords: (keywords: string) => void
   /** 设置完整播放器覆盖层开关 */
@@ -232,19 +276,8 @@ export interface MusicState {
   closeQueuePopup: (owner: 'widget' | 'player') => void
   /** 设置登录弹窗开关 */
   setLoginModalOpen: (open: boolean) => void
-  /** 设置待打开的专辑详情（null 清除；写入后应切页到 mymusic 消费） */
-  setPendingAlbumDetail: (
-    d: { id: number; name: string; cover?: string } | null
-  ) => void
-  /** 设置跨页详情打开目标（null 清除；写入后应切页到 mymusic 消费） */
-  setPendingMyDetail: (
-    d: {
-      kind: 'playlist' | 'album' | 'artist' | 'rec'
-      id: number
-      name: string
-      cover?: string
-    } | null
-  ) => void
+  /** 清除已消费的跨页打开目标；要打开详情请用 openMyDetail，才会留下返回记录 */
+  clearPendingMyDetail: () => void
   /** 重置为初始状态（离开房间时调用） */
   reset: () => void
   /** 仅重置房间播放相关状态（queue/当前曲目/进度/播放标志），
@@ -274,8 +307,10 @@ const defaultState = {
   queuePopupOpen: false,
   queuePopupOwner: 'widget' as 'widget' | 'player',
   loginModalOpen: false,
-  pendingAlbumDetail: null,
   pendingMyDetail: null,
+  myDetail: null,
+  returnStack: [],
+  returnScroll: 0,
 }
 
 let overlayCloseTimer: ReturnType<typeof setTimeout> | undefined
@@ -289,7 +324,7 @@ function canOpenQueue(state: MusicState, owner: 'widget' | 'player') {
   return !state.playerOverlayClosing && state.playerOverlayOpen === (owner === 'player')
 }
 
-export const useMusicStore = create<MusicState>((set) => ({
+export const useMusicStore = create<MusicState>((set, get) => ({
   ...defaultState,
   setQueue: (items) =>
     set({
@@ -346,13 +381,35 @@ export const useMusicStore = create<MusicState>((set) => ({
     }),
   setBiliSearchKeyword: (keyword) => set({ biliSearchKeyword: keyword }),
   setPage: (page) => {
-    set({ page })
-    // 记忆当前页面：刷新/重开应用后由 loadInitialPage 恢复
-    try {
-      localStorage.setItem(MUSIC_PAGE_STORAGE_KEY, page)
-    } catch {
-      // ignore：隐私模式等场景写入失败可忽略
-    }
+    // 从菜单直接选分区：以它为起点，之前的返回记录作废
+    set({ page, returnStack: [], returnScroll: 0 })
+    rememberPage(page)
+  },
+  pushPage: (page) => {
+    set((state) => state.page === page ? {} : { page, returnStack: pushView(state), returnScroll: 0 })
+    rememberPage(page)
+  },
+  openMyDetail: (target) => {
+    set((state) => {
+      const same = state.page === 'mymusic' && state.myDetail?.kind === target.kind && state.myDetail.id === target.id
+      return same ? {} : { page: 'mymusic', pendingMyDetail: target, returnStack: pushView(state), returnScroll: 0 }
+    })
+    rememberPage('mymusic')
+  },
+  setMyDetail: (target) => set({ myDetail: target }),
+  goBack: () => {
+    const { returnStack } = get()
+    const view = returnStack[returnStack.length - 1]
+    if (!view) return false
+    set({
+      page: view.page,
+      searchKeywords: view.searchKeywords,
+      pendingMyDetail: view.page === 'mymusic' ? (view.detail ?? 'list') : null,
+      returnStack: returnStack.slice(0, -1),
+      returnScroll: view.scrollTop,
+    })
+    rememberPage(view.page)
+    return true
   },
   setSearchKeywords: (keywords) => set({ searchKeywords: keywords }),
   setPlayerOverlayOpen: (open) => {
@@ -390,8 +447,7 @@ export const useMusicStore = create<MusicState>((set) => ({
   closeQueuePopup: (owner) =>
     set((s) => (s.queuePopupOwner === owner ? { queuePopupOpen: false } : {})),
   setLoginModalOpen: (open) => set({ loginModalOpen: open }),
-  setPendingAlbumDetail: (d) => set({ pendingAlbumDetail: d }),
-  setPendingMyDetail: (d) => set({ pendingMyDetail: d }),
+  clearPendingMyDetail: () => set({ pendingMyDetail: null }),
   /** 重置为初始状态（离开房间时调用；页面记忆仅应用加载时恢复，
    *  此处回到「进入一起听默认页」设置对应页面：创建/切换/离开房间
    *  再进入时恒落到用户配置的网易云首页或哔哩哔哩页） */

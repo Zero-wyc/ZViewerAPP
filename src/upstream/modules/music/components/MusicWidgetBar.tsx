@@ -62,8 +62,7 @@ export function MusicWidgetBar() {
 
   const setPlayerOverlayOpen = useMusicStore((s) => s.setPlayerOverlayOpen)
   const openQueuePopup = useMusicStore((s) => s.openQueuePopup)
-  const setPendingAlbumDetail = useMusicStore((s) => s.setPendingAlbumDetail)
-  const setPage = useMusicStore((s) => s.setPage)
+  const openMyDetail = useMusicStore((s) => s.openMyDetail)
   const loginStatus = useMusicStore((s) => s.loginStatus)
 
   // ===== 进度条（细滑块；canControl 可拖动 seek，观众拖动转为 seek 申请） =====
@@ -121,18 +120,17 @@ export function MusicWidgetBar() {
         message.info('该歌曲暂无专辑信息')
         return
       }
-      // 写入待打开详情并切到我的音乐页（详情页由 MusicMyPage 消费打开）
-      setPendingAlbumDetail({
+      openMyDetail({
+        kind: 'album',
         id: album.id,
         name: album.name || '专辑',
         cover: album.picUrl,
       })
-      setPage('mymusic')
     } catch (err) {
       console.error('[MusicWidgetBar] 专辑解析失败:', err)
       message.info('该歌曲暂无专辑信息')
     }
-  }, [currentSong, setPendingAlbumDetail, setPage])
+  }, [currentSong, openMyDetail])
 
   const cover = musicCoverUrl(currentSong?.cover, 120, getApiUrl())
   const songName = currentSong?.name ?? '一起听'

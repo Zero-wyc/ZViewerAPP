@@ -157,6 +157,31 @@ function ShellInner({
     setChatUnread(0)
   }, [roomId])
 
+  // 先登记页面级返回，再登记弹层：弹层总在最上面，先被关掉
+  const canGoBack = useMusicStore((s) => s.returnStack.length > 0)
+  const goBack = useMusicStore((s) => s.goBack)
+  useOverlayBack(canGoBack && !playerOverlayOpen, goBack)
+  // 退回原界面后恢复滚动位置；内容要重新加载，等它够高再滚，用户一碰屏幕就放手
+  const returnScroll = useMusicStore((s) => s.returnScroll)
+  const mainRef = useRef<HTMLElement>(null)
+  useEffect(() => {
+    const main = mainRef.current
+    if (!main || !returnScroll) return
+    const deadline = Date.now() + 4000
+    const stop = () => {
+      window.clearInterval(timer)
+      main.removeEventListener('pointerdown', stop)
+      main.removeEventListener('wheel', stop)
+    }
+    const timer = window.setInterval(() => {
+      if (main.scrollHeight - main.clientHeight >= returnScroll) { main.scrollTop = returnScroll; stop() }
+      else if (Date.now() > deadline) stop()
+    }, 50)
+    main.addEventListener('pointerdown', stop)
+    main.addEventListener('wheel', stop)
+    return stop
+  }, [page, returnScroll])
+
   useOverlayBack(chatOpen, () => setChatOpen(false))
 
   const openChat = useCallback(() => {
@@ -379,7 +404,7 @@ function ShellInner({
       {serviceError && <div role="alert" className="mx-4 flex items-center justify-between gap-3 rounded-xl p-3 text-sm bg-[var(--md-sys-color-error-container)] text-[var(--md-sys-color-on-error-container)]">
         <span>{serviceError}</span><button className="min-h-11 shrink-0 px-3" onClick={() => useMusicService.setState(s => ({ error: null, revision: s.revision + 1 }))}>重试</button>
       </div>}
-      <main key={`${serviceRevision}-${page}`} className="music-page-content zen-scroll min-h-0 flex-1 overflow-y-auto pb-[118px] max-md:pb-[calc(96px+env(safe-area-inset-bottom))]">
+      <main ref={mainRef} key={`${serviceRevision}-${page}`} className="music-page-content zen-scroll min-h-0 flex-1 overflow-y-auto pb-[118px] max-md:pb-[calc(96px+env(safe-area-inset-bottom))]">
         {page === 'home' && <MusicHomePage {...pageProps} />}
         {page === 'search' && <MusicSearchPage {...pageProps} />}
         {page === 'fm' && (

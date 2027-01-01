@@ -234,8 +234,7 @@ export function MusicMyPage({ socket, roomId, canManage }: MusicMyPageProps) {
     useState<UserPlaylistItem | null>(null)
   /** 挂载时是否存在跨页跳转目标（存在则默认详情让位给跳转目标，只判定挂载时刻） */
   const hasPendingOnMountRef = useRef(
-    !!useMusicStore.getState().pendingMyDetail ||
-      !!useMusicStore.getState().pendingAlbumDetail
+    !!useMusicStore.getState().pendingMyDetail
   )
 
   // ===== 收藏数据（切到收藏 Tab 时按需拉取并缓存） =====
@@ -282,8 +281,9 @@ export function MusicMyPage({ socket, roomId, canManage }: MusicMyPageProps) {
   // ===== 查看详情弹窗 =====
   const [introOpen, setIntroOpen] = useState(false)
   const playerOverlayOpen = useMusicStore((state) => state.playerOverlayOpen)
-  // 手机上详情占满整页：返回键先回歌单列表；播放器盖在上面时归播放器
-  useOverlayBack(isMobile && Boolean(detail) && !playerOverlayOpen, () => setDetail(null))
+  // 从别的界面打开的详情由 MusicAppShell 退回上一个界面；从歌单列表点开的退回列表
+  const canGoBack = useMusicStore((state) => state.returnStack.length > 0)
+  useOverlayBack(isMobile && Boolean(detail) && !canGoBack && !playerOverlayOpen, () => setDetail(null))
   useOverlayBack(introOpen, () => setIntroOpen(false))
 
   const { add } = useQueueAdd(socket, roomId, canManage)
@@ -632,33 +632,19 @@ export function MusicMyPage({ socket, roomId, canManage }: MusicMyPageProps) {
 
   const openDetail = loadDetail
 
-  // 播放条「查看专辑」跨页跳转：消费待打开的专辑详情
-  //（Hydrogen toAlbum 路由跳转的等价实现：WidgetBar 写入 store 并切页，
-  // 本页挂载后消费打开，先清空防重复打开）
-  const pendingAlbumDetail = useMusicStore((s) => s.pendingAlbumDetail)
-  const setPendingAlbumDetail = useMusicStore((s) => s.setPendingAlbumDetail)
-  // 主页卡片（歌单/专辑/歌手/每日推荐）跨页打开目标（Hydrogen 路由跳转等价实现）
+  // 首页卡片、查看专辑、返回上一个界面都写到这里，本页消费后清空
   const pendingMyDetail = useMusicStore((s) => s.pendingMyDetail)
-  const setPendingMyDetail = useMusicStore((s) => s.setPendingMyDetail)
-  useEffect(() => {
-    if (!pendingAlbumDetail) return
-    const target = pendingAlbumDetail
-    setPendingAlbumDetail(null)
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- 外部跳转目标消费，打开详情触发数据加载
-    openDetail({
-      kind: 'album',
-      id: target.id,
-      name: target.name,
-      cover: target.cover,
-    })
-  }, [pendingAlbumDetail, setPendingAlbumDetail, openDetail])
+  const clearPendingMyDetail = useMusicStore((s) => s.clearPendingMyDetail)
   useEffect(() => {
     if (!pendingMyDetail) return
     const target = pendingMyDetail
-    setPendingMyDetail(null)
+    clearPendingMyDetail()
     // eslint-disable-next-line react-hooks/set-state-in-effect -- 外部跳转目标消费，打开详情触发数据加载
-    openDetail(target)
-  }, [pendingMyDetail, setPendingMyDetail, openDetail])
+    if (target === 'list') setDetail(null)
+    else openDetail(target)
+  }, [pendingMyDetail, clearPendingMyDetail, openDetail])
+  const setMyDetail = useMusicStore((s) => s.setMyDetail)
+  useEffect(() => { setMyDetail(detail) }, [detail, setMyDetail])
 
   // 登录后默认打开「我喜欢的音乐」歌单详情（一次性消费，跨页跳转已让位）
   useEffect(() => {
@@ -811,14 +797,14 @@ export function MusicMyPage({ socket, roomId, canManage }: MusicMyPageProps) {
 
   // ===== 详情视图（右侧内容区，Hydrogen LibraryDetail 1:1） =====
   // 每日推荐：整区替换为日推面板（Hydrogen /mymusic/playlist/rec 同款展示）
-  /** 手机端详情占满整页，要有回到歌单列表的入口（每日推荐也一样） */
+  /** 手机端详情占满整页，要有返回入口（每日推荐也一样）：有返回记录时退回上一个界面，否则退回歌单列表 */
   const backToList = isMobile && (
         <div className="flex h-11 shrink-0 items-center">
-          <button type="button" onClick={() => setDetail(null)}
+          <button type="button" onClick={() => { if (!useMusicStore.getState().goBack()) setDetail(null) }}
             className="music-back-button flex min-h-11 items-center gap-1 text-xs font-bold text-[var(--md-sys-color-on-surface)] transition-opacity active:opacity-60"
-            title="返回歌单列表">
+            title={canGoBack ? '返回上一个界面' : '返回歌单列表'}>
             <ChevronLeft size={22} aria-hidden="true" />
-            返回列表
+            {canGoBack ? '返回' : '返回列表'}
           </button>
         </div>
       )

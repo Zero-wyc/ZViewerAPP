@@ -8,24 +8,25 @@ ZViewer 是一款手机和平板客户端，用来和朋友一起看视频、一
 
 ## 下载与安装
 
-当前版本为 [2.7.9（279）](https://github.com/Zero-wyc/ZViewerAPP/releases/tag/client-v2.7.9)。国内用户可从 [GitCode 镜像](https://gitcode.com/Zero-wyc/ZViewerAPP-Release) 下载最新安装包。校验文件见 [SHA256SUMS.txt](https://github.com/Zero-wyc/ZViewerAPP/releases/download/client-v2.7.9/SHA256SUMS.txt)，旧版安装包见 [全部发行版本](https://github.com/Zero-wyc/ZViewerAPP/releases)。
+当前版本为 [2.8.0（280）](https://github.com/Zero-wyc/ZViewerAPP/releases/tag/client-v2.8.0)。国内用户可从 [GitCode 镜像](https://gitcode.com/Zero-wyc/ZViewerAPP-Release) 下载最新安装包。校验文件见 [SHA256SUMS.txt](https://github.com/Zero-wyc/ZViewerAPP/releases/download/client-v2.8.0/SHA256SUMS.txt)，旧版安装包见 [全部发行版本](https://github.com/Zero-wyc/ZViewerAPP/releases)。
 
 | 平台 | 版本与下载 | 安装方式与系统要求 |
 | --- | --- | --- |
-| Android | [下载 2.7.9 APK](https://github.com/Zero-wyc/ZViewerAPP/releases/download/client-v2.7.9/ZViewer-Client-2.7.9-android.apk) | Android 7.0 / API 24 或更高版本，仅支持 **ARM64（arm64-v8a）**。允许安装该来源的应用后打开 APK。 |
-| HarmonyOS | [下载 2.7.9 HAP](https://github.com/Zero-wyc/ZViewerAPP/releases/download/client-v2.7.9/ZViewer-Client-2.7.9-harmonyos.hap) | HarmonyOS 6.1 / API 23 或更高版本。通过 DevEco Studio 或 HDC 安装，签名及设备授权需匹配。 |
+| Android | [下载 2.8.0 APK](https://github.com/Zero-wyc/ZViewerAPP/releases/download/client-v2.8.0/ZViewer-Client-2.8.0-android.apk) | Android 7.0 / API 24 或更高版本，仅支持 **ARM64（arm64-v8a）**。允许安装该来源的应用后打开 APK。 |
+| HarmonyOS | [下载 2.8.0 HAP](https://github.com/Zero-wyc/ZViewerAPP/releases/download/client-v2.8.0/ZViewer-Client-2.8.0-harmonyos.hap) | HarmonyOS 6.1 / API 23 或更高版本。通过 DevEco Studio 或 HDC 安装，签名及设备授权需匹配。 |
 
 Android / HarmonyOS 沿用既有发布签名；签名一致时可按平台规则覆盖旧正式版。卸载前请保存服务器地址和设置，卸载会清除本机数据。
 
 双端内置界面、字体和播放器，首次启动无需另行下载运行时。Android 安装时会展开原生库，HarmonyOS 按需解压随包资源。**客户端目前不支持 Live2D**，服务端的独立功能不受影响。
 
-## 2.7.9 更新了什么
+## 2.8.0 更新了什么
 
-- **对齐服务端 v5.6.1。** OBS 投屏推流改用 WHIP，观众统一通过 Piik WebRTC 观看，移动端保留原有房间和播放器界面。
-- **修复准入后的成员与点片权限同步。** 成员快照和点片权限优先使用入房批准事件携带的数据，避免准入前请求受保护接口导致 403 或旧状态覆盖新状态。
-- **兼容旧服务端。** 旧服务端未携带快照时保留延迟回退请求，已批准的房间仍可完成成员列表和点片权限初始化。
+- **全新界面。** Android 和 HarmonyOS 统一换用 Miuix 风格，一起听适配全面屏，网易云各页与其他界面保持一致。
+- **自动组网。** 服务端提供组网信息时，客户端通过 EasyTier 自动加入；组网不可用时仍可用原地址登录。
+- **返回更符合习惯。** 一起听逐级退回上一个界面，弹层打开时返回键先关闭弹层。
+- **弹幕和字体。** 弹幕不再重叠，界面、字幕和弹幕统一使用随包字体。
 
-OBS WHIP 推流需要服务端 v5.6.1 或更高版本，以及支持 WHIP 输出的 OBS 30 或更高版本。本次更新适用于 Android 和 HarmonyOS 客户端。浏览器播放使用服务端提供的网页，需单独更新服务端网页资源。
+OBS WHIP 推流仍需要服务端 v5.6.1 或更高版本，以及支持 WHIP 输出的 OBS 30 或更高版本。浏览器播放使用服务端提供的网页，需单独更新服务端网页资源。
 
 ## 第一次连接
 

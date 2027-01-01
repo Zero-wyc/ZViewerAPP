@@ -78,7 +78,10 @@ export function MusicSettingsPage() {
   const setPage = useMusicStore((s) => s.setPage)
   const playerOverlayOpen = useMusicStore((s) => s.playerOverlayOpen)
   // 播放器盖在上面时，返回键先归播放器
-  useOverlayBack(!playerOverlayOpen, () => setPage('home'))
+  const canGoBack = useMusicStore((s) => s.returnStack.length > 0)
+  const leave = () => { if (!useMusicStore.getState().goBack()) setPage('home') }
+  // 有返回记录时由 MusicAppShell 统一处理；重开应用直接停在设置页时回首页
+  useOverlayBack(!playerOverlayOpen && !canGoBack, leave)
   const settings = useMusicSettingsStore()
   const setSettings = settings.set
   /** 待确认的开启操作（Hydrogen dialogOpen） */
@@ -103,7 +106,7 @@ export function MusicSettingsPage() {
   return (
     <div className="mx-root miuix-music-page music-settings-page" data-miuix-music-page="settings">
       <header className="music-settings-header">
-        <button type="button" onClick={() => setPage('home')} aria-label="返回">
+        <button type="button" onClick={leave} aria-label="返回">
           <ChevronLeft size={22} />
         </button>
         <h1>设置</h1>

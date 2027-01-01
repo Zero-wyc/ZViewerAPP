@@ -24,7 +24,7 @@
 - 证书例外探测失败时，只有严格 HTTPS 探测也确认 TLS 或端口不可用，自动模式才会改试 HTTP。两次结论冲突（证书错误或服务器有响应）时直接报错；严格探测成功则按严格 HTTPS 连接。
 - 当前组网只校验共享网络凭据与宿主虚拟 IP，没有绑定宿主节点身份。同组成员冒用宿主虚拟 IP 时，真实宿主离线后可能接管该地址。本地隔离网络已复现，协议层身份校验另行处理。
 - 2026-12-16 排查 `frp-put.com:24478` 证书异常：站点 HTTPS 证书链不受系统信任，但 API 在允许不受信任证书时可正常返回；修复原生兜底探测将严格校验证书结果误报成最终失败的问题。鸿蒙端证书例外由原生 TLS 隧道处理。
-- Android / HarmonyOS 当前维护版本为 2.7.9 / 279，对齐服务端 `v5.6.1`（main `f40da40d`）。NAS 部署独立于客户端构建。
+- Android / HarmonyOS 当前维护版本为 2.8.0 / 280，对齐服务端 `v5.6.1`（main `f40da40d`）。NAS 部署独立于客户端构建。
 - 上游对齐默认保留客户端界面。网页端针对移动浏览器的布局、弹层和交互适配仅在明确要求时移植。
 - **客户端目前不支持 Live2D**：不提供角色显示、模型导入、动作表情、语音口型或摄像头动捕。已移除入口、模块、Cubism/MediaPipe/Pixi 依赖、静态资源及专用摄像头权限。后续同步服务端更新时，不得自动恢复此功能。
 - 保留 B站点播/直播、Twitch 直播与往期直播（Beta，手机端经服务器中转）、房主身份解析与候选 CDN 自动换节点、番剧聚合、音乐、弹幕字幕、Piik 语音与投屏，以及完整中文字体和 FFmpeg 等在用播放器资源。
@@ -32,7 +32,7 @@
 - iOS 新宿主将在 macOS 上接入这份共享前端，实施顺序见 [iOS 重构计划](ios-rebuild-plan.md)。
 - 旧记录描述当时状态；2.5.0 的 Live2D 支持已在 2.5.1 移除。
 
-## Miuix 界面（2026-12-31，未发布）
+## Miuix 界面（2026-12-31，随 2.8.0 发布）
 
 - 新界面代码在 `src/mobile/miuix/`：`tokens.css` / `motion.css` / `components.css` 是设计变量和组件样式，`bridge.css` 让未改版的页面沿用新配色，`glass.ts` 决定玻璃档位，`layers.tsx` 是下拉、底部弹层、对话框共用的底座，`MiuixAppearance.tsx` 把主题写到 `<html>`。
 - 玻璃分折射、模糊、纯色三档。自动档在 Chromium 120 及以上用折射，更低用模糊；精简动画、系统降低透明度或内核不支持时用纯色。一起看和投屏房间里打开的新弹层由底座统一降为纯色，不对视频做实时模糊。
@@ -1083,3 +1083,11 @@ TypeScript/Vite、Android Debug APK 与 HarmonyOS 未签名 Debug HAP 构建通�
 | HarmonyOS Debug HAP | `release/miuix-ui-20270101-r3/ZViewer-HarmonyOS-2.7.9-miuix-ui-r3-debug-unsigned.hap`，56,225,898 字节，未签名 |
 
 SHA-256 见同目录 `SHA256SUMS.txt`。本轮没有在模拟器或实体设备上验收，未启动 iOS，未连接 NAS，未推送，也未发布 Release。EasyTier 组网代码本轮没有改动；鸿蒙 ARM64 包的真实组网仍需在手机上确认后才能发布。
+
+## 2.8.0 发布（2027-01-01）
+
+- 版本 2.8.0 / versionCode 280，包含第 1 至第 9 批 Miuix 界面、EasyTier 自动组网和登录修复。
+- **一起听逐级返回**：`store.ts` 的 `returnStack` 记录离开时的页面、详情、搜索词和滚动位置。打开歌单、专辑、歌手、每日推荐用 `openMyDetail`，进入搜索和设置用 `pushPage`，两者都会留下返回记录；从菜单选分区用 `setPage`，会清空记录。返回统一走 `goBack`，没有记录时歌单详情退回列表，再往外才询问离开房间。不要再用“先写目标再 `setPage('mymusic')`”的旧写法，否则返回会落到歌单列表。
+- 系统返回键由 `MusicAppShell` 登记；播放器盖在上面时先关播放器，弹层始终先于页面返回。回归在 `scripts/music-return-stack.test.mjs`。
+- 验证：类型检查和各组测试通过；无头 Chrome 竖屏、横屏检查了首页→每日推荐、首页→歌单→专辑、设置、搜索的返回路径，首页滚动位置能恢复。界面由用户在 HarmonyOS 手机上查看过，返回改动之后没有再做真机验收；HarmonyOS 真机组网验收未完成。
+- Android 正式包 52,872,240 字节，HarmonyOS 正式 HAP 56,206,626 字节，均已签名，SHA-256 见 `release/client-v2.8.0/SHA256SUMS.txt`。

@@ -16,7 +16,7 @@ export function SongActions({ song, socket, roomId, canManage }: { song: NcmSong
       const info = response.data?.songs?.[0]?.al
       if (!info?.id) { message.info('暂无专辑信息'); return }
       const store = useMusicStore.getState()
-      store.closePlayerOverlay(); store.setPendingAlbumDetail({ id: info.id, name: info.name, cover: info.picUrl }); store.setPage('mymusic')
+      store.closePlayerOverlay(); store.openMyDetail({ kind: 'album', id: info.id, name: info.name, cover: info.picUrl })
     } catch { message.error('获取专辑失败，请重试') }
   }
   return <>

@@ -374,8 +374,7 @@ function HomeBanner({
 // ==================== 每日推荐（27vw 半透明卡） ====================
 
 function DailyRecommendation() {
-  const setPage = useMusicStore((s) => s.setPage)
-  const setPendingMyDetail = useMusicStore((s) => s.setPendingMyDetail)
+  const openMyDetail = useMusicStore((s) => s.openMyDetail)
   /** 日期「MM\nDD」两行（Hydrogen recTime：月份与天数各 padStart(2)） */
   const [dateText, setDateText] = useState('')
 
@@ -423,8 +422,7 @@ function DailyRecommendation() {
 
   /** 点击跳转「我的音乐」并打开每日推荐详情（Hydrogen /mymusic/playlist/rec） */
   const openDaily = () => {
-    setPendingMyDetail({ kind: 'rec', id: 0, name: '每日推荐歌曲' })
-    setPage('mymusic')
+    openMyDetail({ kind: 'rec', id: 0, name: '每日推荐歌曲' })
   }
 
   const [month, day] = dateText.split('\n')
@@ -582,19 +580,17 @@ function RecBlock({
   kind: 'playlist' | 'album' | 'artist'
   items: RecCardItem[]
 }) {
-  const setPage = useMusicStore((s) => s.setPage)
-  const setPendingMyDetail = useMusicStore((s) => s.setPendingMyDetail)
+  const openMyDetail = useMusicStore((s) => s.openMyDetail)
 
   /** 点击卡片跳转「我的音乐」并打开对应详情（Hydrogen 路由跳转等价）；
       封面一并带上，详情头大封面即时显示（缺失时详情页会自行回填） */
   const openDetail = (item: RecCardItem) => {
-    setPendingMyDetail({
+    openMyDetail({
       kind,
       id: item.id,
       name: item.name,
       cover: item.cover,
     })
-    setPage('mymusic')
   }
 
   // 数据未到/接口失败：静默降级，不渲染区块（与 Hydrogen 空数据处理一致）

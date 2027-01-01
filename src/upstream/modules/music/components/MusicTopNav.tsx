@@ -109,6 +109,7 @@ const PANEL_CORNERS = [
 export function MusicTopNav({ isHost, roomModeMenu, onOpenChat, chatUnread = 0, chatOpen = false }: MusicTopNavProps) {
   const page = useMusicStore((s) => s.page)
   const setPage = useMusicStore((s) => s.setPage)
+  const pushPage = useMusicStore((s) => s.pushPage)
   const setSearchKeywords = useMusicStore((s) => s.setSearchKeywords)
   const setBiliSearchKeyword = useMusicStore((s) => s.setBiliSearchKeyword)
   const setLoginModalOpen = useMusicStore((s) => s.setLoginModalOpen)
@@ -391,7 +392,7 @@ export function MusicTopNav({ isHost, roomModeMenu, onOpenChat, chatUnread = 0, 
       return
     }
     setSearchKeywords(value)
-    setPage('search')
+    pushPage('search')
     searchInputRef.current?.blur()
     setSearchOverlayOpen(false)
   }
@@ -1111,7 +1112,7 @@ export function MusicTopNav({ isHost, roomModeMenu, onOpenChat, chatUnread = 0, 
               }
               onClick={() => {
                 setMenuOpen(false)
-                setPage('settings')
+                pushPage('settings')
               }}
             >
               <Icon name="settings_f" className="h-4 w-4 text-[var(--md-sys-color-on-surface-variant)]" />

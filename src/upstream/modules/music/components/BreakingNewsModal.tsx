@@ -503,12 +503,11 @@ export function BreakingNewsModal({
         message.error(type === 10 ? '专辑信息缺失' : '歌单信息缺失')
         return
       }
-      useMusicStore.getState().setPendingMyDetail({
+      useMusicStore.getState().openMyDetail({
         kind: type === 10 ? 'album' : 'playlist',
         id,
         name: detail?.title || displayTypeTitle,
       })
-      useMusicStore.getState().setPage('mymusic')
       onClose()
       return
     }
