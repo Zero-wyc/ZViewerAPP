@@ -12,6 +12,7 @@ import { Text, Paragraph } from '@/components/ui/Typography'
 import { Spinner } from '@/components/ui/Spinner'
 import { message } from '@/components/ui/message'
 import { useNcmLogin } from '../hooks/useNcmLogin'
+import { useOverlayBack } from '../hooks/useOverlayBack'
 import { cn } from '@/lib/utils'
 
 export interface MusicQrLoginModalProps {
@@ -49,6 +50,7 @@ export function MusicQrLoginModal({ onClose }: MusicQrLoginModalProps) {
     stopPolling()
     onClose()
   }
+  useOverlayBack(true, handleClose)
 
   return createPortal(
     <>

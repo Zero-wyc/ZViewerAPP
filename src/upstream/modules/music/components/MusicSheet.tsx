@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode, type CSSProperties } from 
 import { createPortal } from 'react-dom'
 import { X } from 'lucide-react'
 import { CARD_TONE_VARS } from '../utils/playerTone'
+import { useOverlayBack } from '../hooks/useOverlayBack'
 
 /** Portal keeps sheets outside transformed/scrolling player and widget ancestors. */
 export function MusicSheet({ title, onClose, children, tone, className = '', open = true }: {
@@ -18,6 +19,7 @@ export function MusicSheet({ title, onClose, children, tone, className = '', ope
   const start = useRef<number | null>(null)
   const close = useRef(onClose)
   close.current = onClose
+  useOverlayBack(open, onClose)
   useEffect(() => {
     if (!rendered) return
     const previous = document.activeElement as HTMLElement | null

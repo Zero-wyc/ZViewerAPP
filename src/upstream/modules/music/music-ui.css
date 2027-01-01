@@ -931,6 +931,17 @@ html[data-ui="miuix"] .music-app-shell {
 }
 /* 房间页的标题栏已经让出状态栏，里面的导航不再重复留白 */
 .app-shell-room .music-app-shell { --safe-top: 0px; }
+/* 搜索层直接替换导航的位置：藏起下面的按钮，不再垫一条和页面底色对不上的色带 */
+.music-app-shell .music-top-nav:has(> .music-search-layer) > :not(.music-search-layer) { visibility: hidden; }
+/* 一起听铺满全面屏：房间本身不留边，一块底色从状态栏铺到手势条，安全区只让内容避开 */
+.app-shell-room .mobile-room.mobile-room-music:not(:has(.music-player-overlay)) { padding: 0; background: var(--appearance-glass); }
+.app-shell-room .mobile-room-music > .mobile-room-header {
+  flex: none; height: auto; min-height: calc(56px + var(--app-safe-top, 0px)); border: 0; background: none;
+  -webkit-backdrop-filter: none; backdrop-filter: none;
+  padding: calc(4px + var(--app-safe-top, 0px)) calc(8px + var(--app-safe-right, 0px)) 4px calc(8px + var(--app-safe-left, 0px));
+}
+.app-shell-room .mobile-room-music:not(:has(.music-player-overlay)) .music-app-shell { padding-inline: var(--app-safe-left, 0px) var(--app-safe-right, 0px); }
+html[data-mobile-appearance-theme] .mobile-room-music .mobile-music-content .music-page-content { background: none; }
 
 html[data-ui="miuix"] .music-app-shell .music-top-nav {
   min-height: calc(var(--safe-top) + 56px);
@@ -974,10 +985,8 @@ html[data-ui="miuix"] .music-app-shell .music-nav-tabs {
   min-height: 40px;
   gap: 4px;
   justify-content: flex-start;
-  overflow-x: auto;
-  scrollbar-width: none;
+  overflow: visible; /* 分区菜单挂在标签里，这里一旦滚动或裁切，菜单就看不见 */
 }
-html[data-ui="miuix"] .music-app-shell .music-nav-tabs::-webkit-scrollbar { display: none; }
 html[data-ui="miuix"] .music-app-shell .music-nav-tab {
   min-height: 40px;
   padding: 0 14px;
@@ -1006,12 +1015,18 @@ html[data-ui="miuix"] .music-app-shell .music-search-field input {
 html[data-ui="miuix"] .music-app-shell .music-nav-popup {
   border: 0;
   border-radius: var(--mx-r-popup);
-  background: var(--mx-gl-menu) !important;
+  background: var(--mx-gl-solid-pop) !important; /* 菜单压在歌单文字上，实色才看得清 */
   color: var(--mx-text);
-  box-shadow: var(--mx-shadow);
-  backdrop-filter: blur(var(--mx-blur-popup));
-  -webkit-backdrop-filter: blur(var(--mx-blur-popup));
+  box-shadow: 0 0 0 .5px var(--mx-rim-out), var(--mx-shadow), 0 8px 32px rgba(0,0,0,.18) !important;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
 }
+html[data-ui="miuix"] .music-app-shell .music-nav-popup button.zen-dropdown-item {
+  min-height: 44px; padding-inline: 12px; border-radius: var(--mx-r-item); font-size: var(--mx-fs-body1); font-weight: var(--mx-fw-medium); transform: none;
+}
+html[data-ui="miuix"] .music-app-shell .music-nav-popup button.zen-dropdown-item:hover { background: none; }
+html[data-ui="miuix"] .music-app-shell .music-nav-popup button.zen-dropdown-item:active { background: var(--mx-item-press); }
+html[data-ui="miuix"] .music-app-shell .music-nav-popup button.zen-dropdown-item[aria-checked="true"] { color: var(--mx-primary) !important; }
 
 html[data-ui="miuix"] .music-app-shell .music-page-content {
   scrollbar-width: none;
@@ -1129,55 +1144,37 @@ html[data-ui="miuix"] .music-app-shell .music-widget-cover {
 }
 
 /* 音乐设置页：保留 SettingOption 的源码顺序和控件行为，改成 Miuix 分组卡片。 */
-html[data-ui="miuix"] .music-app-shell .music-settings-page {
-  padding-bottom: calc(112px + var(--safe-bottom));
-}
+html[data-ui="miuix"] .music-app-shell .music-page-content:has(> [data-miuix-music-page="settings"]) { padding-bottom: 0; }
 html[data-ui="miuix"] .music-app-shell .music-settings-header {
-  position: sticky;
-  top: 0;
-  z-index: 2;
   display: flex;
   align-items: center;
   gap: 8px;
-  min-height: calc(var(--safe-top) + 56px);
-  padding: var(--safe-top) 12px 0;
-  background: var(--mx-surface);
+  min-height: 52px;
+  padding: 0 12px;
+  border: 0;
+  background: none;
 }
-html[data-ui="miuix"] .music-app-shell .music-settings-header button {
-  width: 40px;
-  height: 40px;
-  border-radius: 50%;
-  color: var(--mx-text);
-  background: var(--mx-field);
-}
-html[data-ui="miuix"] .music-app-shell .music-settings-header h1 {
-  font-size: var(--mx-fs-title3);
-  font-weight: var(--mx-fw-medium);
-}
-html[data-ui="miuix"] .music-app-shell .music-settings-content {
-  padding: 12px;
-  color: var(--mx-text);
-}
-html[data-ui="miuix"] .music-app-shell .music-settings-content > h2 { display: none; }
+html[data-ui="miuix"] .music-app-shell .music-settings-header button { width: 40px; height: 40px; color: var(--mx-text); }
+html[data-ui="miuix"] .music-app-shell .music-settings-header button:active { background: var(--mx-item-press); }
+html[data-ui="miuix"] .music-app-shell .music-settings-header h1 { font-size: var(--mx-fs-title3); font-weight: var(--mx-fw-medium); }
+/* 列表从播放条下面滚过，最后一行仍能滚到播放条上方 */
+html[data-ui="miuix"] .music-app-shell .music-settings-content { flex: 1; padding: 0 12px calc(92px + var(--safe-bottom)); color: var(--mx-text); scrollbar-width: none; }
 html[data-ui="miuix"] .music-app-shell .music-settings-group-title {
-  padding: 12px 16px 8px;
+  padding: 8px 16px;
   color: var(--mx-text-small-title);
   font-size: var(--mx-fs-small-title);
   font-weight: var(--mx-fw-bold);
 }
 html[data-ui="miuix"] .music-app-shell .mobile-settings-group {
   margin-bottom: 8px;
+  padding: 0;
   overflow: hidden;
+  border: 0;
   border-radius: var(--mx-r-card);
   background: var(--mx-card);
 }
-html[data-ui="miuix"] .music-app-shell .music-setting-option {
-  min-height: var(--mx-row-min);
-  padding: 12px 16px;
-  border-bottom: .5px solid var(--mx-divider);
-  color: var(--mx-text);
-}
-html[data-ui="miuix"] .music-app-shell .music-setting-option:last-child { border-bottom: 0; }
+html[data-ui="miuix"] .music-app-shell .mobile-settings-group > * + * { border-top: 0; }
+html[data-ui="miuix"] .music-app-shell .music-setting-option { min-height: var(--mx-row-min); padding: 8px 16px; color: var(--mx-text); }
 html[data-ui="miuix"] .music-app-shell .music-setting-control {
   min-width: 44px;
   color: var(--mx-text-summary);
@@ -1232,8 +1229,7 @@ html[data-ui="miuix"] .music-app-shell .music-chat-sheet-header,
 html[data-ui="miuix"] .music-app-shell .music-side-dock[data-miuix-chat-sheet="true"] .side-dock-body {
   width: min(100%, 640px);
   margin: 0 auto;
-  background: var(--mx-gl-popup);
-  box-shadow: var(--mx-shadow);
+  background: var(--mx-gl-solid-pop);
 }
 html[data-ui="miuix"] .music-app-shell .music-chat-sheet-header {
   display: flex;
@@ -1254,11 +1250,12 @@ html[data-ui="miuix"] .music-app-shell .music-chat-sheet-header button {
   border-radius: 50%;
   color: var(--mx-text);
   background: var(--mx-field);
-  font-size: 24px;
-  line-height: 1;
-  text-align: center;
+  display: grid;
+  place-items: center;
 }
 html[data-ui="miuix"] .music-app-shell .music-side-dock[data-miuix-chat-sheet="true"] .side-dock-body {
+  /* 高度跟内容走：占满剩余空间会在输入框下面留出一大截空白 */
+  flex: 0 1 auto;
   max-height: min(72vh, 620px);
   padding: 8px 12px calc(var(--safe-bottom) + 12px);
   border-radius: 0;
@@ -1333,9 +1330,8 @@ html[data-ui="miuix"] .music-app-shell .music-player-notice .zen-notice-bar {
 @media (orientation: landscape) and (max-height: 519.98px) {
   html[data-ui="miuix"] .music-app-shell .music-widget-host[data-expanded="false"] { bottom: calc(8px + var(--safe-bottom, 0px)); }
   html[data-ui="miuix"] .music-app-shell .music-page-content { padding-bottom: calc(84px + var(--safe-bottom, 0px)); }
-  html[data-ui="miuix"] .music-app-shell .music-page-content:has(> [data-miuix-music-page="mymusic"]) { padding-bottom: 0; }
   html[data-ui="miuix"] .music-app-shell [data-miuix-music-page="mymusic"] { padding-top: 8px; }
-  html[data-ui="miuix"] .music-app-shell :is(.music-library-list, .music-library-songs) { padding-top: 4px; padding-bottom: calc(84px + var(--safe-bottom, 0px)); }
+  html[data-ui="miuix"] .music-app-shell :is(.music-library-list, .music-library-songs) { padding-top: 4px; }
   html[data-ui="miuix"] .music-app-shell div:has(> .music-library-header) {
     display: grid; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) auto; column-gap: 12px; align-items: center;
   }
@@ -1350,3 +1346,108 @@ html[data-ui="miuix"] .music-app-shell .music-player-notice .zen-notice-bar {
   html[data-ui="miuix"] .music-app-shell .music-library-play-all > div { margin: 0; }
   html[data-ui="miuix"] .music-app-shell .music-library-songs { grid-column: 1 / -1; align-self: stretch; }
 }
+
+/* ---------- 网易云各分区：标题、按钮、卡片统一成 Miuix 样式 ---------- */
+.music-app-shell .music-page-title { display: flex; align-items: center; gap: 12px; min-height: 44px; }
+.music-app-shell .music-page-title h2 { font-size: var(--mx-fs-title3); font-weight: var(--mx-fw-medium); line-height: 1.3; color: var(--mx-text); }
+.music-app-shell .music-page-title p { margin-top: 2px; font-size: var(--mx-fs-foot1); color: var(--mx-text-summary); overflow-wrap: anywhere; }
+.music-app-shell .music-home-page .music-section-title { display: block; margin: 0 0 12px; font-size: var(--mx-fs-row); font-weight: var(--mx-fw-medium); line-height: 1.3; color: var(--mx-text); }
+.music-app-shell :is(.music-chip, .music-primary-button) {
+  display: inline-flex; align-items: center; gap: 4px; max-width: 100%; padding: 0 14px; border-radius: 20px;
+  font-size: var(--mx-fs-summary); font-weight: var(--mx-fw-medium); white-space: nowrap;
+}
+.music-app-shell .music-chip { background: var(--mx-field); color: var(--mx-text); }
+.music-app-shell .music-chip[aria-pressed="true"], .music-app-shell .music-primary-button { background: var(--mx-primary); color: var(--mx-on-primary); }
+.music-app-shell .music-primary-button { padding-left: 12px; }
+.music-app-shell .music-round-button { flex: none; border-radius: 50%; background: var(--mx-field); color: var(--mx-text); transition: transform .15s; }
+.music-app-shell .music-round-button[aria-pressed="true"] { color: var(--mx-error); }
+.music-app-shell :is(.music-chip, .music-primary-button, .music-round-button):active { transform: scale(.95); }
+.music-app-shell :is(.music-chip, .music-primary-button, .music-round-button):disabled { opacity: .45; }
+.music-app-shell .music-status-line { display: block; padding: 8px 4px; font-size: var(--mx-fs-foot1); color: var(--mx-text-summary); }
+.music-app-shell .music-newest-cover { border-radius: var(--mx-r-art); background: var(--mx-field); }
+
+/* 首页 */
+.music-app-shell .music-banner-dots button > span { display: block; width: 6px; height: 6px; border-radius: 3px; background: #fff; opacity: .55; box-shadow: 0 0 2px rgba(0,0,0,.4); transition: width .3s, opacity .3s; }
+.music-app-shell .music-banner-dots button[aria-current] > span { width: 16px; opacity: 1; }
+.music-app-shell .music-daily-date { flex: none; display: flex; flex-direction: column; align-items: center; justify-content: center; width: 52px; height: 52px; border-radius: var(--mx-r-tab); background: var(--mx-primary); color: var(--mx-on-primary); line-height: 1.1; }
+.music-app-shell .music-daily-date small { font-size: var(--mx-fs-foot2); opacity: .85; }
+.music-app-shell .music-daily-date b { font-size: 22px; font-weight: var(--mx-fw-medium); }
+.music-app-shell .music-daily-title { display: block; font-size: var(--mx-fs-row); font-weight: var(--mx-fw-medium); color: var(--mx-text); }
+.music-app-shell .music-daily-note { display: block; margin-top: 2px; font-size: var(--mx-fs-foot1); color: var(--mx-text-summary); }
+.music-app-shell .music-daily-go { flex: none; color: var(--mx-text-action); }
+html[data-ui="miuix"] .music-app-shell .music-home-page .music-recommendation-card { padding: 0; background: none !important; border-radius: 0 !important; }
+html[data-ui="miuix"] .music-app-shell .music-home-page .music-recommendation-cover:not(.rounded-full) { border-radius: var(--mx-r-tab); background: var(--mx-field); }
+html[data-ui="miuix"] .music-app-shell .music-home-page .music-recommendation-card > div:nth-child(2) { font-size: var(--mx-fs-foot1); font-weight: var(--mx-fw-medium); line-height: 1.35; }
+html[data-ui="miuix"] .music-app-shell .music-home-page .music-recommendation-card > div:nth-child(3) { font-size: 12px; }
+html[data-ui="miuix"] .music-app-shell .music-home-page .music-recommendation-grid { margin-top: 0; gap: 16px 12px; }
+html[data-ui="miuix"] .music-app-shell .music-home-page .music-newest-card .truncate:first-child { font-size: 15px; }
+html[data-ui="miuix"] .music-app-shell .music-home-page .music-newest-card .truncate + .truncate { font-size: var(--mx-fs-foot1); }
+
+/* 私人漫游 */
+html[data-ui="miuix"] .music-app-shell .music-fm-card { border: 0 !important; border-radius: var(--mx-r-card) !important; background: var(--mx-card) !important; align-self: flex-start; }
+.music-app-shell .zen-fm-slot { padding: 0; border-radius: var(--mx-r-card); overflow: hidden; background: var(--mx-field); }
+.music-app-shell .music-fm-card .zen-fm-slot img { border-radius: inherit; }
+.music-app-shell .music-fm-play { border-radius: 50%; background: rgba(0,0,0,.5); color: #fff; }
+.music-app-shell .music-fm-modes-label { margin: 12px 0 8px; font-size: var(--mx-fs-foot1); color: var(--mx-text-summary); }
+
+/* 每日推荐 */
+.music-app-shell .music-daily-actions { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 12px 0 4px; }
+.music-app-shell .music-daily-dates { min-width: 200px; max-height: 264px; padding: 8px; overflow-y: auto; }
+.music-app-shell .music-daily-dates > button { display: block; width: 100%; min-height: 44px; padding: 0 12px; border-radius: var(--mx-r-item); text-align: left; font-size: var(--mx-fs-body1); }
+.music-app-shell .music-daily-dates > button:is([data-active], :active) { background: var(--mx-item-press); }
+.music-app-shell .music-daily-dates > button[aria-selected="true"] { color: var(--mx-primary); font-weight: var(--mx-fw-medium); }
+
+/* 云盘 */
+.music-app-shell .music-cloud-type { border-radius: var(--mx-r-tab); font-size: var(--mx-fs-foot1); color: var(--mx-text-summary); }
+.music-app-shell .music-cloud-type[aria-pressed="true"] { background: var(--mx-tertiary); color: var(--mx-on-tertiary); font-weight: var(--mx-fw-medium); }
+.music-app-shell .music-cloud-info { margin-top: 12px; padding-top: 4px; border-top: .5px solid var(--mx-divider); font-size: var(--mx-fs-summary); }
+.music-app-shell .music-cloud-info > div { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding-top: 10px; }
+.music-app-shell .music-cloud-info dt { color: var(--mx-text); }
+.music-app-shell .music-cloud-info dd { color: var(--mx-text-summary); }
+.music-app-shell .music-cloud-bar { flex: 0 0 100%; height: 6px; border-radius: 3px; overflow: hidden; background: var(--mx-field); }
+.music-app-shell .music-cloud-bar i { display: block; height: 100%; border-radius: 3px; background: var(--mx-primary); transition: width .5s; }
+.music-app-shell .music-cloud-upload { display: flex; align-items: center; gap: 12px; height: 100%; padding: 0 16px; }
+.music-app-shell .music-cloud-upload strong { display: block; font-size: var(--mx-fs-body1); font-weight: var(--mx-fw-medium); color: var(--mx-text); }
+.music-app-shell .music-cloud-upload small { display: block; font-size: var(--mx-fs-foot1); color: var(--mx-text-summary); }
+.music-app-shell .music-cloud-row { border-bottom: .5px solid var(--mx-divider); }
+.music-app-shell .music-cloud-row:active { background: var(--mx-nav-ind); }
+.music-app-shell .music-check { position: relative; border: 2px solid var(--mx-text-action); border-radius: 50%; color: var(--mx-on-primary); }
+.music-app-shell .music-check::after { content: ""; position: absolute; inset: -12px; }
+.music-app-shell .music-check[aria-pressed="true"] { border-color: var(--mx-primary); background: var(--mx-primary); }
+
+/* 轮播资讯、歌单介绍共用的对话框 */
+.music-app-shell .music-news-layer { position: fixed; inset: 0; z-index: 1200; display: flex; align-items: center; justify-content: center; padding: calc(12px + var(--app-safe-top, 0px)) 12px calc(12px + var(--safe-bottom)); background: var(--mx-dim-glass); }
+.music-app-shell .music-news-card { display: flex; flex-direction: column; width: min(720px, 100%); max-height: 100%; padding: 20px; overflow: hidden; border-radius: var(--mx-r-dialog); background: var(--mx-dialog); color: var(--mx-text); box-shadow: var(--mx-shadow); }
+.music-app-shell .music-news-head { flex: none; display: flex; align-items: center; gap: 8px; margin-bottom: 16px; }
+.music-app-shell .music-news-head strong { flex: 1; min-width: 0; font-size: var(--mx-fs-title4); font-weight: var(--mx-fw-medium); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.music-app-shell .music-news-type { flex: none; padding: 4px 10px; border-radius: 12px; background: var(--mx-tertiary); color: var(--mx-on-tertiary); font-size: 12px; }
+.music-app-shell .music-news-text { min-height: 0; overflow-y: auto; font-size: var(--mx-fs-summary); line-height: 1.7; white-space: pre-wrap; color: var(--mx-text-2); }
+.music-app-shell .music-news-body { display: flex; gap: 16px; min-height: 0; overflow-y: auto; }
+.music-app-shell .music-news-cover { flex: 0 0 42%; align-self: flex-start; aspect-ratio: 18 / 7; overflow: hidden; border-radius: var(--mx-r-tab); background: var(--mx-field); }
+.music-app-shell .music-news-body h2 { font-size: var(--mx-fs-title3); font-weight: var(--mx-fw-medium); line-height: 1.3; }
+@media (max-width: 599.98px) {
+  .music-app-shell .music-news-body { flex-direction: column; }
+  .music-app-shell .music-news-cover { flex: none; width: 100%; }
+}
+
+/* 正在播放的行是一块圆角底色 */
+html[data-ui="miuix"] .music-app-shell .music-song-row[data-active="true"] { border-radius: var(--mx-r-tab) !important; border-bottom-color: transparent !important; }
+
+@media (orientation: landscape) and (max-height: 519.98px) {
+  /* 页面里的弹层打开时播放条让开，否则会压住菜单下半截 */
+  .music-app-shell:has(.music-page-content .music-nav-popup) .music-widget-host { opacity: 0; pointer-events: none; }
+  .music-app-shell .music-home-page .music-recommendation-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .music-app-shell .zen-fm-track { --fm-side-size: 84px; --fm-center-size: 124px; --fm-gap: 12px; min-height: 124px; }
+  .music-app-shell .music-fm-content { gap: 12px; }
+  .music-app-shell .music-fm-content > :first-child { flex-direction: row; gap: 24px; }
+  .music-app-shell .music-daily-dates { max-height: 148px; }
+}
+
+/* 我的音乐：列表一直铺到屏幕底部，从播放条下面滚过，末尾留出播放条的高度 */
+html[data-ui="miuix"] .music-app-shell .music-page-content:has(> [data-miuix-music-page="mymusic"]) { padding-bottom: 0; }
+html[data-ui="miuix"] .music-app-shell :is(.music-library-list, .music-library-songs, .music-daily-view) { padding-bottom: calc(92px + var(--safe-bottom, 0px)); }
+.music-app-shell .music-daily-view { overflow-y: auto; scrollbar-width: none; }
+.music-app-shell .music-daily-view::-webkit-scrollbar { display: none; }
+.music-app-shell .music-daily-view > * { flex: none; }
+/* 竖屏一行三个，第十个会单独占一行 */
+@media (orientation: portrait) and (max-width: 599.98px) { .music-app-shell .music-recommendation-card:nth-child(n + 10) { display: none; } }

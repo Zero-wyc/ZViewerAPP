@@ -14,6 +14,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Socket } from 'socket.io-client'
+import { X } from 'lucide-react'
 import { VoiceChatPanel } from '@/modules/voice-chat/components/VoiceChatPanel'
 import { TrafficPanel } from '@/modules/room/components/TrafficPanel'
 import { RoomInfoPanel } from '@/modules/room/components/RoomInfoPanel'
@@ -137,7 +138,7 @@ export function MusicSideDock({
       >
         {commentsOnly && <header className="music-chat-sheet-header">
           <strong>聊天</strong>
-          <button type="button" aria-label="关闭聊天" onClick={() => setOpen(false)}>×</button>
+          <button type="button" aria-label="关闭聊天" onClick={() => setOpen(false)}><X size={20} /></button>
         </header>}
         {/* 内容区：三面板纵向堆叠、常挂载（保持语音连接/房间监听）。
             side-dock-body：内嵌 glass-card 面板去白底只留分隔描边（见 index.css） */}

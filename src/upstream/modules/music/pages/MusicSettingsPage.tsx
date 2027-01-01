@@ -6,6 +6,7 @@ import { Select } from '@/components/ui/Select'
 import { Slider } from '@/components/ui/Slider'
 import { Switch } from '@/components/ui/Switch'
 import { message } from '@/components/ui/message'
+import { useOverlayBack } from '../hooks/useOverlayBack'
 import { useMusicStore } from '../store'
 import {
   DEFAULT_MUSIC_SETTINGS,
@@ -75,6 +76,9 @@ function SettingNumberInput({
 
 export function MusicSettingsPage() {
   const setPage = useMusicStore((s) => s.setPage)
+  const playerOverlayOpen = useMusicStore((s) => s.playerOverlayOpen)
+  // 播放器盖在上面时，返回键先归播放器
+  useOverlayBack(!playerOverlayOpen, () => setPage('home'))
   const settings = useMusicSettingsStore()
   const setSettings = settings.set
   /** 待确认的开启操作（Hydrogen dialogOpen） */
@@ -105,9 +109,8 @@ export function MusicSettingsPage() {
         <h1>设置</h1>
       </header>
       <div className="music-settings-content zen-scroll">
-        <h2>音乐</h2>
+        <h3 className="music-settings-group-title">音质</h3>
         <div className="mobile-settings-group">
-          <h3 className="music-settings-group-title">音质</h3>
           {/* 音质选择（Selector 9 档） */}
           <SettingOption name="音质选择">
             <Select
@@ -128,7 +131,9 @@ export function MusicSettingsPage() {
               }
             />
           </SettingOption>
-          <h3 className="music-settings-group-title">画面与歌词</h3>
+        </div>
+        <h3 className="music-settings-group-title">画面与歌词</h3>
+        <div className="mobile-settings-group">
           {/* 背景封面模糊（性能类：开启需确认） */}
           <SettingOption name="开启背景封面模糊">
             <Switch
@@ -184,7 +189,9 @@ export function MusicSettingsPage() {
               }
             />
           </SettingOption>
-          <h3 className="music-settings-group-title">播放</h3>
+        </div>
+        <h3 className="music-settings-group-title">播放</h3>
+        <div className="mobile-settings-group">
           {/* 歌曲无缝衔接（流量类：开启需确认） */}
           <SettingOption name="歌曲无缝衔接">
             <Switch
@@ -239,7 +246,9 @@ export function MusicSettingsPage() {
               }
             />
           </SettingOption>
-          <h3 className="music-settings-group-title">启动与搜索</h3>
+        </div>
+        <h3 className="music-settings-group-title">启动与搜索</h3>
+        <div className="mobile-settings-group">
           {/* 进入一起听默认页（创建/切换/离开房间重置后落到哪一页；
               应用刷新后的页面恢复优先于本设置） */}
           <SettingOption name="进入一起听默认页">
@@ -273,7 +282,9 @@ export function MusicSettingsPage() {
               }
             />
           </SettingOption>
-          <h3 className="music-settings-group-title">歌词字号</h3>
+        </div>
+        <h3 className="music-settings-group-title">歌词字号</h3>
+        <div className="mobile-settings-group">
           <SettingOption name="歌词字体大小">
             <SettingNumberInput
               label="歌词字体大小"

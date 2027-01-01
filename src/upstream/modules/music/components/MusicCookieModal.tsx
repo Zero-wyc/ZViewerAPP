@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 import { Button } from '@/components/ui/Button'
 import { message } from '@/components/ui/message'
 import { useNcmLogin } from '../hooks/useNcmLogin'
+import { useOverlayBack } from '../hooks/useOverlayBack'
 
 /** Credentials live only in this mounted dialog; explicit user action reads/copies them. */
 export function MusicCookieModal({ onClose }: { onClose: () => void }) {
@@ -13,14 +14,14 @@ export function MusicCookieModal({ onClose }: { onClose: () => void }) {
   const textarea = useRef<HTMLTextAreaElement>(null)
   const alive = useRef(true)
   const close = () => { alive.current = false; setCookie(''); onClose() }
+  useOverlayBack(true, close)
   useEffect(() => {
     alive.current = true
     const back = (e: Event) => { e.preventDefault(); e.stopImmediatePropagation(); onClose() }
     const key = (e: KeyboardEvent) => { if (e.key === 'Escape') back(e) }
-    window.addEventListener('zviewer:native-back', back, true)
     window.addEventListener('keydown', key, true)
     textarea.current?.focus()
-    return () => { alive.current = false; window.removeEventListener('zviewer:native-back', back, true); window.removeEventListener('keydown', key, true) }
+    return () => { alive.current = false; window.removeEventListener('keydown', key, true) }
   }, [onClose])
 
   const submit = async () => {

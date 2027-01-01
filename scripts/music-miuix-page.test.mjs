@@ -59,3 +59,26 @@ test('音乐设置保留 19 项契约并按 Miuix 分组显示', async () => {
   assert.match(page, /启动与搜索/)
   assert.match(page, /歌词字号/)
 })
+
+test('网易云分区菜单不会被导航栏裁掉', async () => {
+  const css = (await source('music-ui.css')).replace(/\/\*[\s\S]*?\*\//g, '')
+  const rules = [...css.matchAll(/([^{}]*\.music-nav-tabs[^{}]*)\{([^}]*)\}/g)]
+  assert.ok(rules.length > 0)
+  for (const [, selector, body] of rules) assert.doesNotMatch(body, /overflow(?:-x|-y)?\s*:\s*(?:auto|hidden|scroll|clip)/, selector.trim())
+})
+
+test('一起听的每一种弹层都登记到统一返回栈', async () => {
+  const layers = ['components/MusicSheet.tsx', 'components/CloudModal.tsx', 'components/MusicCookieModal.tsx', 'components/MusicVideoModal.tsx',
+    'components/MusicQrLoginModal.tsx', 'components/BreakingNewsModal.tsx', 'components/MusicTopNav.tsx', 'components/MusicAppShell.tsx',
+    'pages/MusicFmPage.tsx', 'pages/MusicDailyPage.tsx', 'pages/MusicMyPage.tsx', 'pages/MusicSettingsPage.tsx']
+  for (const file of layers) assert.match(await source(file), /useOverlayBack\(/, `${file} 打开时按返回键会直接弹出离开房间`)
+  assert.match(await source('hooks/useOverlayBack.ts'), /registerOverlayBack/)
+})
+
+test('网易云各页不再有网页端的英文装饰标题，切换分区时从顶部开始', async () => {
+  for (const page of ['MusicHomePage', 'MusicFmPage', 'MusicDailyPage', 'MusicCloudPage', 'MusicMyPage', 'MusicSearchPage']) {
+    const code = (await source(`pages/${page}.tsx`)).replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')
+    assert.doesNotMatch(code, /BREAKING NEWS|PERSONAL FM|DAILY RECOMMEND|CLOUD DISK|titleEN|>\s*NONE\s*</, page)
+  }
+  assert.match(await source('components/MusicAppShell.tsx'), /key=\{`\$\{serviceRevision\}-\$\{page\}`\}/)
+})

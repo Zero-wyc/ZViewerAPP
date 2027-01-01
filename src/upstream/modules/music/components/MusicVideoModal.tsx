@@ -13,6 +13,7 @@
  */
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { useOverlayBack } from '../hooks/useOverlayBack'
 import { X } from 'lucide-react'
 import {
   getBilibiliLoginStatus,
@@ -74,6 +75,7 @@ export function MusicVideoModal({
   const dialogRef = useRef<HTMLElement>(null)
   const closeRef = useRef(onClose)
   useLayoutEffect(() => { closeRef.current = onClose }, [onClose])
+  useOverlayBack(true, onClose)
   useEffect(() => {
     const previousFocus = document.activeElement as HTMLElement | null
     dialogRef.current?.querySelector<HTMLButtonElement>('button')?.focus()
@@ -86,12 +88,9 @@ export function MusicVideoModal({
       if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus() }
       else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus() }
     }
-    const closeOnBack = (event: Event) => { event.stopImmediatePropagation(); closeRef.current() }
     window.addEventListener('keydown', closeOnKey, true)
-    window.addEventListener('mobile-room-back', closeOnBack, true)
     return () => {
       window.removeEventListener('keydown', closeOnKey, true)
-      window.removeEventListener('mobile-room-back', closeOnBack, true)
       if (previousFocus?.isConnected) previousFocus.focus()
     }
   }, [])

@@ -2,7 +2,7 @@
    数值来自 compose-miuix-ui/miuix（Apache-2.0，main@beb6888）。单位 dp/sp 按 1:1 换成 CSS px。
    行尾注明出处；U = miuix-ui/…/kmp，G = miuix-glass/…/glass，M = miuix-material/…/material */
 
-/* 字体文件在 public/fonts/harmonyos-sans.css 里声明，只随安卓包分发；鸿蒙使用系统自带的 HarmonyOS Sans */
+/* 字体文件在 public/fonts/harmonyos-sans.css 里声明，安卓和鸿蒙的安装包都带这份字体，不使用手机系统字体 */
 :root {
   /* 字号 U/theme/TextStyles.kt */
   --mx-fs-large-title: 32px; /* title1 */

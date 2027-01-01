@@ -37,7 +37,7 @@ import { SongActions } from '../components/SongActions'
  *   走 offset 分页，不做后台并发水合；容器 scrollbar-gutter stable 保持宽度稳定
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Loader2, ListMusic } from 'lucide-react'
+import { ChevronLeft, Loader2, ListMusic, X } from 'lucide-react'
 import type { Socket } from 'socket.io-client'
 import { apiGet } from '../musicApi'
 import { message } from '@/components/ui/message'
@@ -50,6 +50,7 @@ import { SongRow } from '../components/SongRow'
 import { cn } from '@/lib/utils'
 import { MusicLoginGate, PageBlockHeader } from './MusicLoginGate'
 import { MusicDailyPanel } from './MusicDailyPage'
+import { useOverlayBack } from '../hooks/useOverlayBack'
 import { usePlaylistPlayback } from '../hooks/usePlaylistPlayback'
 
 export interface MusicMyPageProps {
@@ -67,32 +68,6 @@ const TYPE_TWO: Record<number, string[]> = {
   0: ['我创建的', '我收藏的'],
   1: ['专辑', '歌手', 'MV', '电台'],
 }
-
-/** 详情弹窗 metro 展开动画 + 四角白点闪烁（Hydrogen introduce-detail 同款） */
-const INTRODUCE_STYLE = `
-@keyframes zen-introduce-in {
-  0% { width: 0; height: 0; padding: 0; }
-  50% { width: 700px; height: 0; padding: 0 60px; }
-  100% { width: 700px; height: 400px; padding: 30px 60px; }
-}
-@keyframes zen-introduce-corner {
-  0% { opacity: 0; }
-  10% { opacity: 1; }
-  20% { opacity: 0; }
-  30% { opacity: 1; }
-  40% { opacity: 0; }
-  50% { opacity: 1; }
-  60% { opacity: 0; }
-  70% { opacity: 1; }
-  80% { opacity: 0; }
-  90% { opacity: 0; }
-  100% { opacity: 1; }
-}
-@keyframes zen-introduce-close {
-  0% { opacity: 0; }
-  100% { opacity: 1; }
-}
-`
 
 /** 网易云 CDN 图片：http 升级 https + 尺寸参数 */
 function cdnImg(url: string | undefined, size = 128): string {
@@ -306,6 +281,10 @@ export function MusicMyPage({ socket, roomId, canManage }: MusicMyPageProps) {
 
   // ===== 查看详情弹窗 =====
   const [introOpen, setIntroOpen] = useState(false)
+  const playerOverlayOpen = useMusicStore((state) => state.playerOverlayOpen)
+  // 手机上详情占满整页：返回键先回歌单列表；播放器盖在上面时归播放器
+  useOverlayBack(isMobile && Boolean(detail) && !playerOverlayOpen, () => setDetail(null))
+  useOverlayBack(introOpen, () => setIntroOpen(false))
 
   const { add } = useQueueAdd(socket, roomId, canManage)
   const { playSong } = useMusicPlayer()
@@ -808,7 +787,7 @@ export function MusicMyPage({ socket, roomId, canManage }: MusicMyPageProps) {
   if (!loginStatus.loggedIn) {
     return (
           <div className="mx-root miuix-music-page flex min-h-full flex-col px-6 pb-32 pt-6 md:px-8 max-md:px-4 max-md:pb-28 max-md:pt-4" data-miuix-music-page="mymusic">
-        <PageBlockHeader titleEN="MY MUSIC" titleCN="我的音乐" />
+        <PageBlockHeader title="我的音乐" />
         <MusicLoginGate hint="登录后查看我的歌单" />
       </div>
     )
@@ -832,23 +811,26 @@ export function MusicMyPage({ socket, roomId, canManage }: MusicMyPageProps) {
 
   // ===== 详情视图（右侧内容区，Hydrogen LibraryDetail 1:1） =====
   // 每日推荐：整区替换为日推面板（Hydrogen /mymusic/playlist/rec 同款展示）
+  /** 手机端详情占满整页，要有回到歌单列表的入口（每日推荐也一样） */
+  const backToList = isMobile && (
+        <div className="flex h-11 shrink-0 items-center">
+          <button type="button" onClick={() => setDetail(null)}
+            className="music-back-button flex min-h-11 items-center gap-1 text-xs font-bold text-[var(--md-sys-color-on-surface)] transition-opacity active:opacity-60"
+            title="返回歌单列表">
+            <ChevronLeft size={22} aria-hidden="true" />
+            返回列表
+          </button>
+        </div>
+      )
   const detailView =
     detail?.kind === 'rec' ? (
-      <MusicDailyPanel socket={socket} roomId={roomId} canManage={canManage} />
+      <div className="music-daily-view flex min-h-0 min-w-0 flex-1 flex-col">
+        {backToList}
+        <MusicDailyPanel socket={socket} roomId={roomId} canManage={canManage} />
+      </div>
     ) : detail ? (
       <div className="flex min-h-0 flex-1 flex-col">
-        {isMobile && (
-          <div className="flex h-11 shrink-0 items-center">
-            <button type="button" onClick={() => setDetail(null)}
-              className="music-back-button flex min-h-11 items-center gap-1 text-xs font-bold text-[var(--md-sys-color-on-surface)] transition-opacity active:opacity-60"
-              title="返回歌单列表">
-              <svg viewBox="0 0 1024 1024" className="h-3 w-3" aria-hidden="true">
-                <path d="M716.608 1010.112L218.88 512.384 717.376 13.888l45.248 45.248-453.248 453.248 452.48 452.48z" fill="currentColor" />
-              </svg>
-              返回列表
-            </button>
-          </div>
-        )}
+        {backToList}
 
         {/* ===== library-introduce：大封面 + 信息列 + 右上角列。
             手机端：右上 130px 列（创建时间/查看详情/SEARCH 过滤）隐藏，
@@ -1047,77 +1029,22 @@ export function MusicMyPage({ socket, roomId, canManage }: MusicMyPageProps) {
           )}
         </div>
 
-        {/* ===== 查看详情弹窗（Hydrogen introduce-detail：700×400 毛玻璃，
-          metro 先宽后高展开 + 四角白点闪烁 + 右上 X 延迟浮现） ===== */}
-        <style>{INTRODUCE_STYLE}</style>
         {introOpen && (
-          <div
-            className="fixed left-1/2 top-1/2 z-[998] flex -translate-x-1/2 -translate-y-1/2 overflow-hidden"
-            style={{
-              backgroundColor: 'rgba(0, 0, 0, 0.66)',
-              backdropFilter: 'blur(18px) saturate(120%)',
-              WebkitBackdropFilter: 'blur(18px) saturate(120%)',
-              border: '1px solid rgba(255, 255, 255, 0.12)',
-              boxShadow: '0 10px 30px rgba(0, 0, 0, 0.45)',
-              width: 0,
-              height: 0,
-              padding: 0,
-              animation:
-                'zen-introduce-in 0.6s 0.3s cubic-bezier(0.3, 0.79, 0.55, 0.99) forwards',
-            }}
-            role="dialog"
-            aria-label="详情描述"
-          >
-            <div className="h-full w-full overflow-y-auto">
-              <p className="text-sm font-semibold leading-relaxed text-white/90 [text-indent:2em]">
-                {detailMeta?.description || '暂无描述'}
-              </p>
+          <div className="music-news-layer" onClick={() => setIntroOpen(false)} role="presentation">
+            <div role="dialog" aria-modal="true" aria-label="详情描述" className="music-news-card zen-dropdown-enter" onClick={(e) => e.stopPropagation()}>
+              <div className="music-news-head">
+                <strong>{detail.name}</strong>
+                <button type="button" className="music-round-button flex h-9 w-9 items-center justify-center" onClick={() => setIntroOpen(false)} aria-label="关闭详情">
+                  <X size={20} />
+                </button>
+              </div>
+              <p className="music-news-text">{detailMeta?.description || '暂无描述'}</p>
             </div>
-            {/* 四角白点（9px，闪烁后常显） */}
-            <span
-              className="absolute -left-1 -top-1 h-[9px] w-[9px] bg-white/90 opacity-0"
-              style={{ animation: 'zen-introduce-corner 0.4s forwards' }}
-              aria-hidden="true"
-            />
-            <span
-              className="absolute -right-1 -top-1 h-[9px] w-[9px] bg-white/90 opacity-0"
-              style={{ animation: 'zen-introduce-corner 0.4s forwards' }}
-              aria-hidden="true"
-            />
-            <span
-              className="absolute -bottom-1 -right-1 h-[9px] w-[9px] bg-white/90 opacity-0"
-              style={{ animation: 'zen-introduce-corner 0.4s forwards' }}
-              aria-hidden="true"
-            />
-            <span
-              className="absolute -bottom-1 -left-1 h-[9px] w-[9px] bg-white/90 opacity-0"
-              style={{ animation: 'zen-introduce-corner 0.4s forwards' }}
-              aria-hidden="true"
-            />
-            <button
-              type="button"
-              className="absolute right-[15px] top-[15px] h-6 w-6 opacity-0 transition-opacity hover:opacity-80"
-              style={{ animation: 'zen-introduce-close 0.1s 0.6s forwards' }}
-              onClick={() => setIntroOpen(false)}
-              title="关闭"
-              aria-label="关闭详情"
-            >
-              <svg
-                viewBox="0 0 1024 1024"
-                className="h-full w-full"
-                aria-hidden="true"
-              >
-                <path
-                  d="M576 512l277.333333 277.333333-64 64-277.333333-277.333333L234.666667 853.333333 170.666667 789.333333l277.333333-277.333333L170.666667 234.666667 234.666667 170.666667l277.333333 277.333333L789.333333 170.666667 853.333333 234.666667 576 512z"
-                  fill="#ffffff"
-                />
-              </svg>
-            </button>
           </div>
         )}
       </div>
     ) : (
-      /* ===== 默认空态（Hydrogen NONE：对角线 + 闪烁文字 + 四角方块） ===== */
+      /* ===== 默认空态 ===== */
       <MyMusicEmpty />
     )
 
@@ -1445,54 +1372,9 @@ function LibraryItem({
  * 四角方形边框 + 对角线展开 + "NONE" 闪烁文字） */
 function MyMusicEmpty() {
   return (
-    <div className="flex min-h-[320px] flex-1 flex-col items-center justify-center gap-4">
-      <div
-        className="relative flex h-44 w-80 items-center justify-center"
-        style={{
-          border:
-            '1px solid color-mix(in srgb, var(--md-sys-color-on-surface) 12%, transparent)',
-        }}
-      >
-        {/* 四角小方块（Hydrogen .no-corner：9px 实心） */}
-        <span
-          className="absolute -left-[4.5px] -top-[4.5px] h-[9px] w-[9px]"
-          style={{ backgroundColor: 'var(--md-sys-color-on-surface)' }}
-          aria-hidden="true"
-        />
-        <span
-          className="absolute -right-[4.5px] -top-[4.5px] h-[9px] w-[9px]"
-          style={{ backgroundColor: 'var(--md-sys-color-on-surface)' }}
-          aria-hidden="true"
-        />
-        <span
-          className="absolute -bottom-[4.5px] -right-[4.5px] h-[9px] w-[9px]"
-          style={{ backgroundColor: 'var(--md-sys-color-on-surface)' }}
-          aria-hidden="true"
-        />
-        <span
-          className="absolute -bottom-[4.5px] -left-[4.5px] h-[9px] w-[9px]"
-          style={{ backgroundColor: 'var(--md-sys-color-on-surface)' }}
-          aria-hidden="true"
-        />
-        {/* 对角线展开（复用 Lyric-Area keyframes） */}
-        <div
-          className="lyric-nodata-grow absolute inset-8"
-          style={{
-            background:
-              'linear-gradient(to top right, transparent calc(50% - 0.6px), var(--md-sys-color-on-surface), transparent calc(50% + 0.6px))',
-          }}
-          aria-hidden="true"
-        />
-        <span
-          className="lyric-nodata-tip relative text-base font-bold tracking-widest text-[var(--md-sys-color-on-surface)]"
-          style={{ color: 'var(--md-sys-color-on-surface)' }}
-        >
-          NONE
-        </span>
-      </div>
-      <p className="text-xs text-[var(--md-sys-color-on-surface-variant)]">
-        从左侧选择歌单 / 专辑 / 歌手查看详情
-      </p>
+    <div className="flex min-h-[200px] flex-1 flex-col items-center justify-center gap-3 text-sm text-[var(--md-sys-color-on-surface-variant)]">
+      <ListMusic size={40} className="opacity-50" />
+      <p>从左侧选择歌单、专辑或歌手</p>
     </div>
   )
 }

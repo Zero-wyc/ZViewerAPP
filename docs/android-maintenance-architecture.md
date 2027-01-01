@@ -1097,3 +1097,29 @@ TypeScript/Vite、Android Debug APK 与 HarmonyOS 未签名 Debug HAP 构建通�
 `login-session.test.mjs` 里有等待真实超时的用例，单文件约需 100 秒，不要因为久而判定卡死。
 
 本轮没有在模拟器或实体设备上验收，未启动 iOS，未连接 NAS，未推送，也未发布 Release。弹幕流畅度、字体加载和全屏图标边缘仍需在手机上确认。
+
+## 2027-01-01 Miuix 第 9 批：一起听全面屏、网易云页面与返回键
+
+按用户手机截图返修一起听，并把网易云各页改成现有风格。本节与前文冲突时以本节为准。样式都在 `src/upstream/modules/music/music-ui.css`。
+
+### 改动与原因
+
+- **分区菜单点不开**：`.music-nav-tabs` 原来是 `overflow-x: auto`，菜单其实已经打开，只是被裁掉了。该容器必须保持 `overflow: visible`，`scripts/music-miuix-page.test.mjs` 有检查。
+- **全面屏**：一起听房间不再留外边距，底色从状态栏铺到手势条。顶部安全区由 `.mobile-room-header` 让出，左右由 `.music-app-shell` 让出，底部由列表内边距和播放条让出。完整播放器打开时不走这套规则。
+- **返回列表**：去掉黑框，改成平铺按钮。每日推荐在手机上也有这个按钮，原来进去后没有返回列表的入口。
+- **网易云页面**：首页、私人漫游、每日推荐、云盘、我的音乐、搜索结果和轮播图详情共用 `.music-page-title`、`.music-chip`、`.music-primary-button`、`.music-round-button` 等类，不再使用网页端的英文标题、斜切和角标。切换分区时 `<main>` 按页面重新挂载，从顶部开始显示。
+- **返回键**：弹层用 `hooks/useOverlayBack.ts` 登记到 `overlayBack` 返回栈。聊天、播放队列、更多操作、分区和账户菜单、搜索层、登录与视频弹窗都先关自己；音乐设置页回到首页，歌单详情回到列表；都关完后才询问离开房间。以后新增弹层要调用这个 hook，不要自己监听 `zviewer:native-back` 或 `mobile-room-back`。
+- **音乐设置页**：原来正文只占半屏，横屏几乎看不到内容。现在由正文自己滚动并从播放条下方经过，每组一张卡片。
+- **聊天弹层**：高度跟内容走，输入框下面不再有大块空白；底色用纯色档。
+- **搜索层**：打开时隐藏下面的导航按钮，不再垫色带。
+
+### 本轮验证
+
+| 检查 | 结果与边界 |
+| --- | --- |
+| 类型检查与测试 | 类型检查通过；各组测试全部通过，其中维护回归 309/309、对齐 204/204、B站 98/98、piik 80/80 |
+| 无头 Chrome（模拟数据） | 竖屏、横屏、深浅色截图；四个分区都能从菜单进入，无越界和控制台错误；9 种弹层或页面按返回键只关自己，最外层才询问离开房间 |
+| Android Debug APK | `release/miuix-ui-20270101-r3/ZViewer-Android-2.7.9-miuix-ui-r3-debug.apk`，62,487,039 字节，versionCode 279 |
+| HarmonyOS Debug HAP | `release/miuix-ui-20270101-r3/ZViewer-HarmonyOS-2.7.9-miuix-ui-r3-debug-unsigned.hap`，56,225,898 字节，未签名 |
+
+SHA-256 见同目录 `SHA256SUMS.txt`。本轮没有在模拟器或实体设备上验收，未启动 iOS，未连接 NAS，未推送，也未发布 Release。EasyTier 组网代码本轮没有改动；鸿蒙 ARM64 包的真实组网仍需在手机上确认后才能发布。

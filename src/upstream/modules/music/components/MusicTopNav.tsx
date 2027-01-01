@@ -48,6 +48,7 @@ import { cn } from '@/lib/utils'
 import { ncmVipLabel } from '../hooks/useNcmLogin'
 import { MusicCookieModal } from './MusicCookieModal'
 import { isGlobalAppearanceRuntime } from '../../../../platform/runtime'
+import { useOverlayBack } from '../hooks/useOverlayBack'
 import { Icon } from '../../../../mobile/miuix/ui'
 
 /** 菜单内「房间模式」分组的注入状态（由 MusicAppShell 透传） */
@@ -73,7 +74,7 @@ export interface MusicTopNavProps {
 }
 
 /** 菜单内房间模式项的实心方块指示尺寸（Hydrogen 选中标记语言） */
-const MODE_MARKER = 'h-1 w-1'
+const MODE_MARKER = 'h-1.5 w-1.5 rounded-full'
 
 /** 菜单项交错入场动画的基础时长偏移（与全局 Header 用户菜单一致，逐项 +40ms） */
 const ITEM_DELAY_STEP = 40
@@ -159,6 +160,11 @@ export function MusicTopNav({ isHost, roomModeMenu, onOpenChat, chatUnread = 0, 
   const requestSeqRef = useRef(0)
   const searchInputRef = useRef<HTMLInputElement | null>(null)
   const assistBodyRef = useRef<HTMLDivElement | null>(null)
+
+  // 系统返回键先收起顶栏的菜单和搜索层
+  useOverlayBack(menuOpen, () => setMenuOpen(false))
+  useOverlayBack(ncmMenuOpen, () => setNcmMenuOpen(false))
+  useOverlayBack(isMobile && searchOverlayOpen, () => setSearchOverlayOpen(false))
 
   // 账户菜单打开时点击外部关闭（透明捕获层，同 Hydrogen app-option 交互）
   useEffect(() => {
@@ -614,13 +620,7 @@ export function MusicTopNav({ isHost, roomModeMenu, onOpenChat, chatUnread = 0, 
           联想面板；聚焦空输入拉热榜、输入拉建议，搜索完成自动收起 ===== */}
       {isMobile && searchOverlayOpen && (
         <div
-          className="music-glass-text absolute inset-0 z-[2002] flex items-center gap-2 px-3 pb-2 pt-3"
-          style={{
-            backgroundColor:
-              'color-mix(in srgb, var(--md-sys-color-surface) 92%, transparent)',
-            backdropFilter: 'blur(12px)',
-            WebkitBackdropFilter: 'blur(12px)',
-          }}
+          className="music-search-layer music-glass-text absolute inset-0 z-[2002] flex items-center gap-2 px-3"
         >
           <div
             className="music-search-field glass flex h-9 min-w-0 flex-1 items-center overflow-hidden"
@@ -793,7 +793,7 @@ export function MusicTopNav({ isHost, roomModeMenu, onOpenChat, chatUnread = 0, 
                           className={cn(MODE_MARKER, 'shrink-0')}
                           style={{
                             backgroundColor: active
-                              ? 'var(--md-sys-color-on-surface)'
+                              ? 'var(--mx-primary)'
                               : 'transparent',
                           }}
                           aria-hidden="true"
@@ -1054,7 +1054,7 @@ export function MusicTopNav({ isHost, roomModeMenu, onOpenChat, chatUnread = 0, 
                           className={cn(MODE_MARKER, 'shrink-0')}
                           style={{
                             backgroundColor: active
-                              ? 'var(--md-sys-color-on-surface)'
+                              ? 'var(--mx-primary)'
                               : 'transparent',
                           }}
                           aria-hidden="true"
@@ -1079,7 +1079,7 @@ export function MusicTopNav({ isHost, roomModeMenu, onOpenChat, chatUnread = 0, 
                         <span
                           className={cn(MODE_MARKER, 'shrink-0')}
                           style={{
-                            backgroundColor: 'var(--md-sys-color-on-surface)',
+                            backgroundColor: 'var(--mx-primary)',
                           }}
                           aria-hidden="true"
                         />

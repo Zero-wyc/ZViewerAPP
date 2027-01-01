@@ -44,6 +44,7 @@ import {
   type ReactNode,
 } from 'react'
 import { createPortal } from 'react-dom'
+import { useOverlayBack } from '../hooks/useOverlayBack'
 import { cn } from '@/lib/utils'
 import { useModalDismissAnimation } from '../hooks/useModalDismissAnimation'
 
@@ -124,6 +125,9 @@ export const CloudModal = forwardRef<CloudModalHandle, CloudModalProps>(
     }, [open, resetClose])
 
     useImperativeHandle(ref, () => ({ requestClose }), [requestClose])
+
+    // 系统返回键：提交中吞掉这次返回，避免露出“离开房间”
+    useOverlayBack(open, () => { if (canClose) requestClose() })
 
     // Esc 关闭（统一行为；提交中等 canClose=false 场景忽略）
     useEffect(() => {

@@ -29,6 +29,7 @@ import {
   Image,
   LayoutGrid,
   Loader2,
+  Music,
   Music2,
   Trash2,
   X,
@@ -43,7 +44,7 @@ import { songToUpsertItem, useQueueAdd } from '../hooks/useQueueAdd'
 import { useMusicPlayer } from '../hooks/useMusicPlayer'
 import { useIsTouch } from '@/hooks/useMediaQuery'
 import type { NcmSong } from '../types'
-import { MusicLoginGate } from './MusicLoginGate'
+import { MusicLoginGate, PageBlockHeader } from './MusicLoginGate'
 
 export interface MusicCloudPageProps {
   socket: Socket | null
@@ -609,7 +610,7 @@ export function MusicCloudPage({
       const ts = Number(item.addTime) || 0
       if (ts > max) max = ts
     }
-    return max > 0 ? formatAddTime(max) : 'NONE'
+    return max > 0 ? formatAddTime(max) : '暂无'
   }, [cloudData])
 
   /** 容量进度百分比（防御性：maxSize 为 0 或小于 size 时收敛到 [2, 100]） */
@@ -634,53 +635,10 @@ export function MusicCloudPage({
     <div className="mx-root miuix-music-page flex h-[calc(100vh-190px)] min-h-[540px] w-full gap-8 px-6 pt-6 md:px-8 max-md:h-auto max-md:min-h-0 max-md:flex-col max-md:gap-5 max-md:px-4 max-md:pt-4" data-miuix-music-page="cloud">
       {/* ==================== 左栏 ==================== */}
       <div className="flex w-[55%] min-w-[320px] max-w-[450px] shrink-0 flex-col max-md:w-full max-md:min-w-0 max-md:max-w-none">
-        {/* 「我的云盘」标题（黑色小方块 tip + 标题） */}
-        <div className="flex shrink-0 items-center gap-2">
-          <span
-            className="h-[6px] w-[6px]"
-            style={{ backgroundColor: 'var(--md-sys-color-on-surface)' }}
-          />
-          <span
-            className="text-base font-bold"
-            style={{ color: 'var(--md-sys-color-on-surface)' }}
-          >
-            我的云盘
-          </span>
-        </div>
+        <PageBlockHeader title="我的云盘" />
 
         {/* 分类卡：六宫格 + 云盘信息 + 水印 */}
-        <div className="glass-card relative mt-4 flex min-h-0 flex-1 flex-col overflow-hidden p-4">
-          {/* 左上圆环水印（Hydrogen tab-back1） */}
-          <svg
-            className="pointer-events-none absolute left-3 top-3 z-0 h-5 w-5 opacity-40"
-            viewBox="0 0 20 20"
-            fill="none"
-            aria-hidden="true"
-          >
-            <circle
-              cx="10"
-              cy="10"
-              r="7"
-              stroke="var(--md-sys-color-on-surface)"
-              strokeWidth="1.5"
-            />
-            <circle
-              cx="10"
-              cy="10"
-              r="3"
-              stroke="var(--md-sys-color-on-surface)"
-              strokeWidth="1.5"
-            />
-          </svg>
-          {/* 右上大号 INFO 水印（Hydrogen tab-back2） */}
-          <div
-            className="pointer-events-none absolute right-3 top-1 z-0 select-none text-[38px] font-bold leading-none opacity-[0.08]"
-            style={{ color: 'var(--md-sys-color-on-surface)' }}
-            aria-hidden="true"
-          >
-            INFO
-          </div>
-
+        <div className="glass-card relative mt-3 flex min-h-0 flex-1 flex-col overflow-hidden p-4">
           {/* 文件类型六宫格（分类过滤器，选中四角框选动画） */}
           <div className="relative z-[1] grid flex-[3] grid-cols-3 content-evenly">
             {CLOUD_CATEGORIES.map((category) => {
@@ -691,142 +649,47 @@ export function MusicCloudPage({
                   key={category.key}
                   type="button"
                   onClick={() => setTypeSelect(category.key)}
-                  className="relative flex flex-col items-center gap-1.5 rounded-[var(--md-sys-radius-small)] py-2 transition-opacity hover:opacity-80"
+                  className="music-cloud-type flex flex-col items-center justify-center gap-1.5 py-2"
+                  aria-pressed={selected}
                 >
-                  {/* 选中四角框（Hydrogen .type-selected 四角） */}
-                  {selected && (
-                    <>
-                      <span
-                        className="pointer-events-none absolute left-1 top-1 h-3 w-3 border-l-2 border-t-2"
-                        style={{
-                          borderColor: 'var(--md-sys-color-on-surface)',
-                          animation:
-                            'cloud-corner-in 0.3s cubic-bezier(0.4, 0, 0.12, 1) both',
-                        }}
-                      />
-                      <span
-                        className="pointer-events-none absolute right-1 top-1 h-3 w-3 border-r-2 border-t-2"
-                        style={{
-                          borderColor: 'var(--md-sys-color-on-surface)',
-                          animation:
-                            'cloud-corner-in 0.3s cubic-bezier(0.4, 0, 0.12, 1) both',
-                        }}
-                      />
-                      <span
-                        className="pointer-events-none absolute bottom-1 right-1 h-3 w-3 border-b-2 border-r-2"
-                        style={{
-                          borderColor: 'var(--md-sys-color-on-surface)',
-                          animation:
-                            'cloud-corner-in 0.3s cubic-bezier(0.4, 0, 0.12, 1) both',
-                        }}
-                      />
-                      <span
-                        className="pointer-events-none absolute bottom-1 left-1 h-3 w-3 border-b-2 border-l-2"
-                        style={{
-                          borderColor: 'var(--md-sys-color-on-surface)',
-                          animation:
-                            'cloud-corner-in 0.3s cubic-bezier(0.4, 0, 0.12, 1) both',
-                        }}
-                      />
-                    </>
-                  )}
                   <Icon
-                    className="h-8 w-8"
-                    strokeWidth={1.5}
-                    style={{ color: 'var(--md-sys-color-on-surface)' }}
+                    className="h-7 w-7"
                   />
-                  <span
-                    className="text-xs font-bold"
-                    style={{ color: 'var(--md-sys-color-on-surface)' }}
-                  >
-                    {category.name}
-                  </span>
+                  <span>{category.name}</span>
                 </button>
               )
             })}
           </div>
 
-          {/* 云盘信息卡（黑底白字标签 + 四行信息 + MUSCICLOUD INFO 角标） */}
-          <div
-            className="relative z-[1] mt-2 shrink-0 p-3 pt-4"
-            style={{
-              backgroundColor:
-                'color-mix(in srgb, var(--md-sys-color-surface-container-highest) 55%, transparent)',
-            }}
-          >
-            {/* 黑底白字「云盘信息」标签 */}
-            <span
-              className="absolute -top-2 left-0 px-1.5 py-0.5 text-[9px] font-bold"
-              style={{
-                backgroundColor: 'var(--md-sys-color-on-surface)',
-                color: 'var(--md-sys-color-surface)',
-              }}
-            >
-              云盘信息
-            </span>
-            <div className="flex flex-col gap-1.5">
-              <div className="flex items-center text-xs font-bold">
-                <span className="w-16 shrink-0">当前用户</span>
-                <span className="truncate font-normal opacity-80">
-                  {loginStatus.nickname || '未知用户'}
-                </span>
-              </div>
-              <div className="flex items-center text-xs font-bold">
-                <span className="w-16 shrink-0">云盘容量</span>
-                {/* 容量进度条（on-surface 进度 + 描边轨道） */}
-                <div
-                  className="mx-2 h-[7px] flex-1"
-                  style={{
-                    border: '0.5px solid var(--md-sys-color-on-surface)',
-                  }}
-                >
-                  <div
-                    className="h-full transition-[width] duration-500"
-                    style={{
-                      width: `${capacityPercent}%`,
-                      backgroundColor: 'var(--md-sys-color-on-surface)',
-                    }}
-                  />
-                </div>
-                <span className="shrink-0 font-normal opacity-80">
-                  {(cloudData?.sizeGb ?? 0).toFixed(1)}G /{' '}
-                  {cloudData?.maxSizeGb ?? 0}G
-                </span>
-              </div>
-              <div className="flex items-center text-xs font-bold">
-                <span className="w-16 shrink-0">文件数量</span>
-                <span className="font-normal opacity-80">
-                  {cloudData?.count ?? 0} 个
-                </span>
-              </div>
-              <div className="flex items-center text-xs font-bold">
-                <span className="w-16 shrink-0">上次添加</span>
-                <span className="truncate font-normal opacity-80">
-                  {lastAddedTime}
-                </span>
-              </div>
+          {/* 云盘信息 */}
+          <dl className="music-cloud-info">
+            <div>
+              <dt>当前用户</dt>
+              <dd>{loginStatus.nickname || '未知用户'}</dd>
             </div>
-            {/* 底部横线 + MUSCICLOUD INFO 灰色角标（保留 Hydrogen 拼写） */}
-            <div className="mt-2.5 flex items-center gap-2">
-              <div
-                className="h-px flex-1"
-                style={{
-                  backgroundColor: 'var(--md-sys-color-outline-variant)',
-                }}
-              />
-              <span
-                className="shrink-0 text-[9px] opacity-60"
-                style={{ color: 'var(--md-sys-color-on-surface-variant)' }}
-              >
-                MUSCICLOUD INFO
+            <div>
+              <dt>云盘容量</dt>
+              <dd>
+                {(cloudData?.sizeGb ?? 0).toFixed(1)}G / {cloudData?.maxSizeGb ?? 0}G
+              </dd>
+              <span className="music-cloud-bar" aria-hidden="true">
+                <i style={{ width: `${capacityPercent}%` }} />
               </span>
             </div>
-          </div>
+            <div>
+              <dt>文件数量</dt>
+              <dd>{cloudData?.count ?? 0} 个</dd>
+            </div>
+            <div>
+              <dt>上次添加</dt>
+              <dd>{lastAddedTime}</dd>
+            </div>
+          </dl>
         </div>
 
         {/* 大上传框（点击 + 拖拽；上传中切换为斜条纹动画） */}
         <div
-          className="glass-card relative mt-3 h-[150px] shrink-0 cursor-pointer select-none transition-colors hover:opacity-90"
+          className="glass-card relative mt-3 h-[72px] shrink-0 cursor-pointer select-none overflow-hidden"
           onClick={() => {
             if (!isUploading) uploadInputRef.current?.click()
           }}
@@ -878,36 +741,13 @@ export function MusicCloudPage({
               </span>
             </div>
           ) : (
-            /* 默认态：虚线框 12s 旋转 + 上箭头 + 「上传」 */
-            <div className="flex h-full flex-col items-center justify-center gap-1.5">
-              <div className="relative flex h-11 w-11 items-center justify-center">
-                <svg
-                  viewBox="0 0 44 44"
-                  className="h-11 w-11 animate-[spin_12s_linear_infinite]"
-                  fill="none"
-                  aria-hidden="true"
-                >
-                  <rect
-                    x="5"
-                    y="5"
-                    width="34"
-                    height="34"
-                    rx="5"
-                    stroke="var(--md-sys-color-on-surface-variant)"
-                    strokeWidth="2"
-                    strokeDasharray="6 5"
-                  />
-                </svg>
-                <ArrowUp
-                  className="absolute h-4 w-4"
-                  style={{ color: 'var(--md-sys-color-on-surface)' }}
-                />
-              </div>
-              <span
-                className="text-xl font-light"
-                style={{ color: 'var(--md-sys-color-on-surface-variant)' }}
-              >
-                上传
+            <div className="music-cloud-upload">
+              <span className="music-round-button flex h-10 w-10 items-center justify-center">
+                <ArrowUp size={22} aria-hidden="true" />
+              </span>
+              <span className="min-w-0 flex-1">
+                <strong>上传音乐</strong>
+                <small>从手机里选择文件，可以多选</small>
               </span>
             </div>
           )}
@@ -926,7 +766,7 @@ export function MusicCloudPage({
                 className="text-sm font-bold"
                 style={{ color: 'var(--md-sys-color-on-surface)' }}
               >
-                {dropSupported ? 'DROP TO UPLOAD' : 'UNSUPPORTED'}
+                {dropSupported ? '松开即可上传' : '不支持的文件类型'}
               </span>
               {!dropSupported && (
                 <span
@@ -1024,7 +864,7 @@ export function MusicCloudPage({
               return (
                 <div
                   key={`${key}-${idx}`}
-                  className="group flex cursor-pointer items-center gap-3 border-b px-2 py-2 transition-colors hover:bg-[color-mix(in_srgb,var(--md-sys-color-on-surface)_6%,transparent)]"
+                  className="music-cloud-row group flex cursor-pointer items-center gap-3 px-2 py-2"
                   style={{
                     borderColor:
                       'color-mix(in srgb, var(--md-sys-color-outline-variant) 60%, transparent)',
@@ -1034,7 +874,7 @@ export function MusicCloudPage({
                 >
                   {/* 封面缩略图（点击选中；无封面 NO COVER 占位） */}
                   <div
-                    className="relative h-12 w-12 shrink-0 overflow-hidden"
+                    className="music-newest-cover relative h-11 w-11 shrink-0 overflow-hidden"
                     style={{
                       backgroundColor:
                         'color-mix(in srgb, var(--md-sys-color-surface-container-highest) 70%, transparent)',
@@ -1052,13 +892,8 @@ export function MusicCloudPage({
                         className="h-full w-full object-cover"
                       />
                     ) : (
-                      <span
-                        className="flex h-full w-full items-center justify-center text-[8px] font-bold tracking-wider opacity-50"
-                        style={{
-                          color: 'var(--md-sys-color-on-surface-variant)',
-                        }}
-                      >
-                        NO COVER
+                      <span className="flex h-full w-full items-center justify-center opacity-50">
+                        <Music size={20} aria-hidden="true" />
                       </span>
                     )}
                   </div>
@@ -1104,18 +939,10 @@ export function MusicCloudPage({
                       e.stopPropagation()
                       toggleSelect(item)
                     }}
-                    className="flex h-4 w-4 shrink-0 items-center justify-center border transition-colors max-md:h-6 max-md:w-6"
-                    style={{
-                      borderColor: 'var(--md-sys-color-on-surface)',
-                      backgroundColor: selected
-                        ? 'var(--md-sys-color-on-surface)'
-                        : 'transparent',
-                      color: selected
-                        ? 'var(--md-sys-color-surface)'
-                        : 'var(--md-sys-color-on-surface)',
-                    }}
+                    aria-pressed={selected}
+                    className="music-check flex h-6 w-6 shrink-0 items-center justify-center"
                   >
-                    {selected && <Check className="h-3 w-3" strokeWidth={3} />}
+                    {selected && <Check size={16} />}
                   </button>
                 </div>
               )

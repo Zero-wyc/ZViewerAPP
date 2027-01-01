@@ -181,8 +181,8 @@ export function MusicSearchPage({
     <div className="mx-root miuix-music-page flex min-h-full flex-col px-6 pb-32 pt-6 md:px-8 max-md:px-4 max-md:pb-28 max-md:pt-4" data-miuix-music-page="search">
       {/* 顶部：view-control 范式标题 */}
       <PageBlockHeader
-        titleEN="搜索结果"
-        titleCN={`搜索内容：${keywords || '—'}`}
+        title="搜索结果"
+        note={keywords ? `关键词：${keywords}` : undefined}
       />
 
       {/* 结果区：SongRow 裸列表（无卡片行包裹，靠行 hover 背景区分） */}

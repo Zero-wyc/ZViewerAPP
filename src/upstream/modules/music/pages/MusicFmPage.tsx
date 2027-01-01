@@ -47,6 +47,15 @@ import { fetchPersonalFmPool, usePersonalFmStore } from '../personal-fm'
 import type { FmSongItem } from '../personal-fm'
 import type { NcmSong } from '../types'
 import { cn } from '@/lib/utils'
+import { Icon } from '../../../../mobile/miuix/ui'
+import {
+  ChevronDown,
+  Heart,
+  Pause,
+  Play,
+  Trash2,
+} from 'lucide-react'
+import { useOverlayBack } from '../hooks/useOverlayBack'
 import { MusicLoginGate, PageBlockHeader } from './MusicLoginGate'
 
 export interface MusicFmPageProps {
@@ -74,32 +83,25 @@ const FM_SCENE_SUBMODE_OPTIONS = [
 const COVER_SHIFT_DURATION_MS = 1500
 /** 封面轮播 FLIP 缓动（Hydrogen --fm-cover-transition-ease） */
 const COVER_SHIFT_EASING = 'cubic-bezier(0.16, 1, 0.3, 1)'
-/** 开场动画总时长（Hydrogen PANEL_INTRO_DURATION_MS + BUFFER） */
-const PANEL_INTRO_TOTAL_MS = 1540
-
 /** 轮播布局（Hydrogen .fm-cover-track/.fm-cover-slot：CSS 变量驱动尺寸，
  *  桌面侧卡 168 / 中卡 246 / 间距 50；≤900px 断点缩为 124/212/12，
- *  ≤640px 再缩为 104/188/10，保证窄视口下面板内容区不再溢出裁剪） */
+ *  ≤640px 再缩为 64/184/10，保证窄视口下面板内容区不再溢出裁剪） */
 const FM_LAYOUT_STYLE = `
 .zen-fm-track {
   --fm-side-size: 168px;
   --fm-center-size: 246px;
-  --fm-slot-pad: 6px;
-  --fm-center-pad: 8px;
   --fm-gap: 50px;
   gap: var(--fm-gap);
 }
 .zen-fm-slot {
   width: var(--fm-side-size);
   height: var(--fm-side-size);
-  padding: var(--fm-slot-pad);
   opacity: 0.52;
   z-index: 2;
 }
 .zen-fm-slot[data-role='center'] {
   width: var(--fm-center-size);
   height: var(--fm-center-size);
-  padding: var(--fm-center-pad);
   opacity: 1;
   z-index: 4;
 }
@@ -112,130 +114,12 @@ const FM_LAYOUT_STYLE = `
 }
 @media (max-width: 640px) {
   .zen-fm-track {
-    --fm-side-size: 104px;
-    --fm-center-size: 188px;
+    --fm-side-size: 64px;
+    --fm-center-size: 184px;
     --fm-gap: 10px;
   }
 }
 `
-
-/** 开场动画 keyframes（Hydrogen fm-outline-grow / corner-reveal / content-reveal） */
-const FM_INTRO_STYLE = `
-@keyframes zen-fm-outline-grow-x {
-  0% { transform: scaleX(0); }
-  99% { transform: scaleX(1); }
-  100% { transform: none; }
-}
-@keyframes zen-fm-outline-grow-y {
-  0% { transform: scaleY(0); }
-  99% { transform: scaleY(1); }
-  100% { transform: none; }
-}
-@keyframes zen-fm-corner-reveal {
-  from { opacity: 0; transform: scale(0.78); }
-  to { opacity: 1; transform: scale(1); }
-}
-@keyframes zen-fm-content-reveal {
-  from { opacity: 0; transform: translateY(8px); }
-  to { opacity: 1; transform: translateY(0); }
-}
-`
-
-/** 切角按钮 clip-path（Hydrogen .fm-mode-trigger：右上/左下 8px 切角） */
-const TRIGGER_CLIP =
-  'polygon(0 0, calc(100% - 8px) 0, 100% 8px, 100% 100%, 8px 100%, 0 calc(100% - 8px))'
-/** 模式按钮切角（7px） */
-const MODE_BTN_CLIP =
-  'polygon(0 0, calc(100% - 7px) 0, 100% 7px, 100% 100%, 7px 100%, 0 calc(100% - 7px))'
-
-/** 上一首实心 SVG（Hydrogen .action-btn.prev path 原样） */
-function PrevIcon() {
-  return (
-    <svg
-      width="18"
-      height="18"
-      viewBox="0 0 24 24"
-      fill="currentColor"
-      aria-hidden="true"
-    >
-      <path d="M6 6h2v12H6zm3.5 6l8.5 6V6z" />
-    </svg>
-  )
-}
-
-/** 下一首实心 SVG（Hydrogen .action-btn.next path 原样） */
-function NextIcon() {
-  return (
-    <svg
-      width="18"
-      height="18"
-      viewBox="0 0 24 24"
-      fill="currentColor"
-      aria-hidden="true"
-    >
-      <path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z" />
-    </svg>
-  )
-}
-
-/** 不喜欢实心 SVG（Hydrogen .action-btn.trash path 原样） */
-function TrashIcon() {
-  return (
-    <svg
-      width="18"
-      height="18"
-      viewBox="0 0 24 24"
-      fill="currentColor"
-      aria-hidden="true"
-    >
-      <path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z" />
-    </svg>
-  )
-}
-
-/** 喜欢实心 SVG（Hydrogen .action-btn.like path 原样） */
-function LikeIcon() {
-  return (
-    <svg
-      width="18"
-      height="18"
-      viewBox="0 0 24 24"
-      fill="currentColor"
-      aria-hidden="true"
-    >
-      <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z" />
-    </svg>
-  )
-}
-
-/** 播放遮罩图标（Hydrogen fm-play-overlay path 原样） */
-function OverlayPlayIcon() {
-  return (
-    <svg
-      width="40"
-      height="40"
-      viewBox="0 0 24 24"
-      fill="currentColor"
-      aria-hidden="true"
-    >
-      <path d="M8 5v14l11-7z" />
-    </svg>
-  )
-}
-
-function OverlayPauseIcon() {
-  return (
-    <svg
-      width="40"
-      height="40"
-      viewBox="0 0 24 24"
-      fill="currentColor"
-      aria-hidden="true"
-    >
-      <path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z" />
-    </svg>
-  )
-}
 
 /** 轮播槽位描述（left / center / right） */
 interface CoverSlot {
@@ -278,17 +162,6 @@ export function MusicFmPage({ roomId, isHost }: MusicFmPageProps) {
   const fmSubmode = usePersonalFmStore((s) => s.submode)
   const setFmSubmode = usePersonalFmStore((s) => s.setSubmode)
   const [modePanelOpen, setModePanelOpen] = useState(false)
-
-  // ===== 开场动画（panel intro；仅挂载时一次） =====
-  const [introActive, setIntroActive] = useState(true)
-  const [outlineReady, setOutlineReady] = useState(false)
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      setOutlineReady(true)
-      setIntroActive(false)
-    }, PANEL_INTRO_TOTAL_MS)
-    return () => clearTimeout(timer)
-  }, [])
 
   // ===== 喜欢（真实 /like，乐观更新；切歌时重置为未查询态） =====
   const songId = current?.songId ?? null
@@ -573,6 +446,8 @@ export function MusicFmPage({ roomId, isHost }: MusicFmPageProps) {
     void fetchPool({ silent: true })
   }
 
+  useOverlayBack(modePanelOpen, () => setModePanelOpen(false))
+
   // MODE 面板点击外部关闭
   useEffect(() => {
     if (!modePanelOpen) return
@@ -584,7 +459,7 @@ export function MusicFmPage({ roomId, isHost }: MusicFmPageProps) {
   if (!loginStatus.loggedIn) {
     return (
           <div className="mx-root miuix-music-page flex min-h-full flex-col px-6 pb-32 pt-6 md:px-8" data-miuix-music-page="fm">
-        <PageBlockHeader titleEN="PERSONAL FM" titleCN="私人漫游" />
+        <PageBlockHeader title="私人漫游" />
         <MusicLoginGate hint="登录后开启专属音乐漫游" />
       </div>
     )
@@ -609,7 +484,7 @@ export function MusicFmPage({ roomId, isHost }: MusicFmPageProps) {
           key: `ph-left-${currentIdKey}`,
           role: 'left',
           song: null,
-          placeholderText: 'NO PREV',
+          placeholderText: '暂无',
           clickable: false,
         },
     current
@@ -624,7 +499,7 @@ export function MusicFmPage({ roomId, isHost }: MusicFmPageProps) {
           key: 'ph-center',
           role: 'center',
           song: null,
-          placeholderText: loading ? 'PREPARING' : 'PLAY',
+          placeholderText: loading ? '正在准备' : '点击播放',
           clickable: canControl,
         },
     nextCandidate
@@ -639,7 +514,7 @@ export function MusicFmPage({ roomId, isHost }: MusicFmPageProps) {
           key: `ph-right-${currentIdKey}`,
           role: 'right',
           song: null,
-          placeholderText: isPrefetching ? 'NEXT LOADING' : 'NO NEXT',
+          placeholderText: isPrefetching ? '加载中' : '暂无',
           clickable: false,
         },
   ]
@@ -665,96 +540,10 @@ export function MusicFmPage({ roomId, isHost }: MusicFmPageProps) {
   return (
     // 手机端：外层留白收窄 + 底距叠加安全区（播放条悬浮让位不变）
     <div className="mx-root miuix-music-page flex min-h-full justify-center px-6 pb-[118px] pt-3 md:px-8 max-md:px-3 max-md:pb-[calc(96px+env(safe-area-inset-bottom))]" data-miuix-music-page="fm">
-      <style>{`${FM_LAYOUT_STYLE}${FM_INTRO_STYLE}`}</style>
-      {/* ===== fm-panel 面板（半透明底 + 四角方块 + 开场动画；
-          手机端内边距 34px 收窄为 16px） ===== */}
-      <div
-        className={cn(
-          'music-fm-card relative w-full max-w-[900px] overflow-hidden px-[34px] pb-6 pt-6 max-md:px-4',
-          'min-h-[max(650px,calc(100vh-64px-140px))]'
-        )}
-        style={{
-          backgroundColor:
-            'color-mix(in srgb, var(--md-sys-color-on-surface) 5%, transparent)',
-          border:
-            '1px solid color-mix(in srgb, var(--md-sys-color-on-surface) 22%, transparent)',
-        }}
-      >
-        {/* 四角 10px 方块（2px 边框、仅显两边；intro 时 scale 0.78→1 reveal） */}
-        {(
-          [
-            ['tl', 'left-[-1px] top-[-1px] border-r-0 border-b-0'],
-            ['tr', 'right-[-1px] top-[-1px] border-l-0 border-b-0'],
-            ['bl', 'bottom-[-1px] left-[-1px] border-r-0 border-t-0'],
-            ['br', 'bottom-[-1px] right-[-1px] border-l-0 border-t-0'],
-          ] as const
-        ).map(([pos, cls]) => (
-          <span
-            key={pos}
-            className={cn('absolute h-[10px] w-[10px]', cls)}
-            style={{
-              borderStyle: 'solid',
-              borderWidth: 2,
-              borderColor: 'var(--md-sys-color-on-surface)',
-              opacity: introActive ? undefined : 1,
-              animation: introActive
-                ? 'zen-fm-corner-reveal 0.48s cubic-bezier(0.2,0.9,0.2,1) 0.44s both'
-                : undefined,
-            }}
-            aria-hidden="true"
-          />
-        ))}
-
-        {/* outline-draw：四条 1px 边线从两角展开（0.64s） */}
-        <div
-          className="pointer-events-none absolute inset-0 z-[3]"
-          aria-hidden="true"
-        >
-          <span
-            className="absolute left-0 right-0 top-0 h-px origin-left"
-            style={{
-              backgroundColor: 'var(--md-sys-color-on-surface)',
-              transform: outlineReady ? 'none' : 'scaleX(0)',
-              animation: introActive
-                ? 'zen-fm-outline-grow-x 0.64s cubic-bezier(0.25,0.9,0.3,1) both'
-                : undefined,
-            }}
-          />
-          <span
-            className="absolute bottom-0 left-0 right-0 h-px origin-right"
-            style={{
-              backgroundColor: 'var(--md-sys-color-on-surface)',
-              transform: outlineReady ? 'none' : 'scaleX(0)',
-              animation: introActive
-                ? 'zen-fm-outline-grow-x 0.64s cubic-bezier(0.25,0.9,0.3,1) both'
-                : undefined,
-            }}
-          />
-          <span
-            className="absolute bottom-0 left-0 top-0 w-px origin-bottom"
-            style={{
-              backgroundColor: 'var(--md-sys-color-on-surface)',
-              transform: outlineReady ? 'none' : 'scaleY(0)',
-              animation: introActive
-                ? 'zen-fm-outline-grow-y 0.64s cubic-bezier(0.25,0.9,0.3,1) both'
-                : undefined,
-            }}
-          />
-          <span
-            className="absolute bottom-0 right-0 top-0 w-px origin-top"
-            style={{
-              backgroundColor: 'var(--md-sys-color-on-surface)',
-              transform: outlineReady ? 'none' : 'scaleY(0)',
-              animation: introActive
-                ? 'zen-fm-outline-grow-y 0.64s cubic-bezier(0.25,0.9,0.3,1) both'
-                : undefined,
-            }}
-          />
-        </div>
-
-        {/* ===== MODE 切换面板（右上角，切角按钮 + 下拉；
-            手机端按钮收窄并贴边，标题区留出右侧空间） ===== */}
-        <div className="absolute right-[22px] top-[18px] z-[8] flex w-[360px] max-w-[calc(100vw-72px)] flex-col items-end max-md:right-3 max-md:top-3 max-md:max-w-[220px]">
+      <style>{FM_LAYOUT_STYLE}</style>
+      <div className="music-fm-card relative w-full max-w-[900px] p-4">
+        {/* ===== 标题 + 漫游模式 ===== */}
+        <PageBlockHeader title="私人漫游" note="根据你的音乐喜好推荐">
           <button
             type="button"
             disabled={loading}
@@ -762,166 +551,65 @@ export function MusicFmPage({ roomId, isHost }: MusicFmPageProps) {
               e.stopPropagation()
               setModePanelOpen((v) => !v)
             }}
-            className="inline-flex min-h-[30px] min-w-[170px] max-w-[230px] items-center justify-between gap-2 px-2.5 transition-transform hover:-translate-y-px disabled:cursor-not-allowed disabled:opacity-60"
-            style={{
-              clipPath: TRIGGER_CLIP,
-              border:
-                '1px solid color-mix(in srgb, var(--md-sys-color-on-surface) 22%, transparent)',
-              backgroundColor:
-                'color-mix(in srgb, var(--md-sys-color-on-surface) 8%, transparent)',
-              color: 'var(--md-sys-color-on-surface)',
-            }}
+            className="music-chip h-9"
+            aria-expanded={modePanelOpen}
             title="切换漫游模式"
           >
-            <span className="shrink-0 text-[10px] tracking-[0.8px] opacity-80">
-              MODE
-            </span>
-            <span className="min-w-0 flex-1 truncate text-left text-xs font-bold">
-              {modeSummary}
-            </span>
-            <svg
-              width="12"
-              height="12"
-              viewBox="0 0 24 24"
-              fill="currentColor"
+            <span className="truncate">{modeSummary}</span>
+            <ChevronDown
+              size={18}
               aria-hidden="true"
               className={cn(
                 'shrink-0 transition-transform duration-200',
                 modePanelOpen && 'rotate-180'
               )}
-            >
-              <path d="M7 10l5 5 5-5z" />
-            </svg>
+            />
           </button>
-
-          {modePanelOpen && (
-            <div
-              className="zen-dropdown-enter mt-2 w-[min(360px,100%)] p-2.5"
-              style={{
-                border:
-                  '1px solid color-mix(in srgb, var(--md-sys-color-on-surface) 22%, transparent)',
-                backgroundColor:
-                  'color-mix(in srgb, var(--md-sys-color-surface-container) 97%, transparent)',
-                boxShadow: '0 8px 28px rgba(0, 0, 0, 0.2)',
-              }}
-              role="group"
-              aria-label="私人漫游模式"
-              onPointerDown={(e) => e.stopPropagation()}
-            >
-              <div className="mb-2 flex items-center justify-between gap-1.5">
-                <span className="text-[10px] tracking-[0.8px] text-[var(--md-sys-color-on-surface-variant)]">
-                  MODE SELECT
-                </span>
-                <span className="text-xs font-bold text-[var(--md-sys-color-on-surface-variant)]">
-                  {modeSummary}
-                </span>
-              </div>
-              <div className="grid grid-cols-3 gap-1.5">
-                {FM_MODE_OPTIONS.map((mode) => (
-                  <button
-                    key={mode.value}
-                    type="button"
-                    disabled={loading}
-                    onClick={() => changeFmMode(mode.value)}
-                    className={cn(
-                      'inline-flex min-h-[34px] flex-col items-center justify-center gap-0.5 px-1.5 py-[5px] transition-transform hover:-translate-y-px disabled:cursor-not-allowed disabled:opacity-60'
-                    )}
-                    style={{
-                      clipPath: MODE_BTN_CLIP,
-                      border:
-                        '1px solid color-mix(in srgb, var(--md-sys-color-on-surface) 22%, transparent)',
-                      backgroundColor:
-                        fmMode === mode.value
-                          ? 'var(--md-sys-color-on-surface)'
-                          : 'color-mix(in srgb, var(--md-sys-color-on-surface) 8%, transparent)',
-                      color:
-                        fmMode === mode.value
-                          ? 'var(--md-sys-color-surface)'
-                          : 'var(--md-sys-color-on-surface)',
-                    }}
-                    title={mode.label}
-                  >
-                    <span className="text-[9px] leading-[1.1] tracking-[0.6px] opacity-80">
-                      {mode.value}
-                    </span>
-                    <span className="whitespace-nowrap text-[11px] font-bold leading-[1.15]">
-                      {mode.label}
-                    </span>
-                  </button>
-                ))}
-              </div>
-              {fmMode === 'SCENE_RCMD' && (
-                <div
-                  className="mt-2 grid grid-cols-3 gap-1.5 border-t border-dashed pt-2"
-                  style={{
-                    borderColor:
-                      'color-mix(in srgb, var(--md-sys-color-on-surface) 22%, transparent)',
-                  }}
+        </PageBlockHeader>
+        {modePanelOpen && (
+          <div
+            className="music-nav-popup music-fm-modes zen-dropdown-enter absolute right-4 top-[68px] z-[8] w-[min(320px,calc(100%-32px))] p-3"
+            role="group"
+            aria-label="私人漫游模式"
+            onPointerDown={(e) => e.stopPropagation()}
+          >
+            <div className="flex flex-wrap gap-2">
+              {FM_MODE_OPTIONS.map((mode) => (
+                <button
+                  key={mode.value}
+                  type="button"
+                  disabled={loading}
+                  onClick={() => changeFmMode(mode.value)}
+                  className="music-chip h-9"
+                  aria-pressed={fmMode === mode.value}
                 >
+                  {mode.label}
+                </button>
+              ))}
+            </div>
+            {fmMode === 'SCENE_RCMD' && (
+              <>
+                <p className="music-fm-modes-label">场景</p>
+                <div className="flex flex-wrap gap-2">
                   {FM_SCENE_SUBMODE_OPTIONS.map((scene) => (
                     <button
                       key={scene.value}
                       type="button"
                       disabled={loading}
                       onClick={() => changeFmSubmode(scene.value)}
-                      className="inline-flex min-h-[34px] flex-col items-center justify-center gap-0.5 px-1.5 py-[5px] transition-transform hover:-translate-y-px disabled:cursor-not-allowed disabled:opacity-60"
-                      style={{
-                        clipPath: MODE_BTN_CLIP,
-                        border:
-                          '1px solid color-mix(in srgb, var(--md-sys-color-on-surface) 22%, transparent)',
-                        backgroundColor:
-                          fmSubmode === scene.value
-                            ? 'var(--md-sys-color-on-surface)'
-                            : 'color-mix(in srgb, var(--md-sys-color-on-surface) 8%, transparent)',
-                        color:
-                          fmSubmode === scene.value
-                            ? 'var(--md-sys-color-surface)'
-                            : 'var(--md-sys-color-on-surface)',
-                      }}
-                      title={scene.label}
+                      className="music-chip h-9"
+                      aria-pressed={fmSubmode === scene.value}
                     >
-                      <span className="text-[9px] leading-[1.1] tracking-[0.6px] opacity-80">
-                        {scene.value}
-                      </span>
-                      <span className="whitespace-nowrap text-[11px] font-bold leading-[1.15]">
-                        {scene.label}
-                      </span>
+                      {scene.label}
                     </button>
                   ))}
                 </div>
-              )}
-            </div>
-          )}
-        </div>
-
-        {/* 内容层（开场 reveal：0.9s 延迟 0.6s，translateY 8px→0） */}
-        <div
-          className="relative z-[1]"
-          style={{
-            animation: introActive
-              ? 'zen-fm-content-reveal 0.9s cubic-bezier(0.18,0.92,0.28,1) 0.6s both'
-              : undefined,
-          }}
-        >
-          {/* ===== fm-header（居中；手机端下移避开右上 MODE 按钮） ===== */}
-          <div className="mb-7 text-center max-md:mb-5 max-md:pt-10">
-            <span
-              className="inline-block px-3 py-1 text-xs tracking-[1px]"
-              style={{
-                backgroundColor: 'var(--md-sys-color-on-surface)',
-                color: 'var(--md-sys-color-surface)',
-              }}
-            >
-              PERSONAL FM
-            </span>
-            <h1 className="m-0 mt-3 text-[30px] font-bold leading-tight tracking-[1px] text-[var(--md-sys-color-on-surface)]">
-              私人漫游
-            </h1>
-            <span className="mt-1.5 block text-sm font-bold text-[var(--md-sys-color-on-surface-variant)]">
-              根据你的音乐喜好为你推荐
-            </span>
+              </>
+            )}
           </div>
+        )}
 
+        <div className="relative z-[1] pt-4">
           {/* ===== 加载中（fm-loading） ===== */}
           {showLoading && (
             <div className="flex min-h-[300px] flex-col items-center justify-center text-[var(--md-sys-color-on-surface-variant)]">
@@ -961,14 +649,7 @@ export function MusicFmPage({ roomId, isHost }: MusicFmPageProps) {
                   setLoadFailed(false)
                   void fetchPool()
                 }}
-                className="mt-4 flex h-[34px] min-w-[112px] items-center justify-center px-3.5 text-sm font-bold transition-transform hover:-translate-y-px"
-                style={{
-                  border:
-                    '1px solid color-mix(in srgb, var(--md-sys-color-on-surface) 22%, transparent)',
-                  backgroundColor:
-                    'color-mix(in srgb, var(--md-sys-color-on-surface) 6%, transparent)',
-                  color: 'var(--md-sys-color-on-surface)',
-                }}
+                className="music-chip mt-4 h-10"
               >
                 重试
               </button>
@@ -977,12 +658,12 @@ export function MusicFmPage({ roomId, isHost }: MusicFmPageProps) {
 
           {/* ===== fm-content：轮播 + 信息 + 操作 ===== */}
           {showContent && (
-            <div className="flex flex-col items-center gap-[26px]">
+            <div className="music-fm-content flex flex-col items-center gap-[26px]">
               <div className="flex flex-col items-center gap-[18px]">
                 {/* fm-cover-carousel：三槽轮播（FLIP 位移动画；尺寸走
                     zen-fm-track/zen-fm-slot CSS 变量，窄视口断点自动缩卡） */}
                 <div className="w-[min(760px,100%)] overflow-hidden">
-                  <div className="zen-fm-track relative flex min-h-[262px] items-center justify-center">
+                  <div className="zen-fm-track relative flex min-h-[262px] max-md:min-h-[184px] items-center justify-center">
                     {slots.map((slot) => {
                       const isCenter = slot.role === 'center'
                       const playingThis =
@@ -1012,10 +693,6 @@ export function MusicFmPage({ roomId, isHost }: MusicFmPageProps) {
                             slot.clickable && 'cursor-pointer'
                           )}
                           style={{
-                            border: `1px solid color-mix(in srgb, var(--md-sys-color-on-surface) 22%, transparent)`,
-                            backgroundColor:
-                              'color-mix(in srgb, var(--md-sys-color-on-surface) 8%, transparent)',
-                            borderStyle: slot.song == null ? 'dashed' : 'solid',
                             willChange: 'transform, opacity',
                             backfaceVisibility: 'hidden',
                           }}
@@ -1037,52 +714,24 @@ export function MusicFmPage({ roomId, isHost }: MusicFmPageProps) {
                                 src={slot.song.cover}
                                 alt={slot.song.name}
                                 className="block h-full w-full object-cover"
-                                style={{
-                                  border:
-                                    '1px solid color-mix(in srgb, var(--md-sys-color-on-surface) 22%, transparent)',
-                                }}
                                 draggable={false}
                                 loading="lazy"
                                 decoding="async"
                               />
                               {isCenter ? (
-                                // center 播放遮罩（黑 72% + blur、hover 放大）
-                                <span
-                                  className={cn(
-                                    'absolute left-1/2 top-1/2 z-10 flex h-16 w-16 -translate-x-1/2 -translate-y-1/2 items-center justify-center transition-all duration-200',
-                                    canControl && 'opacity-90'
-                                  )}
-                                  style={{
-                                    backgroundColor:
-                                      'color-mix(in srgb, black 72%, transparent)',
-                                    border:
-                                      '1px solid color-mix(in srgb, black 24%, transparent)',
-                                    backdropFilter: 'blur(6px)',
-                                    WebkitBackdropFilter: 'blur(6px)',
-                                    color: '#ffffff',
-                                    pointerEvents: 'none',
-                                  }}
-                                >
+                                <span className="music-fm-play pointer-events-none absolute left-1/2 top-1/2 z-10 flex h-14 w-14 -translate-x-1/2 -translate-y-1/2 items-center justify-center">
                                   {playingThis ? (
-                                    <OverlayPauseIcon />
+                                    <Pause size={30} />
                                   ) : (
-                                    <OverlayPlayIcon />
+                                    <Play size={30} />
                                   )}
                                 </span>
                               ) : (
-                                // side 上下渐变遮罩
-                                <span
-                                  className="pointer-events-none absolute inset-0"
-                                  style={{
-                                    background:
-                                      'linear-gradient(180deg, rgba(0,0,0,0.12) 0%, rgba(0,0,0,0.22) 100%)',
-                                  }}
-                                  aria-hidden="true"
-                                />
+                                null
                               )}
                             </>
                           ) : (
-                            <span className="flex h-full w-full items-center justify-center text-[11px] font-bold tracking-[0.8px] text-[var(--md-sys-color-on-surface-variant)]">
+                            <span className="flex h-full w-full items-center justify-center px-2 text-center text-xs text-[var(--md-sys-color-on-surface-variant)]">
                               {slot.placeholderText}
                             </span>
                           )}
@@ -1127,77 +776,48 @@ export function MusicFmPage({ roomId, isHost }: MusicFmPageProps) {
                 </div>
               )}
 
-              {/* fm-actions：prev / trash / like / next（原版 SVG） */}
-              <div className="flex items-center gap-2.5">
-                <button
-                  type="button"
-                  disabled={!canControl}
-                  onClick={handlePrev}
-                  className="flex h-9 min-w-[64px] items-center justify-center transition-transform hover:-translate-y-px active:scale-95 disabled:cursor-not-allowed disabled:opacity-50"
-                  style={{
-                    border:
-                      '1px solid color-mix(in srgb, var(--md-sys-color-on-surface) 30%, transparent)',
-                    backgroundColor: 'var(--md-sys-color-on-surface)',
-                    color: 'var(--md-sys-color-surface)',
-                  }}
-                  title="上一首"
-                  aria-label="上一首"
-                >
-                  <PrevIcon />
-                </button>
+              {/* 不喜欢 / 上一首 / 下一首 / 喜欢 */}
+              <div className="flex items-center gap-4">
                 <button
                   type="button"
                   disabled={!canControl || !current}
                   onClick={() => void handleTrash()}
-                  className="group flex h-9 min-w-[64px] items-center justify-center border transition-transform hover:-translate-y-px active:scale-95 disabled:cursor-not-allowed disabled:opacity-50"
-                  style={{
-                    borderColor:
-                      'color-mix(in srgb, var(--md-sys-color-on-surface) 22%, transparent)',
-                    backgroundColor:
-                      'color-mix(in srgb, var(--md-sys-color-on-surface) 6%, transparent)',
-                    color: 'var(--md-sys-color-on-surface)',
-                  }}
+                  className="music-round-button flex h-12 w-12 items-center justify-center"
                   title="不喜欢"
                   aria-label="不喜欢"
                 >
-                  <TrashIcon />
+                  <Trash2 size={22} />
                 </button>
                 <button
                   type="button"
-                  disabled={!canLike}
-                  onClick={() => void handleLike()}
-                  className="flex h-9 min-w-[64px] items-center justify-center border transition-transform hover:-translate-y-px active:scale-95 disabled:cursor-not-allowed disabled:opacity-50"
-                  style={{
-                    borderColor: liked
-                      ? 'var(--md-sys-color-error)'
-                      : 'color-mix(in srgb, var(--md-sys-color-on-surface) 22%, transparent)',
-                    backgroundColor: liked
-                      ? 'color-mix(in srgb, var(--md-sys-color-error) 12%, transparent)'
-                      : 'color-mix(in srgb, var(--md-sys-color-on-surface) 6%, transparent)',
-                    color: liked
-                      ? 'var(--md-sys-color-error)'
-                      : 'var(--md-sys-color-on-surface)',
-                  }}
-                  title={liked ? '取消喜欢' : '喜欢'}
-                  aria-label={liked ? '取消喜欢' : '喜欢'}
+                  disabled={!canControl}
+                  onClick={handlePrev}
+                  className="music-round-button flex h-12 w-12 items-center justify-center"
+                  title="上一首"
+                  aria-label="上一首"
                 >
-                  <LikeIcon />
+                  <Icon name="skip_previous_f" className="h-6 w-6" aria-hidden="true" />
                 </button>
                 <button
                   type="button"
                   disabled={!canControl}
                   onClick={handleNext}
-                  className="flex h-9 min-w-[64px] items-center justify-center transition-transform hover:-translate-y-px active:scale-95 disabled:cursor-not-allowed disabled:opacity-50"
-                  style={{
-                    border:
-                      '1px solid color-mix(in srgb, var(--md-sys-color-on-surface) 30%, transparent)',
-                    backgroundColor: 'var(--md-sys-color-on-surface)',
-                    color: 'var(--md-sys-color-surface)',
-                  }}
+                  className="music-round-button flex h-12 w-12 items-center justify-center"
                   title="下一首"
                   aria-label="下一首"
                 >
-                  <NextIcon />
+                  <Icon name="skip_next_f" className="h-6 w-6" aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  disabled={!canLike}
+                  onClick={() => void handleLike()}
+                  className="music-round-button flex h-12 w-12 items-center justify-center"
+                  title={liked ? '取消喜欢' : '喜欢'}
+                  aria-label={liked ? '取消喜欢' : '喜欢'}
+                  aria-pressed={liked}
+                >
+                  <Heart size={22} fill={liked ? 'currentColor' : 'none'} />
                 </button>
               </div>
             </div>

@@ -326,10 +326,11 @@ html[data-mobile-appearance-theme] .music-library-list > :nth-child(n + 8), html
 
 /* 歌单详情：返回按钮、头部卡片、播放全部 */
 html[data-mobile-appearance-theme] .music-back-button {
-  min-height: 34px; margin: 4px 0; padding: 0 12px 0 8px; gap: 4px;
-  border: 1px solid var(--appearance-line); border-radius: var(--zv-r-ctl); background: var(--appearance-field);
-  font-size: 13px; font-weight: 600;
+  min-height: 40px; margin: 0 0 0 -4px; padding: 0 12px 0 4px; gap: 2px;
+  border: 0; border-radius: 20px; background: none;
+  font-size: 14px; font-weight: 500;
 }
+html[data-mobile-appearance-theme] .music-back-button:active { background: var(--appearance-field); }
 html[data-mobile-appearance-theme] .music-library-header {
   padding: 14px; border: 1px solid var(--appearance-line); border-radius: var(--zv-r-card); background: var(--appearance-field);
 }

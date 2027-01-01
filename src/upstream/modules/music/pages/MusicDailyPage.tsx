@@ -35,8 +35,10 @@ import { useMusicPlayer } from '../hooks/useMusicPlayer'
 import { songToUpsertItem, useQueueAdd } from '../hooks/useQueueAdd'
 import type { NcmSong } from '../types'
 import { SongRow } from '../components/SongRow'
-import { MusicLoginGate } from './MusicLoginGate'
+import { MusicLoginGate, PageBlockHeader } from './MusicLoginGate'
 import { musicCoverUrl } from '../utils/neteaseImage'
+import { ChevronDown, Play } from 'lucide-react'
+import { useOverlayBack } from '../hooks/useOverlayBack'
 import { usePlaylistPlayback } from '../hooks/usePlaylistPlayback'
 
 export interface MusicDailyPanelProps {
@@ -91,204 +93,6 @@ function formatDurationMs(ms: number): string {
   const s = totalSec % 60
   return `${m}:${String(s).padStart(2, '0')}`
 }
-
-/** 日期下拉交互与反色高亮样式（Hydrogen RecommendSongs scoped SCSS 平替，
-    类名前缀 zrec 避免污染全局） */
-const REC_STYLE = `
-.zrec-container {
-  --rec-text: var(--md-sys-color-on-surface);
-  --rec-muted: var(--md-sys-color-on-surface-variant);
-  --rec-border: var(--md-sys-color-outline-variant);
-  --rec-select-bg: rgba(255, 255, 255, 0.35);
-  --rec-select-dropdown-bg: #e4f0f0;
-  --rec-select-text: #000000;
-  --rec-select-active-bg: #000000;
-  --rec-select-active-text: #ffffff;
-}
-html.dark .zrec-container {
-  --rec-select-bg: #000000;
-  --rec-select-dropdown-bg: #000000;
-  --rec-select-text: #ffffff;
-  --rec-select-active-bg: #ffffff;
-  --rec-select-active-text: #000000;
-}
-.zrec-container h1 {
-  margin: 0;
-  font-size: 28px;
-  font-weight: 800;
-  color: var(--rec-text);
-}
-.zrec-subtitle {
-  margin-top: 4px;
-  display: block;
-  font-size: 14px;
-  font-weight: 700;
-  color: var(--rec-text);
-}
-.zrec-option-date {
-  margin-top: 16px;
-  margin-bottom: 10px;
-}
-.zrec-option-action {
-  margin-bottom: 20px;
-}
-.zrec-play-all {
-  position: relative;
-  z-index: 0;
-  padding: 8px 10px;
-  border: none;
-  outline: none;
-  box-shadow: none;
-  background: transparent;
-  color: var(--rec-text);
-  font-size: 16px;
-  font-weight: 700;
-  transition: 0.1s;
-  -webkit-appearance: none;
-  appearance: none;
-}
-.zrec-play-all::after {
-  content: '';
-  width: 0;
-  height: 100%;
-  background-color: var(--rec-text);
-  position: absolute;
-  top: 0;
-  left: 50%;
-  transform: translateX(-50%);
-  transition: 0.2s;
-  z-index: -1;
-  opacity: 0;
-}
-.zrec-play-all:hover {
-  cursor: pointer;
-  color: var(--md-sys-color-surface);
-}
-.zrec-play-all:hover::after {
-  width: 100%;
-  opacity: 1;
-}
-.zrec-date-picker {
-  display: inline-block;
-  position: relative;
-  min-width: 220px;
-  font-size: 14px;
-  font-weight: 700;
-}
-.zrec-date-trigger {
-  width: 100%;
-  min-width: 220px;
-  height: 34px;
-  padding: 0 10px;
-  border: 1px solid var(--rec-border);
-  background-color: var(--rec-select-bg);
-  font-size: 13px;
-  font-weight: 700;
-  color: var(--rec-select-text);
-  outline: none;
-  border-radius: 0;
-  box-shadow: none;
-  display: inline-flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  cursor: pointer;
-  transition: border-color 0.16s ease;
-  -webkit-appearance: none;
-  appearance: none;
-}
-.zrec-date-trigger:focus,
-.zrec-date-trigger:focus-visible {
-  border-color: var(--rec-text);
-}
-.zrec-date-trigger.is-open {
-  border-color: var(--rec-text);
-}
-.zrec-date-trigger:disabled {
-  opacity: 0.6;
-  cursor: not-allowed;
-}
-.zrec-date-trigger-label {
-  flex: 1 1 auto;
-  min-width: 0;
-  text-align: center;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  color: inherit;
-}
-.zrec-date-trigger-arrow {
-  flex: 0 0 auto;
-  transition: transform 0.2s ease;
-  color: inherit;
-}
-.zrec-date-trigger.is-open .zrec-date-trigger-arrow {
-  transform: rotate(180deg);
-}
-.zrec-date-dropdown {
-  width: 100%;
-  max-height: 220px;
-  overflow-y: auto;
-  border: 1px solid var(--rec-border);
-  border-top: none;
-  background-color: var(--rec-select-dropdown-bg);
-  position: absolute;
-  left: 0;
-  top: calc(100% + 1px);
-  z-index: 5;
-  border-radius: 0;
-  box-shadow: 0 8px 16px rgba(0, 0, 0, 0.15);
-}
-.zrec-date-option {
-  width: 100%;
-  min-height: 34px;
-  border: none;
-  padding: 0 10px;
-  background-color: var(--rec-select-dropdown-bg);
-  background-image: linear-gradient(90deg, var(--rec-select-active-bg), var(--rec-select-active-bg));
-  background-repeat: repeat-y;
-  background-position: -220px 0;
-  color: var(--rec-select-text);
-  text-align: center;
-  font-size: 13px;
-  font-weight: 700;
-  outline: none;
-  border-radius: 0;
-  box-shadow: none;
-  display: inline-flex;
-  justify-content: center;
-  align-items: center;
-  cursor: pointer;
-  transition: background-position 0.2s, color 0.2s;
-  -webkit-appearance: none;
-  appearance: none;
-}
-.zrec-date-option:hover,
-.zrec-date-option:focus-visible,
-.zrec-date-option.is-active,
-.zrec-date-option.is-selected {
-  background-position: 0 0;
-  color: var(--rec-select-active-text);
-}
-.zrec-date-enter-active,
-.zrec-date-leave-active {
-  transition: opacity 0.15s ease, transform 0.15s ease;
-  transform-origin: top;
-}
-.zrec-date-enter-from,
-.zrec-date-leave-to {
-  opacity: 0;
-  transform: translateY(-4px);
-}
-.zrec-status {
-  margin-top: 6px;
-  margin-bottom: 14px;
-  display: block;
-  font-size: 13px;
-  font-weight: 700;
-  color: var(--rec-muted);
-}
-`
 
 /** 每日推荐内容面板（嵌入「我的音乐」右侧详情区；
     Hydrogen 路由 /mymusic/playlist/rec 的等价形态） */
@@ -370,6 +174,8 @@ export function MusicDailyPanel({
     setActiveOptionIndex(getDateIndex(date))
     closeDateDropdown()
   }
+
+  useOverlayBack(dateDropdownOpen, closeDateDropdown)
 
   // 点击外部关闭（Hydrogen handleClickOutside 同款）
   useEffect(() => {
@@ -552,10 +358,7 @@ export function MusicDailyPanel({
   if (!loginStatus.loggedIn) {
     return (
       <div className="zrec-container flex min-w-0 flex-1 flex-col">
-        <h1>每日推荐歌曲</h1>
-        <span className="zrec-subtitle">
-          根据你的音乐口味生成，每天6:00更新
-        </span>
+        <PageBlockHeader title="每日推荐" note="根据你的口味生成，每天 6:00 更新" />
         <MusicLoginGate hint="登录后查看专属每日推荐歌曲" />
       </div>
     )
@@ -563,34 +366,42 @@ export function MusicDailyPanel({
 
   return (
     <div className="zrec-container flex min-w-0 flex-1 flex-col">
-      <style>{REC_STYLE}</style>
-      {/* ===== 头部（Hydrogen .rec-header 结构） ===== */}
-      <h1>每日推荐歌曲</h1>
-      <span className="zrec-subtitle">根据你的音乐口味生成，每天6:00更新</span>
+      <PageBlockHeader title="每日推荐" note="根据你的口味生成，每天 6:00 更新" />
 
-      {/* 日期下拉（Hydrogen .rec-date-picker） */}
-      <div className="zrec-option-date">
+      {/* 播放全部 + 日期 */}
+      <div className="music-daily-actions">
+        <button
+          type="button"
+          className="music-primary-button h-10"
+          onClick={handlePlayAll}
+          disabled={playAllBusy || loadingSongs || songs.length === 0}
+        >
+          <Play size={20} aria-hidden="true" />
+          {playAllBusy ? '正在加入…' : '播放全部'}
+        </button>
         <div
           ref={dropdownRef}
-          className="zrec-date-picker"
+          className="relative"
           onKeyDown={handleDateDropdownKeydown}
         >
           <button
             type="button"
-            className={`zrec-date-trigger${dateDropdownOpen ? ' is-open' : ''}`}
+            className="music-chip h-10"
             disabled={dateDropdownDisabled}
             aria-haspopup="listbox"
             aria-expanded={dateDropdownOpen ? 'true' : 'false'}
             onClick={toggleDateDropdown}
           >
-            <span className="zrec-date-trigger-label">{selectedDateLabel}</span>
-            <span className="zrec-date-trigger-arrow" aria-hidden="true">
-              ▾
-            </span>
+            <span>{selectedDateLabel}</span>
+            <ChevronDown
+              size={18}
+              aria-hidden="true"
+              className={`shrink-0 transition-transform duration-200${dateDropdownOpen ? ' rotate-180' : ''}`}
+            />
           </button>
           {dateDropdownOpen && (
             <div
-              className="zrec-date-dropdown zrec-date-enter-active"
+              className="music-nav-popup music-daily-dates zen-dropdown-enter absolute right-0 top-[calc(100%+8px)] z-[5]"
               role="listbox"
               aria-activedescendant={
                 dateOptions[activeOptionIndex]
@@ -608,9 +419,7 @@ export function MusicDailyPanel({
                   type="button"
                   role="option"
                   aria-selected={date === selectedDate ? 'true' : 'false'}
-                  className={`zrec-date-option${
-                    index === activeOptionIndex ? ' is-active' : ''
-                  }${date === selectedDate ? ' is-selected' : ''}`}
+                  data-active={index === activeOptionIndex || undefined}
                   onMouseEnter={() => setActiveOptionIndex(index)}
                   onClick={() => selectDateOption(date)}
                 >
@@ -622,18 +431,10 @@ export function MusicDailyPanel({
         </div>
       </div>
 
-      {/* 播放全部（Hydrogen .play-all，中心扩展填充 hover） */}
-      <div className="zrec-option-action">
-        <button type="button" className="zrec-play-all" onClick={handlePlayAll}
-              disabled={playAllBusy || loadingSongs || songs.length === 0}>
-          播放全部
-        </button>
-      </div>
-
       {/* 状态行（Hydrogen .rec-status） */}
-      {loadingSongs && <span className="zrec-status">正在加载推荐歌曲...</span>}
+      {loadingSongs && <span className="music-status-line">正在加载推荐歌曲...</span>}
       {!loadingSongs && !dateOptions.length && (
-        <span className="zrec-status">暂无可用日推日期</span>
+        <span className="music-status-line">暂无可用日推日期</span>
       )}
 
       {/* ===== 歌曲列表（LibrarySongList 范式：hover 播放 / 双击播放 / 当前行 EQ） ===== */}

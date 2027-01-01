@@ -269,7 +269,7 @@ test('static contracts preserve playlist routing, overridable cache and room adm
     source(upstream('lib/api.ts')),
     source('mobile/MobileRoom.tsx'),
   ])
-  assert.match(music, /titleEN="TOP LIST"(?:(?!\/>)[\s\S])*?kind="playlist"/)
+  assert.match(music, /titleCN="排行榜"(?:(?!\/>)[\s\S])*?kind="playlist"/)
   assert.match(api, /fetch\(url,\s*\{\s*cache: 'no-store',\s*\.\.\.rest,/)
   assert.match(mobile, /useRoomMoviePermission\(socket, room\.phase === 'ready' \? roomId : undefined, room\.isHost\)/)
   assert.doesNotMatch(mobile, /live2d/i)

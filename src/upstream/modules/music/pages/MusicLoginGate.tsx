@@ -42,43 +42,23 @@ export function MusicLoginGate({ hint }: { hint?: string }) {
   )
 }
 
-/** 页面区块头（黑底白字 EN 小标 + 灰色延伸线，与首页 RecBlock 同范式；
- *  手机端黑条收缩为文字宽度，避免 20vw 定宽溢出小屏） */
+/** 页面标题：标题加一行说明，右侧可以放按钮 */
 export function PageBlockHeader({
-  titleEN,
-  titleCN,
+  title,
+  note,
   children,
 }: {
-  titleEN: string
-  titleCN: string
-  /** 头部右侧附加内容（如刷新按钮） */
+  title: string
+  note?: string
   children?: React.ReactNode
 }) {
   return (
-    <div>
-      <div className="flex items-center">
-        <span
-          className="music-section-eyebrow mr-1.5 w-[20vw] min-w-[140px] shrink-0 py-px pl-1 text-[10px] font-bold uppercase tracking-widest max-md:w-auto max-md:min-w-0 max-md:pr-2"
-          style={{
-            backgroundColor: 'var(--md-sys-color-secondary-container)',
-            color: 'var(--md-sys-color-on-secondary-container)',
-            whiteSpace: 'nowrap',
-          }}
-        >
-          {titleEN}
-        </span>
-        <span
-          className="h-px flex-1"
-          style={{
-            backgroundColor:
-              'color-mix(in srgb, var(--md-sys-color-on-surface) 30%, transparent)',
-          }}
-        />
-        {children}
+    <div className="music-page-title">
+      <div className="min-w-0 flex-1">
+        <h2>{title}</h2>
+        {note && <p>{note}</p>}
       </div>
-      <h3 className="mt-1 text-2xl font-bold leading-relaxed text-[var(--md-sys-color-on-surface)]">
-        {titleCN}
-      </h3>
+      {children}
     </div>
   )
 }

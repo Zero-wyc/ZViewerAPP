@@ -41,6 +41,7 @@ import { useMediaSessionSync } from '../hooks/useMediaSession'
 import { useMusicOverlayImmersive } from '../../../../mobile/useMusicOverlayImmersive'
 import { nextMusicChatUnread } from '../utils/chatUnread'
 import type { CommentItem } from '@/components/CommentPanel'
+import { useOverlayBack } from '../hooks/useOverlayBack'
 import '../music-ui.css'
 
 export interface MusicAppShellProps {
@@ -155,6 +156,8 @@ function ShellInner({
     setChatOpen(false)
     setChatUnread(0)
   }, [roomId])
+
+  useOverlayBack(chatOpen, () => setChatOpen(false))
 
   const openChat = useCallback(() => {
     setChatOpen(true)
@@ -376,7 +379,7 @@ function ShellInner({
       {serviceError && <div role="alert" className="mx-4 flex items-center justify-between gap-3 rounded-xl p-3 text-sm bg-[var(--md-sys-color-error-container)] text-[var(--md-sys-color-on-error-container)]">
         <span>{serviceError}</span><button className="min-h-11 shrink-0 px-3" onClick={() => useMusicService.setState(s => ({ error: null, revision: s.revision + 1 }))}>重试</button>
       </div>}
-      <main key={serviceRevision} className="music-page-content zen-scroll min-h-0 flex-1 overflow-y-auto pb-[118px] max-md:pb-[calc(96px+env(safe-area-inset-bottom))]">
+      <main key={`${serviceRevision}-${page}`} className="music-page-content zen-scroll min-h-0 flex-1 overflow-y-auto pb-[118px] max-md:pb-[calc(96px+env(safe-area-inset-bottom))]">
         {page === 'home' && <MusicHomePage {...pageProps} />}
         {page === 'search' && <MusicSearchPage {...pageProps} />}
         {page === 'fm' && (

@@ -2,16 +2,9 @@
  * 音乐首页：Banner + 每日推荐 + 最新音乐 + 4 个推荐区块。
  * 共享 music-ui.css 使用客户端主题表面与圆角；数据和入口沿用原流程。
  *
- * 页面结构（page-header 三卡横排 + page-content 四区块纵排）：
- * - Banner（35vw×13.7vw 轮播）：BREAKING NEWS 黑条小标（M3 适配 on-surface 底
- *   + surface 字）+ 右侧计时圆点动画 + 下方横条选择器（active 变宽变高）；
- *   3s 自动轮播、hover 暂停；点击轮播图无动作
- * - Recommendation（27vw×13.6vw 主题色卡）：左侧「每日推荐」标题、
- *   中间播放标记（点击 → 打开我的音乐页的每日推荐详情）+ 右侧日期（M.D）。
- * - NewestSong（24.4vw 窄列表）：标题「最新音乐」+ 封面 3.45vw + 歌名/歌手 +
- *   行尾播放按钮（canManage 添加入队），行间 on-surface/10 底边线
- * - RecBlock ×4（推荐歌单/推荐歌手/最新专辑/排行榜）：主题色 EN 小标
- *   + CN 大标题；5 列网格卡片（歌手圆形封面），点击打开对应详情。
+ * 页面结构：
+ * - 顶部：轮播图（3 秒自动切换，圆点叠在图上）、每日推荐卡（点击打开日推）、最新音乐列表；
+ * - 下方：推荐歌单 / 推荐歌手 / 最新专辑 / 排行榜四个区块，网格卡片，点击打开对应详情。
  *
  * 数据：进入页面并行拉取全部接口；任一失败静默降级（该区块空态），不打断整页。
  */
@@ -54,41 +47,6 @@ const TOPLIST_INDEXES = [0, 3, 8, 11, 15]
 /** 推荐歌手随机取样的数量 */
 const ARTIST_SAMPLE_COUNT = 5
 
-/** banner 计时圆点动画（3s 内圆点闪缩消失，与轮播节奏同步） */
-const BANNER_TIMER_STYLE = `
-@keyframes zen-music-banner-timer {
-  86% { opacity: 1; transform: scale(0.2); }
-  88% { opacity: 0; transform: scale(0.8); }
-  90% { opacity: 1; transform: scale(0.2); }
-  92% { opacity: 0; transform: scale(0.8); }
-  94% { opacity: 1; transform: scale(0.2); }
-  96% { opacity: 0; transform: scale(0.8); }
-  98% { opacity: 1; transform: scale(0.2); }
-  100% { opacity: 0; transform: scale(1); }
-}
-@keyframes zen-music-rec-checker {
-  0% { background-position: 0%; }
-  100% { background-position: 100%; }
-}
-/* 标题「每日推荐 ↔ 查看详情」hover 切换的闪烁动画
-   （Hydrogen Recommendation .show-more @keyframes 1:1 平移） */
-@keyframes zen-music-rec-titleswap {
-  10% { opacity: 0; }
-  20% { opacity: 1; }
-  30% { opacity: 1; }
-  40% { opacity: 0; }
-  50% { opacity: 0; }
-  60% { opacity: 1; }
-  70% { opacity: 1; }
-  80% { opacity: 0; }
-  90% { opacity: 0; }
-  100% { opacity: 1; }
-}
-`
-/** 每日推荐标题两态文案（Hydrogen showMoreTitle 原文，折两行：
- *  第一行「每 日」/ 第二行「推 荐」，不均匀空格是设计语言） */
-const REC_TITLE = '每 日\n推 荐'
-const REC_TITLE_MORE = '查 看\n详 情'
 
 /** 网易云封面 CDN 尺寸参数（按 Hydrogen 各区块的取图尺寸） */
 function withCoverParam(url: string | undefined, param: string): string {
@@ -208,13 +166,11 @@ export function MusicHomePage({
       .catch(() => {})
   }, [])
 
-  /** 点击 banner 打开的 BREAKING NEWS 详情弹窗目标（Hydrogen open-breaking-news 等价） */
+  /** 点击 banner 打开的 资讯详情弹窗目标（Hydrogen open-breaking-news 等价） */
   const [bnBanner, setBnBanner] = useState<NcmBannerItem | null>(null)
 
   return (
         <div className="mx-root miuix-music-page music-home-page flex min-h-full flex-col" data-miuix-music-page="home">
-      <style>{BANNER_TIMER_STYLE}</style>
-
       {/* ===== page-header：Banner + 每日推荐 + 最新音乐（三卡横排；
           手机竖屏改单列堆叠，卡片全宽） ===== */}
       <div className="music-home-highlights flex flex-wrap items-start justify-between gap-6 px-6 pt-[2.8vw] md:px-8 max-md:flex-col max-md:gap-9 max-md:px-4 max-md:pt-8">
@@ -231,7 +187,6 @@ export function MusicHomePage({
       {/* ===== page-content：4 个推荐区块（手机端收窄留白与网格间距） ===== */}
       <div className="music-home-sections mt-10 flex flex-col gap-10 px-6 pb-32 md:px-8 max-md:mt-8 max-md:gap-8 max-md:px-4 max-md:pb-28">
         <RecBlock
-          titleEN="RECOMMENDED SONG LIST"
           titleCN="推荐歌单"
           kind="playlist"
           items={playlists.map((p) => ({
@@ -243,7 +198,6 @@ export function MusicHomePage({
           }))}
         />
         <RecBlock
-          titleEN="RECOMMENDED ARTISTS"
           titleCN="推荐歌手"
           kind="artist"
           items={artists.map((a) => ({
@@ -255,7 +209,6 @@ export function MusicHomePage({
           }))}
         />
         <RecBlock
-          titleEN="NEWEST ALBUM"
           titleCN="最新专辑"
           kind="album"
           items={albums.map((a) => ({
@@ -267,7 +220,6 @@ export function MusicHomePage({
           }))}
         />
         <RecBlock
-          titleEN="TOP LIST"
           titleCN="排行榜"
           kind="playlist"
           items={toplists.map((t) => ({
@@ -280,7 +232,7 @@ export function MusicHomePage({
         />
       </div>
 
-      {/* BREAKING NEWS 详情弹窗（Hydrogen BreakingNewsDetailModal 等价） */}
+      {/* 资讯详情弹窗（Hydrogen BreakingNewsDetailModal 等价） */}
       <BreakingNewsModal
         banner={bnBanner}
         socket={socket}
@@ -299,15 +251,13 @@ function HomeBanner({
   onOpen,
 }: {
   banners: NcmBannerItem[]
-  /** 点击轮播图：打开 BREAKING NEWS 详情弹窗（Hydrogen bannerItem 等价） */
+  /** 点击轮播图：打开 资讯详情弹窗（Hydrogen bannerItem 等价） */
   onOpen: (banner: NcmBannerItem) => void
 }) {
   /** 横向偏移（每张 35vw；末尾补首图实现无缝回卷） */
   const [offsetIndex, setOffsetIndex] = useState(0)
   /** 回卷归零期间禁用过渡（避免从补位首图反向滚回第一张的可见回滚） */
   const [snap, setSnap] = useState(false)
-  /** 计时圆点动画开关（切换图时重启动画） */
-  const [timerActive, setTimerActive] = useState(false)
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null)
   const [hovered, setHovered] = useState(false)
 
@@ -330,14 +280,6 @@ function HomeBanner({
       if (timerRef.current) clearInterval(timerRef.current)
     }
   }, [hovered, banners.length])
-
-  useEffect(() => {
-    if (banners.length <= 1) return
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- 轮播切图时重启动画，与外部定时系统同步
-    setTimerActive(false)
-    const t1 = setTimeout(() => setTimerActive(true), 50)
-    return () => clearTimeout(t1)
-  }, [offsetIndex, banners.length])
 
   // 无缝回卷：滚到补位首图（length）后瞬时归零（先禁用过渡再重置）
   useEffect(() => {
@@ -377,43 +319,6 @@ function HomeBanner({
 
   return (
     <div className="music-home-banner relative w-[35vw] min-w-[280px] shrink-0 max-md:w-full max-md:min-w-0">
-      {/* 头部：BREAKING NEWS 黑条 + 计时圆点 */}
-      <div className="music-banner-heading absolute -top-[1.6vw] left-0 right-0 flex items-center justify-between">
-        <span
-          className="music-section-eyebrow py-[2px] pl-[3px] pr-10 text-[10px] font-bold uppercase tracking-widest"
-          style={{
-            backgroundColor: 'var(--md-sys-color-secondary-container)',
-            color: 'var(--md-sys-color-on-secondary-container)',
-          }}
-        >
-          Breaking News
-        </span>
-        <div className="flex items-center">
-          <span
-            className="h-px w-[9vw] min-w-[60px]"
-            style={{ backgroundColor: 'var(--md-sys-color-on-surface)' }}
-          />
-          <span
-            className="-mr-1.5 ml-2 flex h-[11px] w-[11px] items-center justify-center rounded-full border"
-            style={{
-              borderColor: 'var(--md-sys-color-on-surface)',
-              transform: timerActive ? 'rotate(180deg)' : undefined,
-              transition: 'transform 0.8s',
-            }}
-          >
-            <span
-              className="block h-[5px] w-[5px] rounded-[1px]"
-              style={{
-                backgroundColor: 'var(--md-sys-color-on-surface)',
-                animation: timerActive
-                  ? 'zen-music-banner-timer 3s linear'
-                  : undefined,
-              }}
-            />
-          </span>
-        </div>
-      </div>
-
       {/* 轮播图（hover 暂停；点击无动作）；位移用百分比（每张 = 容器 100%），
           桌面 35vw 与手机全宽通吃，不再绑死 35vw */}
       <div
@@ -442,42 +347,26 @@ function HomeBanner({
             />
           ))}
         </div>
-        {/* 下一张仍保留在轮播图右下角，圆形按钮保证触屏入口清晰。 */}
-        <button
-          type="button"
-          className="music-banner-next absolute bottom-2 right-2 flex h-9 w-9 items-center justify-center rounded-full transition-opacity hover:opacity-85"
-          onClick={() => setOffsetIndex((prev) => prev + 1)}
-          aria-label="下一张"
-        >
-          <ChevronRight className="h-5 w-5" />
-        </button>
+        {/* 页码点压在图上，点一下直接切换 */}
+        <div className="music-banner-dots absolute inset-x-0 bottom-0 flex justify-center">
+          {banners.map((_, index) => {
+            const active = offsetIndex % Math.max(banners.length, 1) === index
+            return (
+              <button
+                key={index}
+                type="button"
+                className="flex h-6 items-center px-[3px]"
+                onClick={() => setOffsetIndex(index)}
+                aria-label={`切换到第 ${index + 1} 张`}
+                aria-current={active || undefined}
+              >
+                <span />
+              </button>
+            )
+          })}
+        </div>
       </div>
 
-      {/* 下方横条选择器 */}
-      <div className="absolute -bottom-[1.2vw] left-0 flex items-center">
-        {banners.map((_, index) => {
-          const active = offsetIndex % Math.max(banners.length, 1) === index
-          return (
-            <button
-              key={index}
-              type="button"
-              className="px-1 pb-[0.8vw] pt-[0.8vw]"
-              onClick={() => setOffsetIndex(index)}
-              aria-label={`切换到第 ${index + 1} 张`}
-            >
-              <span
-                className={cn(
-                  'block transition-all duration-300',
-                  active ? 'h-[3px] w-14' : 'h-px w-7 opacity-50'
-                )}
-                style={{
-                  backgroundColor: 'var(--md-sys-color-on-surface)',
-                }}
-              />
-            </button>
-          )
-        })}
-      </div>
     </div>
   )
 }
@@ -489,8 +378,6 @@ function DailyRecommendation() {
   const setPendingMyDetail = useMusicStore((s) => s.setPendingMyDetail)
   /** 日期「MM\nDD」两行（Hydrogen recTime：月份与天数各 padStart(2)） */
   const [dateText, setDateText] = useState('')
-  /** hover 态：大字「每 日/推 荐」↔「查 看/详 情」切换（Hydrogen showMore） */
-  const [showMore, setShowMore] = useState(false)
 
   // 日期排程刷新至下一个零点（+100ms 兜底），睡眠唤醒经 focus/visibility 补刷
   useEffect(() => {
@@ -540,88 +427,24 @@ function DailyRecommendation() {
     setPage('mymusic')
   }
 
+  const [month, day] = dateText.split('\n')
   return (
-    <div
-      className="music-daily-card relative flex h-[13.6vw] min-h-[110px] w-[27vw] min-w-[240px] shrink-0 cursor-pointer items-center max-md:h-24 max-md:w-full max-md:min-w-0"
-      style={{
-        backgroundColor:
-          'color-mix(in srgb, var(--md-sys-color-primary-container) 78%, transparent)',
-      }}
-      onMouseEnter={() => setShowMore(true)}
-      onMouseLeave={() => setShowMore(false)}
+    <button
+      type="button"
+      className="music-daily-card flex w-[27vw] min-w-[240px] shrink-0 items-center gap-3 p-4 text-left max-md:w-full max-md:min-w-0"
       onClick={openDaily}
       title="查看每日推荐"
     >
-      {/*
-        左区几何（复刻 Hydrogen Recommendation.vue，不重叠版）：
-        卡高 13.6vw，两行大字 3.2vw×1.22×2 ≈ 7.8vw 垂直居中 → 上下各余 ≈2.9vw；
-        角标 1.8vw 从 top/bottom 0.9vw 到 2.7vw，与文字区不侵入；
-        文字容器 px-[1.7vw] 让行端避让角标水平延伸。
-        注意：左区必须 self-stretch 占满整卡高度，角标 top/bottom 才是相对
-        卡片边缘定位（外层 items-center 会把容器收缩为文字高度导致重叠）。
-      */}
-      <div className="relative ml-[2vw] flex w-[50%] min-w-0 items-center self-stretch justify-center px-[1.7vw] max-md:ml-5 max-md:px-3">
-        {/* 上 L 形角标（rec-title-border1） */}
-        <span
-          className="music-legacy-decoration absolute left-0 top-[0.9vw] h-[1.8vw] w-[1.8vw] border-l-2 border-t-2 max-md:top-1.5 max-md:h-4 max-md:w-4"
-          style={{ borderColor: 'var(--md-sys-color-on-surface)' }}
-          aria-hidden="true"
-        />
-        {/* 下 L 形角标（rec-title-border2） */}
-        <span
-          className="music-legacy-decoration absolute bottom-[0.9vw] right-0 h-[1.8vw] w-[1.8vw] border-b-2 border-r-2 max-md:bottom-1.5 max-md:h-4 max-md:w-4"
-          style={{ borderColor: 'var(--md-sys-color-on-surface)' }}
-          aria-hidden="true"
-        />
-        {/* 描边空心大字（3.2vw，两行折行；key 随两态切换重挂重启动画） */}
-        <span
-          key={showMore ? 'more' : 'rec'}
-          className={cn(
-            'music-daily-title flex-1 select-none whitespace-pre-line text-center text-[3.2vw] font-bold leading-[1.22] max-md:text-[22px]',
-            showMore && '[animation:zen-music-rec-titleswap_0.1s]'
-          )}
-          style={{
-            color: 'var(--md-sys-color-on-primary-container)',
-          }}
-        >
-          {showMore ? REC_TITLE_MORE : REC_TITLE}
-        </span>
-        {/* 英文小字（居中于两行之间，Hydrogen rec-title-en 0.7vw→0.55vw 收紧） */}
-        <span className="music-legacy-decoration absolute left-0 right-0 top-1/2 flex -translate-y-1/2 justify-center whitespace-nowrap font-bold text-[max(0.55vw,7px)] text-[var(--md-sys-color-on-surface-variant)]">
-          DAILY RECOMMENDATION
-        </span>
-      </div>
-
-      {/* 中区：主题色播放标记，整张卡继续打开每日推荐详情。 */}
-      <div className="ml-[1vw] flex w-[15%] items-center">
-        <span
-          className="music-daily-play relative flex h-[3.5vw] min-h-8 w-[3.5vw] min-w-8 items-center justify-center"
-          style={{
-            backgroundColor: 'var(--md-sys-color-primary)',
-          }}
-        >
-          <Play
-            className="h-[1.6vw] min-h-4 w-[1.6vw] min-w-4 fill-current transition-transform duration-200 hover:scale-110"
-            style={{ color: 'var(--md-sys-color-on-primary)' }}
-          />
-        </span>
-      </div>
-
-      {/* 右区：大号日期两行 + 右上小圆点 */}
-      <div className="mr-[1.5vw] flex w-[35%] items-center max-md:mr-5">
-        <span className="select-none whitespace-pre-line text-[3.9vw] font-bold leading-[1.05] tabular-nums text-[var(--md-sys-color-on-surface)] max-md:text-[26px]">
-          {dateText}
-        </span>
-      </div>
-      <span
-        className="absolute right-[1vw] top-[1vw] h-[0.6vw] min-h-2 w-[0.6vw] min-w-2 rounded-full opacity-70"
-        style={{
-          backgroundColor:
-            'color-mix(in srgb, var(--md-sys-color-on-surface-variant) 70%, transparent)',
-        }}
-        aria-hidden="true"
-      />
-    </div>
+      <span className="music-daily-date" aria-hidden="true">
+        <small>{month && `${Number(month)}月`}</small>
+        <b>{day && Number(day)}</b>
+      </span>
+      <span className="min-w-0 flex-1">
+        <strong className="music-daily-title">每日推荐</strong>
+        <small className="music-daily-note">根据你的口味生成，每天 6:00 更新</small>
+      </span>
+      <ChevronRight size={20} aria-hidden="true" className="music-daily-go" />
+    </button>
   )
 }
 
@@ -673,8 +496,8 @@ function NewestSongList({
 
   return (
     <div className="music-newest-card relative w-[24.4vw] min-w-[260px] shrink-0 max-md:w-full max-md:min-w-0">
-      {/* 标题（与 Banner 头部同高对齐；手机端堆叠后上移让出标题空间） */}
-      <span className="music-newest-heading absolute -top-[2.2vw] left-0 text-2xl font-bold text-[var(--md-sys-color-on-surface)] max-md:-top-7">
+      {/* 标题 */}
+      <span className="music-section-title">
         最新音乐
       </span>
       <div className="flex max-h-[13.7vw] min-h-[220px] flex-col overflow-y-auto [scrollbar-width:none] max-md:max-h-[248px] max-md:min-h-0">
@@ -702,12 +525,12 @@ function NewestSongList({
                 <img
                   src={song.cover}
                   alt=""
-                  className="h-[3.45vw] min-h-9 w-[3.45vw] min-w-9 shrink-0 object-cover max-md:h-11 max-md:w-11"
+                  className="music-newest-cover h-11 w-11 shrink-0 object-cover"
                   draggable={false}
                   loading="lazy"
                   decoding="async"
                 />
-                <div className="ml-[1vw] min-w-0 flex-1 text-left">
+                <div className="ml-3 min-w-0 flex-1 text-left">
                   <div
                     className="truncate text-base font-medium text-[var(--md-sys-color-on-surface)]"
                     title={song.name}
@@ -723,12 +546,12 @@ function NewestSongList({
               </div>
               <button
                 type="button"
-                className="ml-2 flex h-[2vw] min-h-6 w-[2vw] min-w-6 shrink-0 items-center justify-center text-[var(--md-sys-color-on-surface)] transition-transform duration-200 hover:opacity-70 active:scale-75 max-md:h-9 max-md:w-9"
+                className="music-round-button ml-2 flex h-9 w-9 shrink-0 items-center justify-center"
                 onClick={() => handlePlay(song)}
                 title={isCurrent ? '播放/暂停' : '播放'}
                 aria-label={isCurrent ? '播放或暂停' : '播放'}
               >
-                <Play className="h-[1.3vw] min-h-4 w-[1.3vw] min-w-4 fill-current max-md:h-5 max-md:w-5" />
+                <Play size={18} />
               </button>
             </div>
           )
@@ -750,12 +573,10 @@ export interface RecCardItem {
 }
 
 function RecBlock({
-  titleEN,
   titleCN,
   kind,
   items,
 }: {
-  titleEN: string
   titleCN: string
   /** 卡片点击打开的详情类型（我的音乐页详情区） */
   kind: 'playlist' | 'album' | 'artist'
@@ -781,28 +602,7 @@ function RecBlock({
 
   return (
     <section className="music-home-section">
-      {/* 区块头：黑底白字 EN 小标 + 灰色延伸线（手机端黑条收缩为文字宽度） */}
-      <div className="flex items-center">
-        <span
-          className="music-section-eyebrow mr-1.5 w-[20vw] min-w-[140px] shrink-0 py-px pl-1 text-[10px] font-bold uppercase tracking-widest max-md:w-auto max-md:min-w-0 max-md:pr-2"
-          style={{
-            backgroundColor: 'var(--md-sys-color-secondary-container)',
-            color: 'var(--md-sys-color-on-secondary-container)',
-            whiteSpace: 'nowrap',
-          }}
-        >
-          {titleEN}
-        </span>
-        <span
-          className="h-px flex-1"
-          style={{
-            backgroundColor:
-              'color-mix(in srgb, var(--md-sys-color-on-surface) 30%, transparent)',
-          }}
-        />
-      </div>
-      {/* CN 大标题 */}
-      <h3 className="mt-1 text-2xl font-bold leading-relaxed text-[var(--md-sys-color-on-surface)]">
+      <h3 className="music-section-title">
         {titleCN}
       </h3>
 

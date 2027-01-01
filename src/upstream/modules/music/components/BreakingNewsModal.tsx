@@ -17,13 +17,14 @@
  * album/playlist = 跳「我的音乐」详情、mv/external = 新标签页打开链接。
  */
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Loader2 } from 'lucide-react'
+import { Loader2, Music, X } from 'lucide-react'
 import type { Socket } from 'socket.io-client'
 import { apiGet } from '../musicApi'
 import { message } from '@/components/ui/message'
 import type { NcmBannerItem, NcmSong } from '../types'
 import { songToUpsertItem, useQueueAdd } from '../hooks/useQueueAdd'
 import { useMusicPlayer } from '../hooks/useMusicPlayer'
+import { useOverlayBack } from '../hooks/useOverlayBack'
 import { useMusicStore } from '../store'
 import { cn } from '@/lib/utils'
 
@@ -384,14 +385,6 @@ export interface BreakingNewsModalProps {
   onClose: () => void
 }
 
-/** 四角框装饰位置（Hydrogen frame-corner ×4） */
-const FRAME_CORNERS = [
-  'left-[-1px] top-[-1px] border-l-2 border-t-2',
-  'right-[-1px] top-[-1px] border-r-2 border-t-2',
-  'right-[-1px] bottom-[-1px] border-r-2 border-b-2',
-  'left-[-1px] bottom-[-1px] border-l-2 border-b-2',
-] as const
-
 export function BreakingNewsModal({
   banner,
   socket,
@@ -410,20 +403,20 @@ export function BreakingNewsModal({
   const resolved = useMemo(() => resolveBreakingNewsTarget(banner), [banner])
   const typeText =
     resolved.type === 1
-      ? 'SONG'
+      ? '歌曲'
       : resolved.type === 10
-        ? 'ALBUM'
+        ? '专辑'
         : resolved.type === 1000
-          ? 'PLAYLIST'
+          ? '歌单'
           : resolved.type === 1004
-            ? 'MV'
+            ? '视频'
             : resolved.type === 3000
-              ? 'EXTERNAL'
-              : 'UNKNOWN'
-  const displayTypeTitle = banner?.typeTitle || 'BREAKING NEWS'
+              ? '网页'
+              : '网页'
+  const displayTypeTitle = banner?.typeTitle || '音乐资讯'
   const shareUrl = detail?.shareUrl || buildShareUrl(resolved.type, resolved.id)
   const coverUrl = detail?.cover || banner?.pic || banner?.imageUrl || ''
-  const displayTitle = detail?.title || 'BREAKING NEWS'
+  const displayTitle = detail?.title || '音乐资讯'
   const displaySubtitle = detail?.subtitle || '暂无副标题'
   const displayDesc = detail?.desc || '暂无详细内容'
   const displayStats = detail?.stats || ''
@@ -454,6 +447,8 @@ export function BreakingNewsModal({
         if (serial === requestSerialRef.current) setLoading(false)
       })
   }, [banner])
+
+  useOverlayBack(Boolean(banner), onClose)
 
   // Escape 关闭（Hydrogen handleKeydown 同语义）
   useEffect(() => {
@@ -543,101 +538,23 @@ export function BreakingNewsModal({
   }
 
   return (
-    <div
-      className="fixed inset-0 z-[1200] flex items-center justify-center p-6"
-      style={{
-        backgroundColor: 'rgba(0,0,0,0.55)',
-        backdropFilter: 'blur(7px)',
-      }}
-      onClick={onClose}
-      role="presentation"
-    >
+    <div className="music-news-layer" onClick={onClose} role="presentation">
       <div
         role="dialog"
         aria-modal="true"
-        aria-label="Breaking News Detail"
-        className={cn(
-          'relative flex h-[min(520px,calc(100vh-56px))] w-[min(940px,100vw-48px)] flex-col overflow-hidden p-6 zen-dropdown-enter'
-        )}
-        style={{
-          backgroundColor:
-            'color-mix(in srgb, var(--md-sys-color-surface) 96%, transparent)',
-          border:
-            '1px solid color-mix(in srgb, var(--md-sys-color-outline) 55%, transparent)',
-          boxShadow: '0 26px 54px rgba(0, 0, 0, 0.35)',
-        }}
+        aria-label="资讯详情"
+        className="music-news-card zen-dropdown-enter"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* 135° 半调网格叠加（Hydrogen bn-panel-overlay） */}
-        <span
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0"
-          style={{
-            backgroundImage:
-              'linear-gradient(135deg, transparent 0%, transparent 43%, color-mix(in srgb, var(--md-sys-color-on-surface) 7%, transparent) 43%, color-mix(in srgb, var(--md-sys-color-on-surface) 7%, transparent) 44%, transparent 44%, transparent 100%)',
-          }}
-        />
-        {/* 四角框 */}
-        {FRAME_CORNERS.map((pos) => (
-          <span
-            key={pos}
-            className={cn('absolute h-2.5 w-2.5', pos)}
-            style={{ borderColor: 'var(--md-sys-color-on-surface)' }}
-            aria-hidden="true"
-          />
-        ))}
-
-        {/* 头部：黑底 chip + typeTitle / 解析类型标 */}
-        <div className="mb-[18px] flex shrink-0 items-center justify-between">
-          <span
-            className="px-3.5 py-1 text-[13px] font-bold tracking-wider"
-            style={{
-              backgroundColor: 'var(--md-sys-color-on-surface)',
-              color: 'var(--md-sys-color-surface)',
-            }}
-          >
-            BREAKING NEWS
-          </span>
-          <div className="flex items-center gap-2">
-            <span
-              className="border px-2 py-[3px] text-[11px] font-bold tracking-wider"
-              style={{
-                borderColor:
-                  'color-mix(in srgb, var(--md-sys-color-outline) 55%, transparent)',
-                color: 'var(--md-sys-color-on-surface)',
-                backgroundColor:
-                  'color-mix(in srgb, var(--md-sys-color-on-surface) 4%, transparent)',
-              }}
-            >
-              {displayTypeTitle}
-            </span>
-            <span
-              className="border px-[7px] py-[3px] text-[11px] font-bold tracking-wider"
-              style={{
-                borderColor:
-                  'color-mix(in srgb, var(--md-sys-color-outline) 55%, transparent)',
-                color: 'var(--md-sys-color-on-surface)',
-                backgroundColor:
-                  'color-mix(in srgb, var(--md-sys-color-on-surface) 4%, transparent)',
-              }}
-            >
-              {typeText}
-            </span>
-          </div>
+        <div className="music-news-head">
+          <strong>{displayTypeTitle}</strong>
+          <span className="music-news-type">{typeText}</span>
+          <button type="button" className="music-round-button flex h-9 w-9 items-center justify-center" onClick={onClose} aria-label="关闭">
+            <X size={20} />
+          </button>
         </div>
-
-        {/* 内容区：42% 封面 + 58% 信息列（Hydrogen 1:1 布局） */}
-        <div className="flex min-h-0 flex-1 gap-[18px]">
-          {/* 封面 */}
-          <div
-            className="w-[42%] shrink-0 overflow-hidden"
-            style={{
-              border:
-                '1px solid color-mix(in srgb, var(--md-sys-color-on-surface) 20%, transparent)',
-              backgroundColor:
-                'color-mix(in srgb, var(--md-sys-color-on-surface) 6%, transparent)',
-            }}
-          >
+        <div className="music-news-body">
+          <div className="music-news-cover">
             {coverUrl ? (
               <img
                 src={coverUrl}
@@ -648,18 +565,16 @@ export function BreakingNewsModal({
                 decoding="async"
               />
             ) : (
-              <div className="flex h-full items-center justify-center text-[13px] font-bold text-[var(--md-sys-color-on-surface-variant)]">
-                NO IMAGE
-              </div>
+              <div className="flex h-full items-center justify-center opacity-50"><Music size={32} /></div>
             )}
           </div>
 
           {/* 信息列 */}
           <div className="flex min-w-0 flex-1 flex-col items-start">
-            <h2 className="w-full break-words text-[28px] font-bold leading-[1.25] text-[var(--md-sys-color-on-surface)]">
+            <h2 className="w-full break-words">
               {displayTitle}
             </h2>
-            <div className="mt-2 text-[14px] font-bold text-[var(--md-sys-color-on-surface-variant)]">
+            <div className="mt-1 text-sm text-[var(--md-sys-color-on-surface-variant)]">
               {displaySubtitle}
             </div>
             <div
@@ -672,7 +587,7 @@ export function BreakingNewsModal({
               {displayDesc}
             </div>
             {displayStats && (
-              <div className="mt-2.5 text-[12px] font-bold text-[var(--md-sys-color-on-surface-variant)]">
+              <div className="mt-2.5 text-xs text-[var(--md-sys-color-on-surface-variant)]">
                 {displayStats}
               </div>
             )}
@@ -688,38 +603,12 @@ export function BreakingNewsModal({
               </div>
             )}
 
-            {/* 操作行：主按钮 + 复制链接 */}
-            <div className="mt-auto flex w-full gap-2.5 pt-[18px]">
-              <button
-                type="button"
-                className="h-9 min-w-32 border text-[13px] font-bold tracking-wide transition-transform duration-200 hover:-translate-y-px"
-                style={{
-                  backgroundColor: 'var(--md-sys-color-on-surface)',
-                  color: 'var(--md-sys-color-surface)',
-                  borderColor:
-                    'color-mix(in srgb, var(--md-sys-color-outline) 55%, transparent)',
-                }}
-                onClick={() => {
-                  void handlePrimary()
-                }}
-              >
-                {primaryLabel}
-              </button>
-              <button
-                type="button"
-                className="h-9 min-w-32 border text-[13px] font-bold tracking-wide transition-all duration-200 hover:-translate-y-px hover:bg-[color-mix(in_srgb,var(--md-sys-color-on-surface)_12%,transparent)]"
-                style={{
-                  backgroundColor:
-                    'color-mix(in srgb, var(--md-sys-color-on-surface) 6%, transparent)',
-                  color: 'var(--md-sys-color-on-surface)',
-                  borderColor:
-                    'color-mix(in srgb, var(--md-sys-color-outline) 55%, transparent)',
-                }}
-                onClick={() => {
-                  void handleCopy()
-                }}
-              >
+            <div className="mt-auto flex w-full gap-3 pt-4">
+              <button type="button" className="music-chip h-11 flex-1 justify-center" onClick={() => { void handleCopy() }}>
                 复制链接
+              </button>
+              <button type="button" className="music-primary-button h-11 flex-1 justify-center" onClick={() => { void handlePrimary() }}>
+                {primaryLabel}
               </button>
             </div>
           </div>
