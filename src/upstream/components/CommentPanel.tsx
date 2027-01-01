@@ -82,7 +82,7 @@ export function useRoomComments({
   const [sending, setSending] = useState(false)
   const [sendAsDanmaku, setSendAsDanmaku] = useState(false)
   const listRef = useRef<HTMLDivElement>(null)
-  const [autoScroll, setAutoScroll] = useState(true)
+  const [autoScroll, setAutoScroll] = useState(follow)
   const autoPausedRef = useRef(false)
   const listHeightRef = useRef(0)
   const pinToBottom = (list: HTMLDivElement) => {
@@ -99,6 +99,13 @@ export function useRoomComments({
   }
 
   useEffect(() => clearResumeTimer, [])
+
+  useEffect(() => {
+    if (follow) return
+    clearResumeTimer()
+    autoPausedRef.current = false
+    setAutoScroll(false)
+  }, [follow])
 
   const handleCommentScroll = () => {
     const list = listRef.current

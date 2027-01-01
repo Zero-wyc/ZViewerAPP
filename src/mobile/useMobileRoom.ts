@@ -17,12 +17,13 @@ type RoomData = {
   shareMethod?: 'webrtc' | 'stream-push'
   streamKey?: string | null
   requireApproval?: boolean
+  maxViewers?: number | null
   playback?: Playback
 }
 type Ack = { success: boolean; message?: string; code?: string; data?: RoomData }
 export type JoinPhase = 'connecting' | 'password' | 'joining' | 'waiting' | 'ready' | 'error' | 'closed'
 
-export function useMobileRoom(socket: Socket | null, roomId: string, options: { asHost?: boolean; hasPassword?: boolean; name?: string }) {
+export function useMobileRoom(socket: Socket | null, roomId: string, options: { asHost?: boolean; hasPassword?: boolean; name?: string; maxViewers?: number | null }) {
   const [phase, setPhase] = useState<JoinPhase>(options.hasPassword && !options.asHost ? 'password' : 'connecting')
   const [error, setError] = useState('')
   const [isHost, setIsHost] = useState(false)
@@ -41,6 +42,7 @@ export function useMobileRoom(socket: Socket | null, roomId: string, options: { 
     store.setRoomId(roomId)
     store.setActiveRoomId(roomId)
     store.setRoomName(initial.current.name || roomId)
+    store.setRoomSettings({ maxViewers: initial.current.maxViewers ?? null })
     useDanmakuStore.getState().setRoomId(roomId)
     return () => {
       generation.current++
@@ -79,6 +81,7 @@ export function useMobileRoom(socket: Socket | null, roomId: string, options: { 
       if (data.shareMethod) store.setShareMethod(data.shareMethod)
       if (data.streamKey !== undefined) store.setStreamKey(data.streamKey)
       if (data.requireApproval !== undefined) store.setRoomSettings({ requireApproval: data.requireApproval })
+      if (data.maxViewers !== undefined) store.setRoomSettings({ maxViewers: data.maxViewers })
     }
     const ready = (data: RoomData = {}) => {
       clearJoin()

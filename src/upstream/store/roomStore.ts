@@ -98,7 +98,7 @@ export type StreamStatus = 'live' | 'offline' | 'unknown'
 
 export interface RoomSettings {
   password: string | null
-  maxViewers: number
+  maxViewers: number | null
   requireApproval: boolean
 }
 
@@ -275,7 +275,7 @@ interface RoomState {
   roomId: string
   roomName: string
   password: string
-  maxViewers: number
+  maxViewers: number | null
   mode: RoomMode
   /**
    * 当前活跃房间 ID。
@@ -398,7 +398,7 @@ interface RoomState {
   setRoomId: (id: string) => void
   setRoomName: (name: string) => void
   setPassword: (password: string) => void
-  setMaxViewers: (max: number) => void
+  setMaxViewers: (max: number | null) => void
   setMode: (mode: RoomMode) => void
   setShareMethod: (method: ShareMethod) => void
   addViewer: (viewer: Viewer) => void
@@ -544,7 +544,7 @@ const defaultState = {
   roomId: '',
   roomName: '',
   password: '',
-  maxViewers: 10,
+  maxViewers: null as number | null,
   mode: 'watch-together' as RoomMode,
   activeRoomId: null as string | null,
   shareMethod: 'webrtc' as ShareMethod,
@@ -554,7 +554,7 @@ const defaultState = {
   guestModerators: [] as string[],
   roomSettings: {
     password: null as string | null,
-    maxViewers: 10,
+    maxViewers: null as number | null,
     requireApproval: true,
   } as RoomSettings,
   moviePermission: { ...DEFAULT_MOVIE_PERMISSION },

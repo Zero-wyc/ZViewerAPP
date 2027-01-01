@@ -89,7 +89,7 @@ export default function App() {
     setOpeningRoom(room.roomId)
     setError('')
     try {
-      navigate('/room/' + encodeURIComponent(room.roomId), { state: { name: room.name, hasPassword: room.hasPassword } })
+      navigate('/room/' + encodeURIComponent(room.roomId), { state: { name: room.name, hasPassword: room.hasPassword, maxViewers: room.maxViewers } })
     } catch (openError) {
       setError(statusMessage(openError))
       setOpeningRoom(null)
@@ -145,7 +145,7 @@ export default function App() {
       setRoomPassword('')
       setRequireApproval(false)
       setOpeningRoom(roomId)
-      navigate('/room/' + encodeURIComponent(roomId), { state: { asHost: true, name: roomName.trim() } })
+      navigate('/room/' + encodeURIComponent(roomId), { state: { asHost: true, name: roomName.trim(), maxViewers } })
     } catch (createError) {
       setError(statusMessage(createError))
       setCreateFailed(true)

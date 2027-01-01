@@ -110,14 +110,15 @@ html[data-mobile-appearance-theme="dark"] .mx-root.mx-inlay .mx-seg { background
 .rm-ctl .player-seek-played { background: #fff; }
 .rm-ctl .player-seek-knob { z-index: 11; width: 12px; height: 12px; border: 0; background: #fff; }
 .rm-ctl-row { display: flex; align-items: center; }
-.rm-ctl .player-tool { flex: 0 1 44px; min-width: 36px; width: auto; height: 44px; color: #fff; background: none; border-radius: 50%; }
+.rm-ctl .player-tool { flex: 0 0 44px; min-width: 44px; width: 44px; height: 44px; color: #fff; background: none; border-radius: 50%; }
 .rm-ctl .player-tool:active:not(:disabled) { background: rgba(255,255,255,.16); } .rm-ctl .player-tool .mx-ic { width: 24px; height: 24px; }
 .rm-ctl .player-display-controls { flex: 0 1 auto; width: auto; margin: 0; gap: 0; } .rm-ctl .player-display-controls .player-tool { width: 44px; }
-.rm-ctl-time { flex: 1 0 auto; padding: 0 4px; font-size: 12px; white-space: nowrap; } .rm-ctl-time b { margin-right: 6px; padding: 2px 7px; border-radius: 9px; background: var(--mx-error); font-size: 11px; font-weight: 500; }
+.rm-ctl-time { flex: 1 0 auto; padding: 0 4px; font-size: 12px; white-space: nowrap; } .rm-ctl-time-narrow { display: none; } .rm-ctl-time b { margin-right: 6px; padding: 2px 7px; border-radius: 9px; background: var(--mx-error); font-size: 11px; font-weight: 500; }
 .rm-ctl-rate { font-size: 14px; font-weight: 500; }
 .rm-ctl-composer { display: flex; align-items: center; gap: 4px; padding: 0 8px 4px; } .rm-ctl-composer input { height: 40px !important; border: 0 !important; border-radius: 20px !important; background: rgba(255,255,255,.18) !important; color: #fff; font-size: 15px !important; } .rm-ctl-composer input::placeholder { color: rgba(255,255,255,.72) !important; }
 /* 全屏多出转屏按钮，时间放到按钮上面一行 */
 :is(.zart-web-fullscreen, :fullscreen) .rm-ctl-row { flex-wrap: wrap; justify-content: space-between; } :is(.zart-web-fullscreen, :fullscreen) .rm-ctl-time { order: -1; flex: 1 0 100%; padding: 6px 8px 2px; }
+@media (max-width: 379px) { .rm-ctl-time-narrow { display: block; padding: 0 8px 2px; text-align: left; } .rm-ctl-time-inline { display: none; } }
 
 /* 播放设置：横屏时是右侧面板，露出左边的画面 */
 @media (orientation: landscape) {

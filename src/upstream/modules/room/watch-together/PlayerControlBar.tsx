@@ -553,6 +553,9 @@ export function PlayerControlBar({
           controlBarVisible || keepControlsVisible ? 'zart-controlbar-enter' : 'zart-controlbar-exit'
         )}
       >
+        {!isLive && <span className="rm-ctl-time rm-ctl-time-narrow mx-tnum" aria-hidden="true">
+          {`${formatDuration(currentTime)} / ${formatDuration(duration)}`}
+        </span>}
         {/* 进度条：轨道 + 缓冲 + 已播放 + 服务器同步线（直播源不渲染） */}
         {!isLive && (
           <div
@@ -653,7 +656,7 @@ export function PlayerControlBar({
               <Icon name={isPlaying ? 'pause_f' : 'play_arrow_f'} />
             </ControlButton>
             {onNextMovie && <ControlButton label="下一个影片" disabled={!nextMovieAvailable || nextMoviePending} onClick={onNextMovie}><Icon name="skip_next_f" /></ControlButton>}
-            <span className="rm-ctl-time mx-tnum">
+            <span className="rm-ctl-time rm-ctl-time-inline mx-tnum">
               {isLive ? <><b>直播</b>{watchTogether.duration > 0 && formatDuration(currentTime)}</> : `${formatDuration(currentTime)} / ${formatDuration(duration)}`}
             </span>
             <ControlButton label={danmakuEnabled ? '关闭弹幕' : '开启弹幕'} onClick={onToggleDanmaku}><Icon name={danmakuEnabled ? 'comment_f' : 'comments_disabled_f'} /></ControlButton>

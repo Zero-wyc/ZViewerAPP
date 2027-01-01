@@ -2,7 +2,7 @@ import { useRoomDisplayName } from '@/modules/room/hooks/useRoomDisplayName'
 import { useRoomMoviePermission } from '@/modules/room/hooks/useRoomMoviePermission'
 import { canRequestMovie } from '@/store/moviePermission'
 import { usePosterRefresh } from '@/hooks/usePosterRefresh'
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { useLocation } from 'react-router-dom'
 import { X } from 'lucide-react'
 import { useSocket, reconnectSocket } from '@/hooks/useSocket'
@@ -40,6 +40,7 @@ import { Dialog } from './miuix/layers'
 import { ChatPanel } from './miuix/room/ChatPanel'
 import { Notice, YesNo } from './miuix/room/Notice'
 import { setNoticeHost } from './miuix/room/noticeHost'
+import { topPanel, watchPanels } from './miuix/openPanels'
 import { Btn, Card, Icon, IconBtn, PillBtn, Row, Seg, Spinner, SwitchRow } from './miuix/ui'
 
 type RoomMode = ReturnType<typeof useRoomStore.getState>['mode']
@@ -82,6 +83,7 @@ export default function MobileRoom({ roomId, onLeave }: { roomId: string; onLeav
   const roomElement = useRef<HTMLElement>(null)
   const hostOffline = useRoomStore(s => s.hostOffline)
   const portalHost = usePortalHost()
+  const panel = useSyncExternalStore(watchPanels, topPanel)
   const [noticeArea, setNoticeArea] = useState<HTMLElement | null>(null)
   useLayoutEffect(() => {
     const root = roomElement.current, header = root?.querySelector<HTMLElement>('.mobile-room-header')
@@ -206,7 +208,7 @@ export default function MobileRoom({ roomId, onLeave }: { roomId: string; onLeav
   }
 
   // 全屏时看不到标签下面的提示区，控播申请回到屏幕顶部
-  const noticeVisible = !fullscreen && (portalHost === null || portalHost === document.body)
+  const noticeVisible = !fullscreen && !panel && (portalHost === null || portalHost === document.body)
   useLayoutEffect(() => {
     setNoticeHost(noticeVisible ? noticeArea : null)
     return () => setNoticeHost(null)

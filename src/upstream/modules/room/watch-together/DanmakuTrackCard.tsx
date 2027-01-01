@@ -10,6 +10,7 @@ import { extractMediaTitle } from '@/lib/mediaTitleParser'
 import { getDanmakuEpisodes, fetchDanmaku } from '@/modules/danmaku/api'
 import { MAX_LOCAL_DANMAKU_BYTES, parseLocalDanmaku } from '@/modules/danmaku/localImport'
 import type { DanmakuSource } from '@/modules/danmaku/types'
+import { isOffsetDraft, normalizeOffsetDraft, offsetDraftOf, type DanmakuOffsetDraft } from './danmakuOffset'
 
 const BV_REGEX = /^BV[0-9A-Za-z]{10}$/
 
@@ -54,7 +55,26 @@ export function DanmakuTrackCard() {
   const [importing, setImporting] = useState(false)
   const [adding, setAdding] = useState(false)
   const [editingId, setEditingId] = useState<string | null>(null)
+  const [offsetDrafts, setOffsetDrafts] = useState<Record<string, DanmakuOffsetDraft>>({})
   const editing = tracks.find((track) => track.trackId === editingId)
+  const offsetDraft = editing
+    ? offsetDrafts[editing.trackId] ?? offsetDraftOf(editing.offset)
+    : null
+
+  const updateOffsetDraft = (field: keyof DanmakuOffsetDraft, value: string) => {
+    if (!editing || !isOffsetDraft(value)) return
+    const next = { ...(offsetDraft ?? offsetDraftOf(editing.offset)), [field]: value }
+    setOffsetDrafts(previous => ({ ...previous, [editing.trackId]: next }))
+    if (value === '' || value === '-') return
+    void updateTrackOffset(editing.trackId, normalizeOffsetDraft(next).offset)
+  }
+
+  const commitOffsetDraft = () => {
+    if (!editing || !offsetDraft) return
+    const normalized = normalizeOffsetDraft(offsetDraft)
+    setOffsetDrafts(previous => ({ ...previous, [editing.trackId]: normalized.draft }))
+    void updateTrackOffset(editing.trackId, normalized.offset)
+  }
 
   /** 导入本地弹幕文件（B站 XML / B站 JSON / dandanplay JSON） */
   const handleImportFile = async (file: File) => {
@@ -253,85 +273,27 @@ export function DanmakuTrackCard() {
               />
               <InputRow
                 title="分钟"
-                type="number"
-                inputMode="numeric"
+                type="text"
+                inputMode="decimal"
+                pattern="-?[0-9]*"
                 step={1}
                 min={-999}
                 max={999}
-                value={String(Math.trunc(editing.offset / 60))}
-                onChange={(e) => {
-                  const value = e.target.value
-                  if (value === '' || value === '-') return
-                  const minutes = Number(value)
-                  if (Number.isNaN(minutes)) return
-                  const seconds = Math.round(
-                    editing.offset - Math.trunc(editing.offset / 60) * 60
-                  )
-                  const clampedMinutes = Math.min(
-                    999,
-                    Math.max(-999, minutes)
-                  )
-                  void updateTrackOffset(
-                    editing.trackId,
-                    clampedMinutes * 60 + seconds
-                  )
-                }}
-                onBlur={(e) => {
-                  const value = e.target.value
-                  if (value === '' || value === '-') {
-                    const seconds = Math.round(
-                      editing.offset - Math.trunc(editing.offset / 60) * 60
-                    )
-                    void updateTrackOffset(editing.trackId, seconds)
-                  }
-                }}
+                value={offsetDraft?.minutes ?? ''}
+                onChange={(e) => updateOffsetDraft('minutes', e.target.value)}
+                onBlur={commitOffsetDraft}
               />
               <InputRow
                 title="秒"
-                type="number"
-                inputMode="numeric"
+                type="text"
+                inputMode="decimal"
+                pattern="-?[0-9]*"
                 step={1}
                 min={-60}
                 max={60}
-                value={String(Math.round(editing.offset - Math.trunc(editing.offset / 60) * 60))}
-                onChange={(e) => {
-                  const value = e.target.value
-                  if (value === '' || value === '-') return
-                  const seconds = Number(value)
-                  if (Number.isNaN(seconds)) return
-                  const minutes = Math.trunc(editing.offset / 60)
-                  void updateTrackOffset(
-                    editing.trackId,
-                    minutes * 60 + seconds
-                  )
-                }}
-                onBlur={(e) => {
-                  const value = e.target.value
-                  const minutes = Math.trunc(editing.offset / 60)
-                  if (value === '' || value === '-') {
-                    void updateTrackOffset(editing.trackId, minutes * 60)
-                    return
-                  }
-                  let seconds = Number(value)
-                  if (Number.isNaN(seconds)) return
-                  // 将秒数规范化到 [-59, 59]，并向分钟进位
-                  let normalizedMinutes = minutes
-                  if (seconds >= 60) {
-                    normalizedMinutes += Math.floor(seconds / 60)
-                    seconds = seconds % 60
-                  } else if (seconds <= -60) {
-                    normalizedMinutes += Math.ceil(seconds / 60)
-                    seconds = seconds % 60
-                  }
-                  normalizedMinutes = Math.min(
-                    999,
-                    Math.max(-999, normalizedMinutes)
-                  )
-                  void updateTrackOffset(
-                    editing.trackId,
-                    normalizedMinutes * 60 + seconds
-                  )
-                }}
+                value={offsetDraft?.seconds ?? ''}
+                onChange={(e) => updateOffsetDraft('seconds', e.target.value)}
+                onBlur={commitOffsetDraft}
               />
             </Card>
             <Note>正数让弹幕晚出现，负数让弹幕早出现。</Note>

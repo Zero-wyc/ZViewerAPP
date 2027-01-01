@@ -9,7 +9,7 @@ import { readSubtitleLoadResponse } from './subtitleResponse'
  *   GET /api/subtitles/browse?movieId=&path=  列出目录
  *   GET /api/subtitles/load?movieId=&path=    读取字幕内容
  */
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Card, Icon, Row, SmallTitle, Spinner } from '../../../mobile/miuix/ui'
 import { apiFetch } from '@/lib/api'
 
@@ -42,9 +42,11 @@ export function SubtitleBrowser({ movieId, onSelect }: SubtitleBrowserProps) {
   const [loading, setLoading] = useState(true)
   const [loadingFile, setLoadingFile] = useState<string | null>(null)
   const [error, setError] = useState('')
+  const directoryRequest = useRef(0)
 
   const fetchDir = useCallback(
     async (dirPath?: string) => {
+      const requestId = ++directoryRequest.current
       setLoading(true)
       setError('')
       try {
@@ -52,6 +54,7 @@ export function SubtitleBrowser({ movieId, onSelect }: SubtitleBrowserProps) {
         if (dirPath) params.set('path', dirPath)
         const res = await apiFetch(`/api/subtitles/browse?${params}`)
         const data = (await res.json()) as BrowseResponse
+        if (requestId !== directoryRequest.current) return
         if (!res.ok || !data.success) {
           setError(data.message || '浏览目录失败')
           setEntries([])
@@ -61,10 +64,11 @@ export function SubtitleBrowser({ movieId, onSelect }: SubtitleBrowserProps) {
         setCurrentPath(data.currentPath || '')
         setParentPath(data.parentPath ?? null)
       } catch (err) {
+        if (requestId !== directoryRequest.current) return
         setError(err instanceof Error ? err.message : '网络错误')
         setEntries([])
       } finally {
-        setLoading(false)
+        if (requestId === directoryRequest.current) setLoading(false)
       }
     },
     [movieId]
@@ -77,11 +81,12 @@ export function SubtitleBrowser({ movieId, onSelect }: SubtitleBrowserProps) {
 
   const handleEntryClick = useCallback(
     async (entry: BrowseEntry) => {
+      if (loading || loadingFile) return
       if (entry.type === 'directory') {
         void fetchDir(entry.path)
         return
       }
-      if (!entry.isSubtitle || loadingFile) return
+      if (!entry.isSubtitle) return
       setLoadingFile(entry.path)
       setError('')
       try {
@@ -136,7 +141,7 @@ export function SubtitleBrowser({ movieId, onSelect }: SubtitleBrowserProps) {
               pre={<Icon name={entry.type === 'directory' ? 'folder_f' : 'subtitles_f'} className={entry.isSubtitle ? 'mx-st-ok' : undefined} />}
               end={loadingFile === entry.path ? <Spinner /> : undefined}
               arrow={entry.type === 'directory'}
-              disabled={!(entry.type === 'directory' || entry.isSubtitle) || loadingFile === entry.path}
+              disabled={loading || !(entry.type === 'directory' || entry.isSubtitle) || loadingFile === entry.path}
               onClick={() => void handleEntryClick(entry)}
             />
           ))}

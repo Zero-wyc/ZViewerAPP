@@ -1,5 +1,5 @@
 import { usePortalHost } from '@/lib/portal-host'
-import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react'
 import { createPortal } from 'react-dom'
 import { X, Check, ChevronRight } from 'lucide-react'
 import { Button } from './Button'
@@ -7,6 +7,9 @@ import { cn } from '@/lib/utils'
 import { useSocket } from '@/hooks/useSocket'
 import { Notice, YesNo } from '../../../mobile/miuix/room/Notice'
 import { noticeHost, watchNoticeHost } from '../../../mobile/miuix/room/noticeHost'
+import { topPanel, watchPanels } from '../../../mobile/miuix/openPanels'
+import { placeSnacks } from '../../../mobile/miuix/placement'
+import { createRequestNotificationState } from './requestNotificationState'
 
 export interface RequestNotificationItem {
   /** 唯一标识，用于 React key 与状态管理 */
@@ -54,6 +57,73 @@ export function RequestNotification({
 }: RequestNotificationProps) {
   const portalHost = usePortalHost()
   const strip = useSyncExternalStore(watchNoticeHost, noticeHost)
+  const panel = useSyncExternalStore(watchPanels, topPanel)
+  const state = useRef(createRequestNotificationState())
+  const [leavingIds, setLeavingIds] = useState<Set<string>>(() => new Set())
+  const container = useRef<HTMLDivElement>(null)
+  const [placement, setPlacement] = useState<CSSProperties>({})
+  const useStrip = Boolean(strip && !panel)
+  const deadlines = items.map(item => ({
+    item,
+    deadline: state.current.deadline(item.id, item.autoCloseMs ?? 8000),
+  }))
+
+  const handleAction = useCallback((item: RequestNotificationItem, accepted: boolean) => {
+    if (!state.current.claim(item.id)) return
+    setLeavingIds(previous => new Set(previous).add(item.id))
+    if (accepted) item.onOk?.()
+    else item.onCancel?.()
+    window.setTimeout(() => onClose(item.id), 380)
+  }, [onClose])
+
+  useEffect(() => {
+    state.current.prune(new Set(items.map(item => item.id)))
+    setLeavingIds(previous => {
+      const next = new Set([...previous].filter(id => items.some(item => item.id === id)))
+      return next.size === previous.size ? previous : next
+    })
+  }, [items])
+
+  useEffect(() => {
+    const timers: number[] = []
+    for (const { item } of deadlines) {
+      if ((item.autoCloseMs ?? 8000) <= 0) continue
+      const remaining = state.current.remaining(item.id)
+      if (remaining <= 0) handleAction(item, false)
+      else timers.push(window.setTimeout(() => handleAction(item, false), remaining))
+    }
+    return () => timers.forEach(timer => window.clearTimeout(timer))
+  }, [deadlines, handleAction])
+
+  useLayoutEffect(() => {
+    if (useStrip) return
+    const update = () => {
+      const node = container.current
+      if (!node) return
+      const currentPanel = panel?.isConnected ? panel : null
+      if (!currentPanel) {
+        setPlacement(previous => Object.keys(previous).length === 0 ? previous : {})
+        return
+      }
+      const header = currentPanel.querySelector<HTMLElement>('.mx-sheet-head, .zv-modal-header, h2') ?? currentPanel
+      const safeTop = parseFloat(getComputedStyle(node).scrollPaddingTop) || 0
+      const top = placeSnacks(
+        currentPanel.getBoundingClientRect().top,
+        header.getBoundingClientRect().bottom,
+        node.offsetHeight,
+        safeTop,
+      )
+      setPlacement(previous => previous.top === top && previous.bottom === 'auto' ? previous : { top, bottom: 'auto' })
+    }
+    update()
+    const timer = window.setInterval(update, 150)
+    window.addEventListener('resize', update)
+    return () => {
+      window.clearInterval(timer)
+      window.removeEventListener('resize', update)
+    }
+  }, [panel, useStrip, items.length])
+
   // ESC 关闭最新一条（仅当有通知时）
   useEffect(() => {
     if (items.length === 0) return
@@ -61,29 +131,36 @@ export function RequestNotification({
       if (e.key === 'Escape') {
         // 关闭最后一条（数组末尾为最新）
         const latest = items[items.length - 1]
-        if (latest) {
-          latest.onCancel?.()
-          onClose(latest.id)
-        }
+        if (latest) handleAction(latest, false)
       }
     }
     document.addEventListener('keydown', onKeyDown)
     return () => document.removeEventListener('keydown', onKeyDown)
-  }, [items, onClose])
+  }, [items, handleAction])
 
   if (items.length === 0) return null
 
+  const cards = deadlines.map(({ item, deadline }) => (
+    <NotificationCard
+      key={item.id}
+      item={item}
+      deadline={deadline}
+      leaving={leavingIds.has(item.id)}
+      onAction={accepted => handleAction(item, accepted)}
+      strip={useStrip}
+    />
+  ))
+
   // 一起看页面有自己的提示区，申请排在标签下面，不盖住视频
-  if (strip) return createPortal(items.map((item) => <NotificationCard key={item.id} item={item} onClose={onClose} strip />), strip)
+  if (useStrip) return createPortal(cards, strip!)
 
   return createPortal(
     <div
-      className="zen-request-container fixed left-1/2 z-[300] flex w-96 max-w-[calc(100vw-2rem)] -translate-x-1/2 flex-col gap-2"
-      style={{ pointerEvents: 'none', perspective: '800px' }}
+      ref={container}
+      className="zen-request-container fixed left-1/2 z-[1400] flex w-96 max-w-[calc(100vw-2rem)] -translate-x-1/2 flex-col gap-2"
+      style={{ ...placement, pointerEvents: 'none', perspective: '800px' }}
     >
-      {items.map((item) => (
-        <NotificationCard key={item.id} item={item} onClose={onClose} />
-      ))}
+      {cards}
     </div>,
     portalHost ?? document.body
   )
@@ -91,41 +168,18 @@ export function RequestNotification({
 
 interface NotificationCardProps {
   item: RequestNotificationItem
-  onClose: (id: string) => void
+  deadline: number | null
+  leaving: boolean
+  onAction: (accepted: boolean) => void
   strip?: boolean
 }
 
-function NotificationCard({ item, onClose, strip = false }: NotificationCardProps) {
+function NotificationCard({ item, deadline, leaving, onAction, strip = false }: NotificationCardProps) {
   const { connected } = useSocket()
-  const [leaving, setLeaving] = useState(false)
   const { autoCloseMs = 8000 } = item
 
-  // 统一处理同意/拒绝/关闭：先播放淡出动画，再触发 onClose
-  const handleAction = useCallback(
-    (accepted: boolean) => {
-      if (leaving) return
-      setLeaving(true)
-      if (accepted) {
-        item.onOk?.()
-      } else {
-        item.onCancel?.()
-      }
-      // 等待动画结束后再从列表中移除
-      setTimeout(() => onClose(item.id), 380)
-    },
-    [leaving, item, onClose]
-  )
-
-  // 自动关闭：到时按拒绝处理
-  useEffect(() => {
-    if (autoCloseMs <= 0) return
-    const timer = setTimeout(() => {
-      handleAction(false)
-    }, autoCloseMs)
-    return () => clearTimeout(timer)
-  }, [autoCloseMs, handleAction])
-
-  if (strip) return <Notice timeout={autoCloseMs} end={<YesNo yes={item.okText} no={item.cancelText} disabled={leaving || !connected} onAnswer={handleAction} />}>{item.content}</Notice>
+  const remaining = deadline === null ? 0 : Math.max(0, deadline - Date.now())
+  if (strip) return <Notice timeout={remaining} end={<YesNo yes={item.okText} no={item.cancelText} disabled={leaving || !connected} onAnswer={onAction} />}>{item.content}</Notice>
 
   return (
     <div
@@ -147,7 +201,7 @@ function NotificationCard({ item, onClose, strip = false }: NotificationCardProp
           <div
             className="absolute left-0 top-0 h-full bg-[var(--md-sys-color-primary)]"
             style={{
-              animation: `request-notification-shrink ${autoCloseMs}ms linear forwards`,
+              animation: `request-notification-shrink ${remaining}ms linear forwards`,
               boxShadow:
                 '0 0 6px color-mix(in srgb, var(--md-sys-color-primary) 50%, transparent)',
             }}
@@ -171,7 +225,7 @@ function NotificationCard({ item, onClose, strip = false }: NotificationCardProp
           </div>
           <button
             type="button"
-            onClick={() => handleAction(false)}
+            onClick={() => onAction(false)}
             aria-label="关闭"
             className="rounded-[var(--md-sys-radius-small)] p-0.5 text-[var(--md-sys-color-on-surface-variant)] transition-all hover:bg-[var(--md-sys-color-surface-container)] hover:text-[var(--md-sys-color-on-surface)] hover:scale-110 active:scale-95"
           >
@@ -191,7 +245,7 @@ function NotificationCard({ item, onClose, strip = false }: NotificationCardProp
             variant="secondary"
             size="sm"
             className="h-8 px-3 text-xs"
-            onClick={() => handleAction(false)}
+            onClick={() => onAction(false)}
           >
             {item.cancelText ?? '拒绝'}
           </Button>
@@ -200,7 +254,7 @@ function NotificationCard({ item, onClose, strip = false }: NotificationCardProp
             size="sm"
             className="h-8 px-3 text-xs"
             icon={<Check className="h-3.5 w-3.5" />}
-            onClick={() => handleAction(true)}
+            onClick={() => onAction(true)}
           >
             {item.okText ?? '同意'}
           </Button>

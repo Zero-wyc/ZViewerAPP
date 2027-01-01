@@ -522,7 +522,7 @@ export function RoomInfoPanel({
           <Card>
             <SwitchRow title="入房需要审批" sub="观众加入前需要房主同意" checked={roomSettings.requireApproval} onChange={handleToggleRequireApproval} />
             <Row title="房间密码" sub="设置后加入需要输入，root 账户除外" arrow onClick={() => setEditing('password')} />
-            <Row title="观众上限" sub="1 到 100 人" arrow onClick={() => setEditing('limit')} />
+            <Row title="观众上限" value={roomSettings.maxViewers == null ? undefined : `${roomSettings.maxViewers} 人`} sub="1 到 100 人" arrow onClick={() => setEditing('limit')} />
           </Card>
           <SmallTitle>播放</SmallTitle>
           <Card>
@@ -570,7 +570,7 @@ export function RoomInfoPanel({
       <Dialog open={editing === 'password'} title="房间密码" text="留空保存会取消密码" ok="保存"
         field={{ label: '房间密码', placeholder: '新的密码' }} onOk={(value) => saveSettings({ password: value.trim() })} onClose={close} />
       <Dialog open={editing === 'limit'} title="观众上限" ok="保存"
-        field={{ label: '观众上限', type: 'number', value: String(roomSettings.maxViewers) }} onOk={handleSaveLimit} onClose={close} />
+        field={{ label: '观众上限', type: 'number', value: roomSettings.maxViewers == null ? '' : String(roomSettings.maxViewers) }} onOk={handleSaveLimit} onClose={close} />
       <Dialog open={pendingShareLink !== null} title="当前链接使用本机或内网地址"
         text={`${pendingShareLink && getAddressScope(new URL(pendingShareLink).hostname) === 'loopback'
           ? '该链接使用本机回环地址，其他设备无法打开。'
