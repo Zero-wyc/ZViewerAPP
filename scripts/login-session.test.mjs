@@ -810,7 +810,7 @@ test('server advertising mesh without native support shows no badge and logs in 
   assert.deepEqual(app.checked, [['https://fixture.invalid', 'auto', false]])
 })
 
-test('Harmony-compatible restore keeps the saved server and bypasses Android-only mesh', async t => {
+test('Harmony-compatible restore keeps the saved server when mesh is unsupported', async t => {
   const session = { serverUrl: 'https://fixture.invalid', user: fixtureUser, accessToken: 'old-access', refreshToken: 'old-refresh' }
   const app = await appHost(session, {
     easyTierSupported: false,

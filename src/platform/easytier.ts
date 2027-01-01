@@ -1,5 +1,6 @@
 import { registerPlugin } from '@capacitor/core'
-import { getRuntimePlatform } from './runtime'
+import { getHarmonyBridge, getRuntimePlatform } from './runtime'
+import type { HarmonyNativeBridge } from './contracts'
 
 export type EasyTierState = 'stopped' | 'starting' | 'running' | 'error'
 
@@ -38,6 +39,21 @@ function isAndroid(): boolean {
   }
 }
 
+function harmonyBridge(): HarmonyNativeBridge | undefined {
+  const bridge = getHarmonyBridge()
+  if (!bridge?.easyTierStatus || !bridge.easyTierStart || !bridge.easyTierStop) return undefined
+  return bridge
+}
+
+function isHarmony(): boolean {
+  try { return getRuntimePlatform() === 'harmony' } catch { return false }
+}
+
+function isSupported(): boolean {
+  if (isAndroid()) return true
+  return isHarmony() && harmonyBridge()?.easyTierAvailable === true
+}
+
 function stopFallback(): EasyTierStatus {
   return { state: 'stopped', available: false, forwardPort: 0, virtualIp: '', message: '', pid: 0 }
 }
@@ -69,18 +85,25 @@ function normalizeStartConfig(config: EasyTierStartConfig): EasyTierStartConfig 
 
 export const easyTier = {
   supported(): boolean {
-    return isAndroid()
+    return isSupported()
   },
   async status(): Promise<EasyTierStatus> {
-    if (!isAndroid()) return stopFallback()
-    return normalizeStatus(await native.status())
+    if (isAndroid()) return normalizeStatus(await native.status())
+    const bridge = harmonyBridge()
+    if (!bridge || !isSupported()) return stopFallback()
+    return normalizeStatus(await bridge.easyTierStatus!())
   },
   async start(config: EasyTierStartConfig): Promise<EasyTierStatus> {
-    if (!isAndroid()) return stopFallback()
-    return normalizeStatus(await native.start(normalizeStartConfig(config)))
+    const normalized = normalizeStartConfig(config)
+    if (isAndroid()) return normalizeStatus(await native.start(normalized))
+    const bridge = harmonyBridge()
+    if (!bridge || !isSupported()) return stopFallback()
+    return normalizeStatus(await bridge.easyTierStart!(normalized))
   },
   async stop(): Promise<EasyTierStatus> {
-    if (!isAndroid()) return stopFallback()
-    return normalizeStatus(await native.stop())
+    if (isAndroid()) return normalizeStatus(await native.stop())
+    const bridge = harmonyBridge()
+    if (!bridge || !isSupported()) return stopFallback()
+    return normalizeStatus(await bridge.easyTierStop!())
   },
 }

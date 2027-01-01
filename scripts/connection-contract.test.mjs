@@ -118,6 +118,23 @@ test('native contracts match web calls, Android methods, and Harmony bridge acti
   assert.deepEqual([...requestedActions].sort(), [...handledActions].sort(), 'Harmony bridge request actions and Index.ets handlers differ')
 })
 
+test('Harmony EasyTier methods and actions stay connected to the native service', async () => {
+  const platform = await source('src/platform/easytier.ts')
+  const bridge = await source('ZV-HarmonyOS/scripts/bridge-bootstrap.js')
+  const index = await source('ZV-HarmonyOS/entry/src/main/ets/pages/Index.ets')
+  const service = await source('ZV-HarmonyOS/entry/src/main/ets/services/EasyTierService.ets')
+  for (const method of ['easyTierStatus', 'easyTierStart', 'easyTierStop']) {
+    assert.match(platform, new RegExp(`\\b${method}\\b`), `web Harmony EasyTier method ${method} missing`)
+    assert.match(bridge, new RegExp(`\\b${method}\\s*:`), `bridge method ${method} missing`)
+    assert.match(index, new RegExp(`action === '${method}'`), `Index action ${method} missing`)
+  }
+  assert.match(index, /easyTierService\.(status|start|stop)/)
+  assert.match(service, /state: 'starting'/)
+  assert.match(service, /state: 'error'/)
+  assert.match(service, /state: 'stopped'/)
+  assert.match(service, /if \(this\.snapshotValue\.state === 'starting' \|\| this\.snapshotValue\.state === 'running'\)/)
+})
+
 test('ServerConnection request and response fields stay aligned across web, Android, Harmony, and Go', async () => {
   const web = await source('src/platform/serverConnection.ts')
   const harmony = await source('ZV-HarmonyOS/entry/src/main/ets/services/ServerConnection.ets')
