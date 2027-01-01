@@ -14,7 +14,11 @@
   };
   const request = (action, value) => new Promise((resolve, reject) => {
     const id = nextId++;
-    const timeout = action === 'requestOriginalServer' ? 20000 : action.startsWith('bilibili') ? 30000 : 10000;
+    const timeout = action === 'requestOriginalServer' ? 20000
+      : action === 'easyTierStart' ? 40000
+      : action === 'easyTierStop' ? 15000
+      : action === 'easyTierStatus' ? 5000
+      : action.startsWith('bilibili') ? 30000 : 10000;
     const timer = setTimeout(() => {
       pending.delete(id);
       reject(new Error(`Harmony ${action} timed out`));
@@ -35,6 +39,7 @@
   });
   window.zviewerNative = {
     platform: 'harmony',
+    easyTierAvailable: window.zviewerHost.isEasyTierAvailable?.() === true,
     getAppInfo: () => request('getAppInfo', null),
     getScreenShareCaptureSupport: () => request('getScreenShareCaptureSupport', null),
     armScreenShareCapture: (options) => request('armScreenShareCapture', options),
@@ -44,6 +49,9 @@
     configureServerConnection: (policy) => request('configureServerConnection', policy),
     probeServerConnection: (options) => request('probeServerConnection', options),
     requestOriginalServer: (options) => request('requestOriginalServer', options),
+    easyTierStatus: () => request('easyTierStatus', null),
+    easyTierStart: (options) => request('easyTierStart', options),
+    easyTierStop: () => request('easyTierStop', null),
     saveServerCredential: (options) => request('saveServerCredential', options),
     readServerCredential: (options) => request('readServerCredential', options),
     removeServerCredential: (options) => request('removeServerCredential', options),

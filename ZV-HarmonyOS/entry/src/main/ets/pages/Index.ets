@@ -11,6 +11,7 @@ import { screenShareCapturePolicy } from '../services/ScreenShareCapturePolicy';
 import { backgroundTaskManager } from '@kit.BackgroundTasksKit';
 import settings from '@ohos.settings';
 import { LocalWebResources } from '../services/LocalWebResources';
+import { easyTierService, EasyTierStartOptions } from '../services/EasyTierService';
 
 const LOCAL_ORIGIN = 'https://zviewer.local';
 const LOCAL_PAGE = `${LOCAL_ORIGIN}/index.html`;
@@ -60,6 +61,10 @@ class HarmonyHost {
 
   getPlatform(): string {
     return 'harmony';
+  }
+
+  isEasyTierAvailable(): boolean {
+    return easyTierService.isAvailable();
   }
 
   minimizeApp(): void {
@@ -117,6 +122,9 @@ class HarmonyHost {
     if (action === 'requestOriginalServer') {
       return JSON.stringify(await serverConnection.requestOriginalServer(JSON.parse(argument)));
     }
+    if (action === 'easyTierStatus') return JSON.stringify(await easyTierService.status());
+    if (action === 'easyTierStart') return JSON.stringify(await easyTierService.start(JSON.parse(argument) as EasyTierStartOptions));
+    if (action === 'easyTierStop') return JSON.stringify(await easyTierService.stop());
     if (action === 'saveServerCredential' || action === 'readServerCredential' || action === 'removeServerCredential') {
       let options: ServerCredentialArgument;
       try {
@@ -351,7 +359,7 @@ struct Index {
         .javaScriptProxy({
           object: this.host,
           name: 'zviewerHost',
-          methodList: ['getPlatform', 'minimizeApp', 'request'],
+          methodList: ['getPlatform', 'isEasyTierAvailable', 'minimizeApp', 'request'],
           controller: this.controller
         })
         .onLoadIntercept((event) => {

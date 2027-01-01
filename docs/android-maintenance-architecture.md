@@ -1,6 +1,6 @@
 # Android 客户端维护文档
 
-## 2027-01-01 鸿蒙组网返工同步记录
+## 2027-01-01 双端组网返工同步记录
 
 - 鸿蒙端不再保留未经证实的第二份登录令牌。`30fcd6d^` 没有 `MobileSessionStore`，计划记录的 A4a、A6a、A6b 已通过，加入原生会话存储后 A1 仍失败。初次 `hdc list targets` 返回 `[Empty]`，启动本机模拟器后目标为 `127.0.0.1:5555`，但最终 arm64 HAP 因设备 ABI 不匹配无法安装，所以 `ZV_FLUSH_MS=0` 与 `ZV_FLUSH_MS=8000` 的真实设备对照未覆盖。结论是鸿蒙登录继续使用网页 `localStorage` 单一会话源。
 - 鸿蒙 EasyTier bridge 的源码、版本提交号和可复现构建脚本已纳入 `native/easytier-ohos/` 与 `scripts/build-easytier-ohos.ps1`。构建固定到 EasyTier v2.7.2 提交 `2d5d1c9ee8538dbed4e3111f4f19e73a279a7d3c`，不包含本机路径、缓存或账户信息。
@@ -8,6 +8,7 @@
 - 鸿蒙服务在 `dispose()` 后可由新的 Ability 调用 `revive()` 恢复。缺少原生库时只关闭组网能力，登录仍走原地址。
 - 正式 HAP ABI 检查已加入 `test:packaging`。ARM64 库必须存在，x86_64 库会触发失败。鸿蒙原生库压缩保持关闭，因为压缩收益虽然明显，当前支持范围内还没有完成加载和后台恢复的设备证明。
 - 最终 HAP 构建成功，包内只含 `libs/arm64-v8a/libzvmesh.so`。模拟器安装原始错误为 `install parse native so failed` 和 ABI 不匹配。未把模拟器 x86_64 临时库纳入发布源码。
+- 主分支补齐 Harmony 网页桥接声明：`HarmonyNativeBridge`、ArkTS `Index.ets` 和 `bridge-bootstrap.js` 共同暴露 EasyTier 状态、启动、停止与能力字段。缺少原生库时仍保持直接地址回退，`test:harmony` 与 TypeScript 类型检查覆盖该契约。
 
 维护入口：[当前基线](#当前维护基线2026-12-31) · [架构源码](#架构与源码入口) · [构建与清理](#构建发布与清理) · [历史记录](#历史版本记录)
 
@@ -52,7 +53,7 @@
 - 底部提示用 `snack()`，容器 `<Snacks />` 只在 `MiuixAppearance.tsx` 放一个，大厅和房间共用；不要再放到页面里，否则进房间后会丢失或重复。
 - 界面按能力判断，不按“不是某平台”判断：“保存二维码”只在安卓显示，其他平台说明先截图。每个二级页面和弹层都有看得见的返回或关闭按钮，供 iOS 复用。
 - 返回键顺序：最上面的弹层或外观页 → 回到起点标签（已登录或正在恢复为“房间”，否则为“服务器”）→ 退到后台。软键盘弹出时隐藏底栏，由 `miuix/keyboard.ts` 按可视高度判断；没有收到高度变化时，失去焦点 250 毫秒后也会恢复，切换输入框不会闪。
-- 一起看（第 3 批，2027-01-01）：样式在 `miuix/room.css`，只属于房间的小组件在 `miuix/room/`（聊天页、提示条、片单缩略图、菜单锚点）。旧的 `mobile.css`、`appearance.css`、`design.css` 里还留着部分旧房间样式，第 6 批统一清理。
+- 一起看（第 3 批，2027-01-01）：样式在 `miuix/room.css`，只属于房间的小组件在 `miuix/room/`（聊天页、提示条、片单缩略图、菜单锚点）。旧的 `mobile.css`、`appearance.css`、`design.css` 里还留着部分旧房间样式。第 6 批仅清理不再使用的入口，仍有引用的文件继续保留。
 - 有视频的房间不做任何背景模糊：`MobileRoom.tsx` 在 `<html>` 上写 `data-over-video`，`room.css` 据此把所有元素和伪元素的 `backdrop-filter` 关掉。新加的元素不用单独处理，也不要在一起看里加依赖模糊才看得清的半透明底。
 - 提示区在标签下方，不随内容滚动：断线、房主离线、入房申请由 `MobileRoom.tsx` 直接画；`WatchTogetherCore` 发出的跳转、暂停、继续播放申请经 `room/noticeHost.ts` 挂到同一处。全屏时提示区看不见，申请自动回到屏幕顶部的卡片。8 秒或 12 秒超时按拒绝处理，和原来一样。
 - 聊天的收发、历史重试和自动滚动在 `CommentPanel.tsx` 的 `useRoomComments`，一起看的 `ChatPanel` 和一起听的评论面板共用。列表高度变化也会触发滚动事件，不能当成用户往上翻。

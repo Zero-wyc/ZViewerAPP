@@ -9,6 +9,7 @@
 - `scripts/harmony-abi.mjs` 已接入 `test:packaging`。它检查正式源码必须包含 ARM64 库，禁止 `ZV-HarmonyOS/entry/libs/x86_64`。运行时夹具会实际放入一个 x86_64 库并确认检查失败，保留了失败证明。正式 HAP 的 ABI 仍需以最终包清单为准。
 - `module.json5` 显式设置 `compressNativeLibs` 为 `false`。当前 HAP 的 `libzvmesh.so` 是 ZIP 未压缩条目，约 15.4 MB。离线压缩估算约 5.9 MB，但没有在目标 API 26 设备上证明压缩后 N-API 加载和后台恢复都安全，所以本次不启用压缩。
 - 2027-01-01 最终 HAP 构建成功。包内只有 `libs/arm64-v8a/libzvmesh.so`，没有 `libs/x86_64`。模拟器安装原始错误为 `install parse native so failed` 和 `Abi type supported by the device does not match the Abi type configured in the C++ project`。同一最终源码的临时 x86_64 构建还因本机 crates.io 索引更新无进展而停止，未把临时库放入正式源码或 HAP。
+- 主分支补齐 Harmony 网页桥接声明：`HarmonyNativeBridge`、ArkTS `Index.ets` 和 `bridge-bootstrap.js` 共同暴露 EasyTier 状态、启动、停止与能力字段。缺少原生库时仍保持直接地址回退，`test:harmony` 与 TypeScript 类型检查覆盖该契约。
 
 维护入口：[当前基线](#当前维护基线2026-12-31) · [架构源码](#架构与源码入口) · [构建与清理](#构建发布与清理) · [历史记录](#历史版本记录)
 
@@ -51,7 +52,7 @@
 - 底部提示用 `snack()`，容器 `<Snacks />` 只在 `MiuixAppearance.tsx` 放一个，大厅和房间共用；不要再放到页面里，否则进房间后会丢失或重复。
 - 界面按能力判断，不按“不是某平台”判断：“保存二维码”只在安卓显示，其他平台说明先截图。每个二级页面和弹层都有看得见的返回或关闭按钮，供 iOS 复用。
 - 返回键顺序：最上面的弹层或外观页 → 回到起点标签（已登录或正在恢复为“房间”，否则为“服务器”）→ 退到后台。软键盘弹出时隐藏底栏，由 `miuix/keyboard.ts` 按可视高度判断；没有收到高度变化时，失去焦点 250 毫秒后也会恢复，切换输入框不会闪。
-- 一起看（第 3 批，2027-01-01）：样式在 `miuix/room.css`，只属于房间的小组件在 `miuix/room/`（聊天页、提示条、片单缩略图、菜单锚点）。旧的 `mobile.css`、`appearance.css`、`design.css` 里还留着部分旧房间样式，第 6 批统一清理。
+- 一起看（第 3 批，2027-01-01）：样式在 `miuix/room.css`，只属于房间的小组件在 `miuix/room/`（聊天页、提示条、片单缩略图、菜单锚点）。旧的 `mobile.css`、`appearance.css`、`design.css` 里还留着部分旧房间样式。第 6 批仅清理不再使用的入口，仍有引用的文件继续保留。
 - 有视频的房间不做任何背景模糊：`MobileRoom.tsx` 在 `<html>` 上写 `data-over-video`，`room.css` 据此把所有元素和伪元素的 `backdrop-filter` 关掉。新加的元素不用单独处理，也不要在一起看里加依赖模糊才看得清的半透明底。
 - 提示区在标签下方，不随内容滚动：断线、房主离线、入房申请由 `MobileRoom.tsx` 直接画；`WatchTogetherCore` 发出的跳转、暂停、继续播放申请经 `room/noticeHost.ts` 挂到同一处。全屏时提示区看不见，申请自动回到屏幕顶部的卡片。8 秒或 12 秒超时按拒绝处理，和原来一样。
 - 聊天的收发、历史重试和自动滚动在 `CommentPanel.tsx` 的 `useRoomComments`，一起看的 `ChatPanel` 和一起听的评论面板共用。列表高度变化也会触发滚动事件，不能当成用户往上翻。
@@ -966,13 +967,6 @@ TypeScript/Vite、Android Debug APK 与 HarmonyOS 未签名 Debug HAP 构建通�
 | 安装包 | `release/batch5-listen-20270101/ZViewer-Android-2.7.9-batch5-listen-debug.apk`，59,241,046 字节，SHA-256 `D938A6D2D6E9B66DD7D46177BE782395653D6D9D54F3F7FE7D2EC9C8E7A1C9BD`。`release/batch5-listen-20270101/ZViewer-HarmonyOS-2.7.9-batch5-listen-debug-unsigned.hap`，20,135,567 字节，SHA-256 `67CC28D94DFF8DE5A26452609C989A27F857852327D21E84EB7353511A0D2E76`。 |
 
 本轮未连接 Android 或 HarmonyOS 设备，未完成实体设备 UI、真实多人房间聊天、真实网络播放、锁屏后台和系统音频路由验收。未构建 iOS，未做第 3 批返工、鸿蒙组网或第 6 批投屏、语音、横屏和平板改动。HarmonyOS 包仍需有效签名后才能安装。
-
-登录会话只使用网页 `localStorage`。本次返工没有保留第二份原生令牌存储，因为现有基线和返工验收没有证明它能修复 A1。完整 Ability 进程重启后的网页存储行为仍需在真实鸿蒙设备上按 `ZV_FLUSH_MS=0` 与 `ZV_FLUSH_MS=8000` 对照确认。
-
-故障处理方面，组网宿主断开后登录流程回到原地址，HTTPS 组网探测使用原生证书策略，应用切后台时不停止 EasyTier。正式 HAP 只打包 `arm64-v8a/libzvmesh.so`，x86_64 库只能放在模拟器测试包中，并由 `scripts/harmony-abi.mjs` 在源码检查和测试中阻止进入正式包。iOS 以后复用同一个库时，需要单独实现安全存储、应用生命周期、后台网络权限和架构切片，不能直接复用 HarmonyOS 的 ArkTS 桥。iOS 也要保持密码和续签令牌只发原地址，并在模拟器与真机分别验证后台恢复、进程重启和无库降级路径。
-
-验证记录见 `docs/harmony-mesh-rework-2027-01-01.md`。本轮不复用旧截图或旧设备结论。最终 HAP、HAP 内 ABI、auto-login 原文和切后台回前台结果以本轮最终构建后的记录为准。
-
 
 ## 2027-01-01 Miuix 第 6 批界面维护
 

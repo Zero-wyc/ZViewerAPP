@@ -122,6 +122,10 @@ export interface ScreenShareNativePort {
 }
 
 export interface HarmonyNativeBridge {
+  easyTierAvailable?: boolean
+  easyTierStatus?(): Promise<EasyTierStatusContract>
+  easyTierStart?(options: EasyTierStartOptionsContract): Promise<EasyTierStatusContract>
+  easyTierStop?(): Promise<EasyTierStatusContract>
   getScreenShareCaptureSupport?(): Promise<{ supported: boolean }>
   armScreenShareCapture?(options: ScreenShareSession): Promise<void>
   cancelScreenShareCapture?(options: ScreenShareSession): Promise<void>
@@ -160,6 +164,25 @@ export interface HarmonyNativeBridge {
   bilibiliPollQr?(key: string): Promise<{ status: number; message?: string; loggedIn?: boolean; proxyStatus?: BilibiliProxyStatus }>
   bilibiliCancelQr?(): Promise<void>
   bilibiliLogout?(): Promise<BilibiliProxyStatus>
+}
+
+export interface EasyTierStatusContract {
+  state: 'stopped' | 'starting' | 'running' | 'error'
+  available: boolean
+  forwardPort: number
+  virtualIp: string
+  message: string
+  pid: number
+}
+
+export interface EasyTierStartOptionsContract {
+  networkName: string
+  networkSecret: string
+  peers: string[]
+  hostVirtualIP: string
+  hostPort: number
+  scheme?: string
+  listenPort?: number
 }
 
 export interface BilibiliHostMedia {
