@@ -133,3 +133,29 @@ test('renaming the font link fails the HarmonyOS sync instead of falling back to
   const f = await distFixture(t, '<html><head><link rel="stylesheet" href="./fonts/renamed.css" /></head></html>')
   await assert.rejects(copyWebAssets(f.dist, f.web, ''), /must link fonts\/HarmonyOS_Sans_SC\.ttf/)
 })
+
+test('Android, HarmonyOS and iOS versions and build numbers stay aligned with package.json', async () => {
+  const pkg = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'))
+  const version = pkg.version
+  const [major, minor, patch] = version.split('.').map(Number)
+  const expectedBuild = major * 100 + minor * 10 + patch
+
+  const gradle = await readFile(new URL('../ZV-Android/app/build.gradle', import.meta.url), 'utf8')
+  assert.match(gradle, new RegExp(`versionName\\s+"${version.replaceAll('.', '\\.')}"`))
+  assert.match(gradle, new RegExp(`versionCode\\s+${expectedBuild}\\b`))
+
+  const harmony = JSON.parse(await readFile(new URL('../ZV-HarmonyOS/AppScope/app.json5', import.meta.url), 'utf8'))
+  assert.equal(harmony.app.versionName, version)
+  assert.equal(harmony.app.versionCode, expectedBuild)
+
+  const pbx = await readFile(new URL('../ZV-iOS/App/App.xcodeproj/project.pbxproj', import.meta.url), 'utf8')
+  const marketingVersions = [...pbx.matchAll(/MARKETING_VERSION = ([^;]+);/g)].map(m => m[1])
+  const buildNumbers = [...pbx.matchAll(/CURRENT_PROJECT_VERSION = ([^;]+);/g)].map(m => Number(m[1]))
+  assert.ok(marketingVersions.length >= 2)
+  assert.ok(buildNumbers.length >= 2)
+  assert.ok(marketingVersions.every(v => v === version), `iOS MARKETING_VERSION mismatch: ${marketingVersions}`)
+  assert.ok(buildNumbers.every(v => v === expectedBuild), `iOS CURRENT_PROJECT_VERSION mismatch: ${buildNumbers}`)
+
+  const spm = await readFile(new URL('../ZV-iOS/App/CapApp-SPM/Package.swift', import.meta.url), 'utf8')
+  assert.doesNotMatch(spm, /\.iOS\(\.v26\)/, 'CapApp-SPM uses swift-tools-version 5.9 and must declare .iOS("26.0")')
+})

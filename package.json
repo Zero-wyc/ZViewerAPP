@@ -12,7 +12,7 @@
     "preview": "vite preview",
     "android:sync": "npm run build -- --base=./ && cap sync android",
     "android:open": "cap open android",
-    "ios:sync": "npm run build -- --base=./ && cap sync ios",
+    "ios:sync": "npm run build -- --base=./ && cap sync ios && node scripts/sync-ios.mjs",
     "ios:open": "cap open ios",
     "postinstall": "patch-package --error-on-fail",
     "typecheck": "tsc --noEmit -p tsconfig.app.json",
