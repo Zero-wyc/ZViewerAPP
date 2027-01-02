@@ -1,6 +1,12 @@
 use std::{env, process::Command};
 
 fn main() {
+    let target_vendor = env::var("CARGO_CFG_TARGET_VENDOR").unwrap_or_default();
+    if target_vendor == "apple" {
+        println!("cargo:rustc-cdylib-link-arg=-Wl,-install_name,@rpath/ZVMesh.framework/ZVMesh");
+        return;
+    }
+
     let obj = format!("{}/napi.o", env::var("OUT_DIR").unwrap());
     let cc = env::var(format!(
         "CC_{}",

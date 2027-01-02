@@ -13,6 +13,7 @@ const LICENSES = [
   { title: 'HarmonyOS Sans', sub: '界面字体。Copyright 2021 Huawei Device Co., Ltd.', file: 'fonts/LICENSE-HarmonyOS-Sans.txt' },
   { title: 'Miuix、Material Symbols', sub: '界面参数、交互和图标，已用 CSS 重写。Apache-2.0', file: 'licenses/Miuix-Apache-2.0.txt' },
   { title: 'EasyTier', sub: 'LGPL-3.0', file: 'licenses/EasyTier-LGPL-3.0.txt' },
+  { title: 'GNU GPL-3.0（EasyTier 附带）', sub: 'LGPL-3.0 引用的 GPL-3.0 全文', file: 'licenses/EasyTier-GPL-3.0.txt' },
   { title: '全部第三方组件', sub: '来源和许可说明', file: 'licenses/THIRD-PARTY-NOTICES.md' },
 ]
 

@@ -32,6 +32,7 @@ final class ZViewerBridgeViewController: CAPBridgeViewController {
         bridge?.registerPluginInstance(SystemMediaSessionPlugin())
         bridge?.registerPluginInstance(AudioRoutingPlugin())
         bridge?.registerPluginInstance(ScreenSharePlugin())
+        bridge?.registerPluginInstance(EasyTierPlugin())
     }
 
     override var supportedInterfaceOrientations: UIInterfaceOrientationMask {

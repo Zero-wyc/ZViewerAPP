@@ -59,6 +59,13 @@ replace the library. The HarmonyOS release package is ARM64 only. An x86_64
 copy may be produced in the ignored build output for simulator testing and is
 blocked from the release source and HAP by the packaging check.
 
+The iOS client links the same EasyTier v2.7.2 bridge (`native/easytier-ohos/bridge`,
+commit `2d5d1c9ee8538dbed4e3111f4f19e73a279a7d3c`) as a dynamic framework
+(`ZVMesh.framework`, built via `scripts/build-easytier-ios.sh`), allowing users
+to rebuild and replace `Frameworks/ZVMesh.framework` inside the IPA in accordance
+with LGPL-3.0. Both `public/licenses/EasyTier-LGPL-3.0.txt` and
+`public/licenses/EasyTier-GPL-3.0.txt` are packaged with the client.
+
 ## Android native WebRTC
 
 The experimental Android screen-sharing sender uses `io.github.webrtc-sdk:android:144.7559.15`.

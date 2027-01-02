@@ -6,6 +6,7 @@
   "scripts": {
     "native:android": "node scripts/build-bilicore.mjs",
     "native:ios": "node scripts/build-bilicore.mjs --target=ios",
+    "native:ios:mesh": "bash scripts/build-easytier-ios.sh",
     "dev": "vite",
     "build": "tsc --noEmit -p tsconfig.app.json && vite build",
     "harmony:web": "npm run build -- --base=./ && node ZV-HarmonyOS/scripts/sync-web.mjs",

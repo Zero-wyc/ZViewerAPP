@@ -128,9 +128,6 @@ test('native contracts match web calls, Android methods, and Harmony bridge acti
   const swiftFiles = await (await import('node:fs/promises')).readdir(swiftDir)
   const swiftSources = await Promise.all(swiftFiles.filter(file => file.endsWith('.swift')).map(async file => [file, await source(`ZV-iOS/App/App/Plugins/${file}`)]))
   const swift = collectSwiftMethods(swiftSources)
-  // EasyTier is intentionally deferred to Stage 5 on iOS so easyTier.supported()
-  // stays synchronously false via Capacitor.isPluginAvailable('EasyTier').
-  const iosDeferredPlugins = new Set(['EasyTier'])
 
   for (const [relative, platform, harmonyPlatform] of moduleSpecs) {
     const text = await source(relative)
@@ -138,9 +135,7 @@ test('native contracts match web calls, Android methods, and Harmony bridge acti
     const expected = collectPluginMethods(text, variable)
     if (platform === 'android') {
       for (const method of expected) assert.ok(android.get(name)?.names.has(method), `${relative}: Android ${name}.${method} is missing`)
-      if (!iosDeferredPlugins.has(name)) {
-        for (const method of expected) assert.ok(swift.get(name)?.names.has(method), `${relative}: iOS Swift ${name}.${method} is missing`)
-      }
+      for (const method of expected) assert.ok(swift.get(name)?.names.has(method), `${relative}: iOS Swift ${name}.${method} is missing`)
     }
     if (harmonyPlatform === 'harmony') {
       const harmonyMethods = collectHarmonyMethods(text)
@@ -154,7 +149,7 @@ test('native contracts match web calls, Android methods, and Harmony bridge acti
   for (const [pluginName] of swift) {
     assert.match(bridgeVc, new RegExp(`registerPluginInstance\\(${pluginName}Plugin\\(\\)\\)`), `iOS bridge controller must register ${pluginName}Plugin`)
   }
-  assert.doesNotMatch(bridgeVc, /EasyTierPlugin/, 'EasyTierPlugin must not be registered on iOS before Stage 5')
+  assert.match(bridgeVc, /registerPluginInstance\(EasyTierPlugin\(\)\)/, 'Stage 5 must register EasyTierPlugin on iOS')
 
   const swiftConn = await source('ZV-iOS/App/App/Plugins/ServerConnectionPlugin.swift')
   assert.match(swiftConn, /private let controlQueue = DispatchQueue\(label:/)
