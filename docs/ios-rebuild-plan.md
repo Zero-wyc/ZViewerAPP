@@ -77,10 +77,11 @@ iOS 只补系统接口，不重写页面和业务。2.8.0 的代码量（不含�
 
 ## 代码怎么到 Mac
 
-- 从 `dev/miuix-ui` 的最新提交新建分支 `dev/ios`。提交以 Windows 上的 `ZViewer-client` 为准。Mac 从 GitHub 克隆得到 `dbe080b`，再导入未发布的提交。
-- 未发布的提交用 `git bundle` 经虚拟机 MCP 互传，不推送到公开仓库。
-- Mac 上生成或修改的 `ZV-iOS/`、Swift 代码在 Mac 提交后取回 Windows，每个阶段至少合并一次。同一时间只在一边改，避免冲突。
-- `node_modules`、`dist`、Go 产物、DerivedData 在 Mac 本地生成，不互传。Mac 上的仓库路径不要含空格或中文。
+- 从 `dev/miuix-ui` 的最新提交新建分支 `dev/ios`。所有代码修改与 Git 提交均在 Windows 的 `ZViewer-client` 完成。
+- macOS 虚拟机已直接挂载 Windows 目录：
+  - `~/ReimsWindowsDrives/E/codex-build/ZViewer/ZViewer-client`：只读 WebDAV 挂载（`read-only, noexec`），可直接读取 Windows 仓库最新源码与提交，无需再手工生成/上传 `git bundle`。
+  - `~/ReimsShareMount`：可读写 WebDAV 共享目录，用于回传构建产物（如 `.ipa`）。
+- 由于只读挂载不可执行且不可写入，Mac 侧在本地 APFS 目录 `~/work/ZViewer-client`（无空格、无中文）从共享目录直接同步代码（`git fetch` 或 `rsync`）并构建 `Bilicore.xcframework`、`ZVMesh.xcframework`、`DerivedData` 与未签名 IPA；`node_modules`、`dist`、`DerivedData`、`*.xcframework`、`*.ipa` 均不入库。
 - `.gitignore` 增加 iOS 的构建产物、同步进去的网页资源、`xcuserdata`、`*.xcframework` 和 `*.ipa`。
 - 签名材料、服务器地址和测试账号不写进仓库、脚本和日志。
 

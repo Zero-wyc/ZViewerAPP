@@ -7,96 +7,84 @@
 | 项目 | 当前状态 |
 | --- | --- |
 | 分支与起点 | `dev/ios`，基于 `dev/miuix-ui`（`3b9890f`，已含 2.8.0 `dbe080b` 与服务端 v5.6.3 对齐 `48da4b3`） |
-| 当前阶段 | **阶段 1（登录与外壳）完成**，准备推进阶段 2–5 |
+| 当前阶段 | **阶段 0–5（第一版全部功能代码与模拟器冒烟）已完成**；阶段 6（主动共享屏幕，需 Xcode 27 / iOS 27 SDK）按计划留待后续版本 |
 | 应用元数据 | `com.zviewer.mobile`，`2.8.0` / build `280`，最低系统 `iOS / iPadOS 26.0`，设备族 `1,2`（iPhone + iPad），设备包仅 ARM64 |
-| 工程形态 | Capacitor `8.5.2` + Swift Package Manager（`ZV-iOS/`）+ WKWebView，直接加载仓库根目录构建的 `dist/` 共享 Miuix 界面 |
-| 未签名 IPA | 尚未构建（设备 IPA 仅在用户明确要求时构建，发布另行确认） |
-| 真机验证 | **未验证**（截至阶段 0 仅有本机脚本与 iOS 26.5 模拟器证据） |
+| 工程形态 | Capacitor `8.5.2` + SPM（`ZV-iOS/`）+ WKWebView，直接加载仓库根目录构建的 `dist/` 共享 Miuix 界面 |
+| 原生依赖 | Go 静态库 `Bilicore.xcframework`（`scripts/build-bilicore.mjs --target=ios`）；Rust EasyTier 动态库 `ZVMesh.xcframework`（`scripts/build-easytier-ios.sh`，LGPL-3.0 可替换，随包附 `EasyTier-LGPL-3.0.txt` 与 `EasyTier-GPL-3.0.txt`） |
+| 未签名 IPA | 打包脚本 [build-unsigned-ios.sh](../ZV-iOS/scripts/build-unsigned-ios.sh) 与离线检查脚本 [inspect-unsigned-ipa.py](../ZV-iOS/scripts/inspect-unsigned-ipa.py) 已就绪；**尚未正式出包**（按约定待用户明确指示后构建） |
+| 真机验证 | **未验证**（所有功能目前仅含本机单测、Rust/Go 单测与 iOS 26.5 模拟器冒烟证据；详见下方“真机核验清单”） |
 
-### 维护规则与边界
+### 原生插件总览（`ZV-iOS/App/App/Plugins/`）
 
-- 所有客户端修改与 Git 提交以 Windows 仓库 `ZViewer-client` 为准；Mac 虚拟机仅通过 `git bundle` 互传未发布提交，不推送到公开仓库。
-- `ZV-iOS/` 只承载 Xcode 工程、系统配置与 Swift 原生插件，不写业务状态、房间权限或播放同步逻辑；共享改动落在 `src/`、`src/platform/`、`native/`，三端共用。
-- `node_modules`、`dist`、`ZV-iOS/App/App/public/`、`ZV-iOS/App/Frameworks/`、`DerivedData`、`*.xcframework`、`*.ipa` 均不入库。
+由 [ZViewerBridgeViewController.swift](../ZV-iOS/App/App/ZViewerBridgeViewController.swift) 在 `capacitorDidLoad()` 统一注册，并在 `webViewConfiguration(for:)` 开启 `allowsInlineMediaPlayback`、`allowsPictureInPictureMediaPlayback` 与 `mediaTypesRequiringUserActionForPlayback = []`：
 
-## 开发环境（阶段 0 实测）
+| 插件 | JS 名 | 核心实现 | 状态 |
+| --- | --- | --- | --- |
+| [CredentialVaultPlugin.swift](../ZV-iOS/App/App/Plugins/CredentialVaultPlugin.swift) | `CredentialVault` | Keychain（`kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`，默认访问组，不写 `kSecAttrAccessGroup`） | 已实现，模拟器验证 |
+| [ServerConnectionPlugin.swift](../ZV-iOS/App/App/Plugins/ServerConnectionPlugin.swift) | `ServerConnection` | `Bilicore` Go 桥（`configure`/`probe` 串行队列，`requestOriginalServer` 独立并发队列） | 已实现，模拟器验证 |
+| [ExternalLinksPlugin.swift](../ZV-iOS/App/App/Plugins/ExternalLinksPlugin.swift) | `ExternalLinks` | 严格白名单校验 `https://github.com/Zero-wyc/ZViewerAPP/releases*` 后调用 `UIApplication.shared.open` | 已实现，模拟器验证 |
+| [PlayerDisplayPlugin.swift](../ZV-iOS/App/App/Plugins/PlayerDisplayPlugin.swift) | `PlayerDisplay` | 方向锁定/解锁（`requestGeometryUpdate`）、沉浸（隐藏状态栏与 Home 条）、状态栏深浅色、屏幕亮度调节与退出恢复；原生 Activity PiP 返回 `supported: false`（走 WebKit 自带画中画） | 已实现，模拟器验证 |
+| [BilibiliProxyPlugin.swift](../ZV-iOS/App/App/Plugins/BilibiliProxyPlugin.swift) | `BilibiliProxy` | `Bilicore` Go 代理 + Keychain Cookie 持久化 + `pollQr` 剥离 Cookie + `Photos` 保存二维码到相册 | 已实现，模拟器冒烟 |
+| [SystemMediaSessionPlugin.swift](../ZV-iOS/App/App/Plugins/SystemMediaSessionPlugin.swift) | `SystemMediaSession` | `MPNowPlayingInfoCenter` + `MPRemoteCommandCenter`（play/pause/stop/prev/next/seekto）+ 异步封面与代际隔离 | 已实现，模拟器冒烟 |
+| [AudioRoutingPlugin.swift](../ZV-iOS/App/App/Plugins/AudioRoutingPlugin.swift) | `AudioRouting` | `AVAudioSession` `.playback`（AirPlay + Bluetooth A2DP）与中断恢复；当会话为 `.playAndRecord`（语音进行中）时不覆盖 WebKit 配置 | 已实现，模拟器冒烟 |
+| [EasyTierPlugin.swift](../ZV-iOS/App/App/Plugins/EasyTierPlugin.swift) | `EasyTier` | 动态 `ZVMesh.framework`（`zvmesh_run` op 2/4/5），后台串行队列，全内存配置不写文件、不记密钥 | 已实现，模拟器冒烟 |
+| [ScreenSharePlugin.swift](../ZV-iOS/App/App/Plugins/ScreenSharePlugin.swift) | `ScreenShare` | 第一版 `getCapabilities` 返回不支持（界面隐藏主动共享入口，不影响观看他人投屏）；主动共享留待阶段 6 | 占位合同完成 |
 
-2027-01-02 在 Reims-Go 托管的 macOS 虚拟机（`builtin.driver.reims-macos:macos-tahoe`）实测并记录：
+## 开发环境与共享目录协作
 
 | 项目 | 实测值 |
 | --- | --- |
-| 虚拟机快照 | `before-ios-stage0`（装工具前停机创建，`snapshot_list` 已确认） |
-| 主机架构与系统 | `x86_64`，macOS `26.7.5`（`25G450`），8 核 / 32 GB 内存，磁盘剩余 `65 GiB` |
-| Xcode / SDK | Xcode `26.5`（`17F42`），`iPhoneSimulator26.5.sdk`，`xcodebuild -checkFirstLaunchStatus` 通过 |
-| 模拟器 | iOS `26.5`，共 11 台可用设备（阶段 0 实测使用 `iPhone 17 Pro` 与 `iPad Pro 11-inch (M5)`） |
-| Node / npm | 官方包 `v24.18.0` / `11.16.0`（`~/toolchains/node`，SHA-256 校验通过，与 Windows 一致） |
-| Go | 官方包 `go1.26.8 darwin/amd64`（`~/toolchains/go`，SHA-256 校验通过，与 `native/bilicore/go.mod` 一致） |
-| Rust | 阶段 0 未安装（按计划留到阶段 5 自动组网再装） |
-| 仓库路径 | `~/work/ZViewer-client`（无空格、无中文） |
+| 虚拟机快照 | `before-ios-stage0`（装工具前停机创建） |
+| 主机架构与系统 | `x86_64`，macOS `26.7.5`（`25G450`），8 核 / 32 GB 内存 |
+| Xcode / SDK | Xcode `26.5`（`17F42`），`iPhoneSimulator26.5.sdk` |
+| 工具链 | Node `v24.18.0`、Go `1.26.8`、Rust `1.95.0`（含 `aarch64-apple-ios` / `x86_64-apple-ios`）、`protoc 29.3` |
+| 宿主机共享挂载 | `~/ReimsWindowsDrives/E/codex-build/ZViewer/ZViewer-client`（只读 WebDAV，直接读取 Windows 仓库最新代码）；`~/ReimsShareMount`（可读写 WebDAV，用于回传 IPA 等构建产物）；Mac 本地 APFS 工作目录 `~/work/ZViewer-client` |
 
-### 已发现的工程工具链细节
+### 已解决的工程工具链细节
 
-1. **Capacitor 8.5.2 SPM 与 iOS 26.0 部署目标冲突**：当 `project.pbxproj` 的 `IPHONEOS_DEPLOYMENT_TARGET = 26.0` 时，`npx cap sync ios` 会将 `ZV-iOS/App/CapApp-SPM/Package.swift` 重写为 `// swift-tools-version: 5.9` 搭配 `platforms: [.iOS(.v26)]`，而 `.v26` 枚举值在 `PackageDescription 6.2` 才引入，会导致 `xcodebuild` 解析失败。已在 [scripts/sync-ios.mjs](../scripts/sync-ios.mjs) 中于 `cap sync ios` 后自动规范化为 `.iOS("26.0")`（同时同步 `MARKETING_VERSION` 与 `CURRENT_PROJECT_VERSION`），并在 `test:packaging` 增加回归断言。
-2. **Xcode 26 `UIRequiresFullScreen` 废弃提示**：`Info.plist` 保留 `UIRequiresFullScreen = false` 会产生 Xcode 26.0+ 废弃警告（不影响构建）。
-3. **状态栏初始对比度（待阶段 1 处理）**：阶段 0 在浅色背景启动页上，顶部状态栏时间/电量图标为白色，源于 `capacitor.config.ts` 预设 `SystemBars.style: 'DARK'` 且阶段 1 的 `PlayerDisplay.setSystemBarStyle` 尚未接入。
+1. **Capacitor 8.5.2 SPM 与 iOS 26.0 冲突**：`npx cap sync ios` 会向 `Package.swift` 写入 `swift-tools-version: 5.9` + `.iOS(.v26)` 导致 Xcode 26 解析失败。已通过 [scripts/sync-ios.mjs](../scripts/sync-ios.mjs) 自动规范化为 `.iOS("26.0")` 并同步三端版本号，`test:packaging` 已固化断言。
+2. **模拟器 Keychain `-34018`**：模拟器构建若带 `CODE_SIGNING_ALLOWED=NO` 会缺少默认 entitlement 导致 Keychain 报 `OSStatus -34018`；模拟器调试改用 ad-hoc 签名（`CODE_SIGN_IDENTITY="-" CODE_SIGNING_REQUIRED=NO`）即可正常读写 Keychain；真机设备包经未签名 archive 后由用户重签侧载获得应用标识。
+3. **Xcode 26 `UIRequiresFullScreen` 警告**：保留 `UIRequiresFullScreen = false` 仅产生弃用提示，不影响构建。
 
-## 阶段 0 摸底实测结果
+## 验证证据汇总
 
-### 1. 脚本与回归基线（Mac vs Windows）
+### 1. 脚本、Go 与 Rust 单测（已通过）
 
-开工前在提交 `3435158` 上分别于 Windows 与 macOS 执行 `npm run typecheck` 和 `package.json` 全部 14 组 `test:*`（Mac 额外执行 `native/bilicore` 的 `go test ./...`）：
+- **Windows 全量回归（14 组 `test:*` + `typecheck`）**：全部 823/823 用例通过，0 失败：
+  - `typecheck`、`test:piik`（80/80）、`test:music:toolbar`（8/8）、`test:music:miuix`（6/6）、`test:miuix:round7`（4/4）、`test:bilibili`（98/98）、`test:alignment`（219/219）、`test:maintenance`（322/322）、`test:connection`（28/28，含 Swift `CAPPluginMethod` 全量合同与平台比较白名单守卫）、`test:batch3`（9/9）、`test:live`（11/11）、`test:upstream`（6/6）、`test:packaging`（13/13，含三端版本号一致与 SPM 校验）、`test:harmony`（16/16）、`test:playsvideo`（3/3）。
+- **Go 单测与安卓库重编**：`native/bilicore` 下 `go test ./...` 通过（含 `capacitor://localhost` 回环来源白名单与非法来源 403 测试）；已重编安卓 `ZV-Android/app/libs/bilicore.aar`（3.1 MB）与 iOS `Bilicore.xcframework`（`ios-arm64` + `ios-arm64_x86_64-simulator`）。
+- **Rust 组网桥单测与动态库构建**：`native/easytier-ohos/bridge` 新增操作码 `5`（JSON 配置入参、节点过滤、19333–19400 端口挑选、内存 TOML 生成与安全校验）；主机 `cargo test` 3/3 通过；成功产出动态 `ZVMesh.xcframework`（`ios-arm64` + `ios-x86_64-simulator`）。
 
-| 套件 | Windows 结果 | macOS 结果 | 差异说明 |
-| --- | --- | --- | --- |
-| `typecheck` | PASS | PASS | 无差异 |
-| `test:piik` | 80/80 PASS | 80/80 PASS | 无差异 |
-| `test:music:toolbar` | 8/8 PASS | 8/8 PASS | 无差异 |
-| `test:music:miuix` | 6/6 PASS | 6/6 PASS | 无差异 |
-| `test:miuix:round7` | 4/4 PASS | 4/4 PASS | 无差异 |
-| `test:bilibili` | 98/98 PASS | 97 PASS / 1 SKIP / 0 FAIL | Mac 虚拟机未装 `ffmpeg`，跳过 `FFmpeg multi-SIDX media keeps every decodable fragment in both parsing paths` |
-| `test:alignment` | 219/219 PASS | 初次 218 PASS / 1 SKIP；`npm run build` 后 219/219 PASS | 跳过项为 `构建产物包含两份 jassub wasm 与字幕字体`（因初次运行前尚未构建 `dist/`） |
-| `test:maintenance` | 313/313 PASS | 313/313 PASS | 无差异 |
-| `test:connection` | 19/19 PASS | 19/19 PASS | 无差异 |
-| `test:batch3` | 9/9 PASS | 9/9 PASS | 无差异 |
-| `test:live` | 11/11 PASS | 11/11 PASS | 无差异 |
-| `test:upstream` | 6/6 PASS | 6/6 PASS | 无差异 |
-| `test:packaging` | 12/12 PASS | 12/12 PASS | 阶段 0 收尾已新增三端版本与 SPM 校验，增至 13 项 |
-| `test:harmony` | 16/16 PASS | 16/16 PASS | 无差异 |
-| `test:playsvideo` | 3/3 PASS | 3/3 PASS | 无差异 |
-| `go test ./...`（`native/bilicore`） | 本轮未重跑 | `core`、`mobile` 全通过 | Go `1.26.8` 下 `core` 0.46s、`mobile` 0.97s |
+### 2. 模拟器实测证据（iOS / iPadOS 26.5）
 
-### 2. 模拟器实测（iOS / iPadOS 26.5 WKWebView）
+- **阶段 0 摸底（`iPhone 17 Pro` & `iPad Pro 11-inch (M5)`）**：
+  - `isSecureContext = true`（主线程 & Worker）、`crypto.randomUUID()` 可用、`navigator.mediaDevices.getUserMedia` 存在。
+  - ATS 实测：默认 ATS 放行回环与局域网数字 IP，拦截外部非 Apple 域名明文 HTTP；开启 `NSAllowsLocalNetworking = true` + `NSAllowsArbitraryLoadsInWebContent = true`（不全局关闭 ATS）后全部放通。
+  - `location.origin` 与 `new URL('capacitor://localhost/...').origin` 在 iOS 26.5 WebKit 均为 `"capacitor://localhost"`（`url-proxy.ts` 仍按协议+主机显式比较并补 Node 单测）。
+  - MSE：iPhone 主线程与 Worker 均仅有 `ManagedMediaSource`（无标准 `MediaSource`）；iPad 两者均有；支持 H.264/HEVC/AV1，不支持 VP9。
+  - 系统限制：`captureStream` / `webkitCaptureStream` 在双端均为 `false`（已隐藏音乐音量均衡与音频可视化开关）；`video.volume` / `audio.volume` 在模拟器可写（走 macOS 音频栈，**不代表真机**，代码保留写入读回探测及语音 WebAudio `GainNode` 回退）。
+  - `OffscreenCanvas`（2D + WebGL2）与同步/异步 `WebAssembly` 在主线程和 Worker 均可用；`SharedArrayBuffer = false`。
+- **阶段 1–5 综合冒烟（`iPhone 17 Pro` 模拟器，Xcode 26.5 完整构建）**：
+  - 共享 Miuix 界面在 iPhone 与 iPad 均正常启动渲染，浅色页面顶部状态栏已通过 `PlayerDisplay.setSystemBarStyle` 切换为深色文字。
+  - `CredentialVault`（Keychain `save/read/remove`）、`ServerConnection`（HTTP 探测、自签名 HTTPS 严格拦截与例外放行、`capacitor://localhost` 回环通道、`requestOriginalServer`）、`ExternalLinks`（非法域名拒绝）、`PlayerDisplay`（沉浸、方向、亮度、状态栏）、`BilibiliProxy`（Go 代理启动与 `capacitor://localhost` 来源通过）、`SystemMediaSession`、`AudioRouting`、`EasyTier`（动态 `ZVMesh.framework` 加载、`status`/`start` 校验/`stop`）全部在模拟器运行通过。
 
-测试设备：`iPhone 17 Pro`（`402×874@3x`，UA `iPhone; CPU iPhone OS 18_7 like Mac OS X`）与 `iPad Pro 11-inch (M5)`（`834×1210@2x`，`preferredContentMode: 'mobile'` 下 UA 为 `iPad; CPU OS 18_7 like Mac OS X`，未落入桌面 Macintosh UA）。
+### 3. 真机核验清单（以下各项均 **未验证**，需用户真机确认）
 
-| 摸底项 | iPhone 17 Pro 模拟器 | iPad Pro 11-inch (M5) 模拟器 | 对后续阶段的影响 |
-| --- | --- | --- | --- |
-| 空壳启动共享界面 | 通过：Miuix 连接页完整渲染，随包字体与背景模糊正常 | 通过：居中响应式布局与底部导航完整渲染 | 阶段 1 补 `setSystemBarStyle` 修复浅色页顶部状态栏颜色 |
-| 1. `isSecureContext` / `crypto.randomUUID()` / `getUserMedia` | 主线程与 Worker 均 `isSecureContext = true`；`randomUUID` 可用；`navigator.mediaDevices.getUserMedia` 存在（`enumerateDevices` 返回 `audioinput`、`videoinput`） | 同左 | 语音授权与实际麦克风采集需在阶段 4 真机验证 |
-| 2. ATS：默认策略（无 `NSAppTransportSecurity`） | `http://127.0.0.1`（fetch/img）、`ws://127.0.0.1`、局域网数字 IP HTTP/WS 均通过；外部非 Apple 域名 HTTP（`example.com`、`neverssl.com`、`commondatastorage.googleapis.com`）均被拦截（`TypeError: Load failed`） | 回环与局域网数字 IP HTTP/WS 同左 | 外部 HTTP 直链在默认 ATS 下必然失败 |
-| 2. ATS：`NSAllowsLocalNetworking = true` + `NSAllowsArbitraryLoadsInWebContent = true` | 上述全部外部 HTTP 请求与回环/局域网请求均通过，未开启全局 `NSAllowsArbitraryLoads` | 同工程 `Info.plist` | 已写入 `ZV-iOS/App/App/Info.plist`；保留对原生网络层的 ATS 约束 |
-| 3. `location.origin` 与 `new URL(...).origin` | 均为 `"capacitor://localhost"`，`location.origin === new URL('capacitor://localhost/...').origin` 为 `true` | 同左 | 虽 iOS 26.5 WebKit 未返回 `"null"`，但 Node/Chromium 仍可能为 `"null"`，阶段 1 仍按计划在 `url-proxy.ts` 改为显式比较 `protocol` 与 `host` |
-| 4. `MediaSource` / `ManagedMediaSource`（主线程 & Worker） | 主线程与 Worker 均：`MediaSource = false`，`ManagedMediaSource = true`（H.264 / HEVC / AV1 为 `true`，VP9 为 `false`） | 主线程与 Worker 均：`MediaSource = true`，`ManagedMediaSource = true`（H.264 / HEVC / AV1 为 `true`，VP9 为 `false`） | 阶段 3 只需统一取 `MediaSource ?? ManagedMediaSource`；Worker 内也具备 `ManagedMediaSource` |
-| 5. `video.volume` / `audio.volume` 与 `captureStream` | 模拟器中脱离 DOM 的 `<video>`/`<audio>` 写入 `0.35` 可读回 `0.35`（模拟器走 macOS 音频栈，**不代表真机行为**）；`video/audio.captureStream`、`webkitCaptureStream` 均为 `false`；`AudioContext` 与 `webkitSupportsPresentationMode` 为 `true`；`document.pictureInPictureEnabled = false` | 音量与 `captureStream` 同左；`document.pictureInPictureEnabled = true` | 确认 `captureStream` 在 WebKit 不可用（响度均衡与频谱动画需隐藏）；音量能力仍采用运行时写入读回探测，**真机表现待阶段 2/3 实测** |
-| 6. `OffscreenCanvas` 与 `WebAssembly` | 主线程与 Worker 均支持 `OffscreenCanvas`（2D + WebGL2）与同步/异步 `WebAssembly`；`SharedArrayBuffer = false`、`crossOriginIsolated = false` | 同左 | JASSUB 字幕与转码模块的基础能力就绪，需在无 `SharedArrayBuffer` 模式下运行 |
-
-### 3. 真机验证状态
-
-| 项目 | 真机状态 |
-| --- | --- |
-| 启动、UI 布局与安全区 | **未验证**（计划阶段 2 用户要求构建首版测试 IPA 后验证） |
-| `video.volume` / `audio.volume` 实际只读性 | **未验证**（模拟器结果不能代替真机） |
-| 媒体硬解、字幕性能、后台音频、蓝牙、锁屏、语音、组网 | **未验证** |
-
-## 历史经验备忘（旧 iOS 客户端复核要点）
-
-在后续阶段复用或参考旧客户端（`git show eddb8c5~1:...`）时需保留的已知坑点：
-
-- **Cookie 隔离**：WKWebView 与原生网络请求若共享 `HTTPCookieStorage`，NAS 鉴权可能优先读取旧 `access_token` / `refresh_token` Cookie；阶段 2/4 需实测投屏票据与受保护媒体。
-- **iPad 方向与多窗口**：iPad 分屏与台前调度下方向由系统窗口管理，不能假定方向锁定调用总是生效。
-- **后台音频与锁屏恢复**：WKWebView 退后台会暂停视频元素，音频续播依赖 `UIBackgroundModes = [audio]` 与正确的 `AVAudioSession` 配置；音乐页的视频背景在后台必须暂停。
+1. **安装与基础外壳**：重签未签名 ARM64 IPA 侧载到 iOS 27 真机冷启动、断网显示连接页、公信 HTTPS / 自签名 HTTPS / 局域网 HTTP 登录、重启后 Keychain 密码持久化与删除后彻底清除、刘海/灵动岛/Home 条/横竖屏/软键盘弹层高度、iPad 分屏与台前调度、设置页“诊断日志”导出与脱敏检查。
+2. **房间与前后台恢复**：与安卓或鸿蒙跨端同房，验证同步播放/暂停/拖动/切集/审批/退房；切后台挂起一段时间后回前台，确认 `rebindActiveServerPolicy` 重建回环并自动恢复 Socket 连接；受保护媒体与投屏票据鉴权。
+3. **媒体格式与系统集成**：
+   - MP4、HLS、B站（扫码登录、相册保存二维码、多 P 定位、DASH 分离音视频）、AniCh 与自动弹幕、FLV（iOS `mpegts.js` 直播追赶与断流重连）、Twitch、OBS WHIP 观看、MKV 重封装与 JASSUB 字幕渲染性能和字体加载。
+   - **音量与系统限制实测**：验证真机上 `video.volume`/`audio.volume` 是否只读、音量滑条/手势是否自动隐藏、音乐设置页中音量均衡与频谱开关已隐藏。
+   - 后台音频续播（锁屏/退后台不断音、音乐背景视频自动暂停）、锁屏与控制中心切歌/拖动（`MPNowPlayingInfoCenter`）、蓝牙耳机切换、来电中断后恢复、亮度手势与退出恢复、WebKit 画中画。
+4. **语音与观看投屏**：房间语音双向通话（含麦克风授权与拒绝提示、语音成员单独音量 WebAudio `GainNode` 调节、语音期间 `AudioRouting` 不破坏 WebKit 采集路由）、观看他人投屏与 OBS 推流（横屏网页全屏、弱网重连、退房清理）。
+5. **自动组网（EasyTier）**：对接含 `/api/easytier/hint` 的服务端（PR #69），验证局域网权限弹窗授权与拒绝回退、无 VPN 扩展下进程内 `no_tun` 端口转发（`127.0.0.1:19333–19400`）、挂起恢复重建、退出登录停止组网，以及确认登录密码与刷新令牌未经过组网通道。
 
 ## 变更记录
 
-- **2027-01-02（阶段 1）**：完成平台识别（`RuntimePlatform` 增加 `'ios'`、新增 `isCapacitorNative()`、`isGlobalAppearanceRuntime()` 包含 iOS）、平台比较白名单守卫与 `url-proxy.ts` 的 `capacitor://localhost` 同源/HTTP 代理策略；在 `native/bilicore/mobile/` 放行 `capacitor://localhost` 来源白名单并补 Go 测试，重编安卓 `bilicore.aar` 与 iOS `Bilicore.xcframework`；接入应用内脱敏诊断日志导出入口（设置 -> 关于 -> 诊断日志）；实现并注册阶段 1 全部 Swift 插件（`ZViewerBridgeViewController`、`CredentialVault` Keychain、`ServerConnection` Go 桥、`ExternalLinks`、`PlayerDisplay` 方向/沉浸/状态栏/亮度，以及 `BilibiliProxy`/`SystemMediaSession`/`AudioRouting`/`ScreenShare` 合同占位，`EasyTier` 按计划延至阶段 5）。脚本回归全绿（含 Swift `CAPPluginMethod` 合同测试与 14 组 `test:*`）；iOS 26.5 模拟器端到端验证通过：Keychain `save/read/remove`（需 ad-hoc 签名避免 `-34018`）、HTTP 与自签名 HTTPS 探测/例外、`capacitor://localhost` 回环通道、`requestOriginalServer`、状态栏对比度切换（浅色背景黑色状态栏）。真机验证状态：**未验证**（待首版测试 IPA 交由用户真机核验）。
-- **2027-01-02（阶段 0）**：创建虚拟机快照 `before-ios-stage0`，安装锁定版本 Node `24.18.0` 与 Go `1.26.8`，在 `dev/ios` 完成基础配置（`.gitignore`、`capacitor.config.ts`、`package.json`、`scripts/build-bilicore.mjs`、`scripts/sync-ios.mjs`），初始化 `ZV-iOS/`（Capacitor `8.5.2` + SPM，最低系统 iOS `26.0`），跑通 Mac/Windows 基线回归，完成 iPhone 17 Pro 与 iPad Pro 11-inch (M5) 模拟器界面启动及全部 6 项阶段 0 摸底实测。
+- **2027-01-02（阶段 2–5 完成）**：
+  - 阶段 2（`e975ef4`）：新增 `rebindActiveServerPolicy` / `shouldRebindLoopbackOnResume` 前台挂起回环重建与 Socket 恢复，新增未签名 IPA 构建脚本 `ZV-iOS/scripts/build-unsigned-ios.sh` 与离线检查脚本 `ZV-iOS/scripts/inspect-unsigned-ipa.py`。
+  - 阶段 3（`56d758d`）：新增 `src/platform/mediaCapabilities.ts` 统一 MSE（`MediaSource ?? ManagedMediaSource`）与音量/captureStream 探测；适配 `nativeQualityPolicy.ts`、`codec-capability.ts`、`playsvideo-engine.ts` 与 `vendor/playsvideo/dist/pipeline/codec-probe.js`；iOS 引入 `mpegts.js@1.8.2` 承载 FLV（安卓/鸿蒙保持 `flv.js`）；按能力隐藏无效音量滑条/手势与依赖 `captureStream` 的音乐开关；完整实现 Swift 版 `BilibiliProxyPlugin`、`SystemMediaSessionPlugin`、`AudioRoutingPlugin`。
+  - 阶段 4（`cce1923`）：`usePiikVoice.ts` 增加 WebAudio `GainNode` 远端语音音量回退（应对真机只读 `audio.volume`）；`ZViewerBridgeViewController` 开启内联播放、WebKit 画中画与无手势阻断媒体配置。
+  - 阶段 5（`b50cc7c` 及后续构建修复）：扩展 `native/easytier-ohos/bridge` 支持 Apple 动态库与操作码 `5`（JSON 配置内存生成+校验+Rust 单测），新增 `scripts/build-easytier-ios.sh` 产出动态 `ZVMesh.xcframework`，补齐 `public/licenses/EasyTier-GPL-3.0.txt` 与声明，实现并注册 `EasyTierPlugin.swift` 接入 Swift 合同校验，在 Mac 完整构建并通过阶段 1–5 模拟器冒烟与 Windows 全量 14 组回归。
+- **2027-01-02（阶段 1）**：完成平台识别、平台白名单守卫、`url-proxy.ts`、`native/bilicore` 来源白名单、脱敏诊断日志导出与阶段 1 Swift 插件及模拟器验证（`e18d09e`、`4978aea`）。
+- **2027-01-02（阶段 0）**：虚拟机快照 `before-ios-stage0`、Node/Go 安装、空壳 `ZV-iOS/` 初始化、双模拟器启动与 6 项摸底清单实测（`3435158`、`522ed4a`、`138dfd7`）。

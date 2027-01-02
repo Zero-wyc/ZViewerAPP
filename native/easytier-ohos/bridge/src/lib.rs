@@ -275,7 +275,8 @@ fn validate(input: &str) -> Option<(TomlConfig, u16)> {
     if !cfg.get_listener_uris().iter().all(|uri| matches!(uri.scheme(), "tcp" | "udp")) {
         return None;
     }
-    let [forward] = cfg.get_port_forwards().as_slice() else { return None };
+    let port_forwards = cfg.get_port_forwards();
+    let [forward] = port_forwards.as_slice() else { return None };
     let rule = &forward.rule;
     if rule.proto != "tcp"
         || rule.bind_addr.ip() != Ipv4Addr::LOCALHOST
