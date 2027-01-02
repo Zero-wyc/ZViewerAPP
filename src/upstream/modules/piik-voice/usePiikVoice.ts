@@ -22,6 +22,7 @@ import { t } from '../piik-signal/text.ts'
 import { VoiceEndpoint } from './endpoint'
 import { PiikSignal, type SignalStatus } from './signal'
 import { microphoneCapture, type MicrophoneLease } from '../../../platform/microphoneCapture'
+import { supportsMediaElementVolume } from '../../../platform/mediaCapabilities'
 import { sessionScope } from '../piik-signal/credentials'
 import { ROOM_MEDIA_TEARDOWN_EVENT } from '@/lib/mediaTeardown'
 import { apiFetch } from '@/lib/api'
@@ -46,6 +47,7 @@ interface RemoteAudio {
   stream: MediaStream
   audio: HTMLAudioElement
   analyser: AnalyserNode | null
+  gain: GainNode | null
 }
 
 export function usePiikVoice({
@@ -105,13 +107,19 @@ export function usePiikVoice({
   const applyVolume = useCallback((peerID: string) => {
     const entry = remoteRef.current.get(peerID)
     if (!entry) return
-    entry.audio.volume = Math.max(
+    const level = Math.max(
       0,
       Math.min(
         1,
         (peerVolumesRef.current.get(peerID) ?? 1) * globalVolumeRef.current
       )
     )
+    if (entry.gain) {
+      entry.gain.gain.value = level
+      entry.audio.muted = true
+    } else {
+      entry.audio.volume = level
+    }
   }, [])
 
   const detachRemote = useCallback((peerID: string) => {
@@ -121,6 +129,7 @@ export function usePiikVoice({
     entry.audio.pause()
     entry.audio.srcObject = null
     entry.audio.remove()
+    entry.gain?.disconnect()
     entry.analyser?.disconnect()
   }, [])
 
@@ -135,6 +144,8 @@ export function usePiikVoice({
         audio.style.display = 'none'
         document.body.appendChild(audio)
         let analyser: AnalyserNode | null = null
+        let gain: GainNode | null = null
+        const useWebAudioGain = !supportsMediaElementVolume()
         try {
           if (!levelsCtxRef.current) levelsCtxRef.current = new AudioContext()
           const source = levelsCtxRef.current.createMediaStreamSource(stream)
@@ -142,10 +153,16 @@ export function usePiikVoice({
           analyser.fftSize = 256
           analyser.smoothingTimeConstant = 0.6
           source.connect(analyser)
+          if (useWebAudioGain) {
+            gain = levelsCtxRef.current.createGain()
+            source.connect(gain)
+            gain.connect(levelsCtxRef.current.destination)
+            audio.muted = true
+          }
         } catch {
-          /* 电平分析失败不影响收听 */
+          /* 电平分析或 WebAudio 增益失败不影响基础收听 */
         }
-        entry = { stream, audio, analyser }
+        entry = { stream, audio, analyser, gain }
         remoteRef.current.set(peerID, entry)
         applyVolume(peerID)
       }

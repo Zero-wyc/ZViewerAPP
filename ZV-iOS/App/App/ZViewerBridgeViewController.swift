@@ -1,10 +1,19 @@
 import UIKit
+import WebKit
 import Capacitor
 
 final class ZViewerBridgeViewController: CAPBridgeViewController {
     private var darkSystemBars = true
     private var playerImmersive = false
     private var orientationMask: UIInterfaceOrientationMask = .all
+
+    override func webViewConfiguration(for instanceConfiguration: InstanceConfiguration) -> WKWebViewConfiguration {
+        let config = super.webViewConfiguration(for: instanceConfiguration)
+        config.allowsInlineMediaPlayback = true
+        config.allowsPictureInPictureMediaPlayback = true
+        config.mediaTypesRequiringUserActionForPlayback = []
+        return config
+    }
 
     override func viewDidLoad() {
         super.viewDidLoad()
