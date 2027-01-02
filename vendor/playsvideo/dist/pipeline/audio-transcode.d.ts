@@ -7,6 +7,9 @@ export interface TranscodeOptions {
     audioStartSec: number;
     /** Source audio codec (e.g. 'ac3', 'mp3'). Determines ffmpeg input format. Defaults to 'ac3'. */
     sourceCodec?: string;
+    /** Packets before this segment, decoded only to warm up the Opus decoder */
+    prerollPackets?: EncodedPacket[];
+    sourceDecoderConfig?: AudioDecoderConfig | null;
 }
 export type AudioTranscodeExecutor = (opts: TranscodeOptions, signal?: AbortSignal) => Promise<TranscodeResult>;
 export interface FfmpegTranscodeMetrics {
@@ -56,6 +59,11 @@ export declare function makeAacDecoderConfig(sourceConfig: AudioDecoderConfig | 
 export declare function createLocalAudioTranscoder(ffmpeg: FfmpegRunner): AudioTranscodeExecutor;
 export declare function createEmptyTranscodeResult(sampleRate: number): TranscodeResult;
 export declare function concatEncodedPacketData(packets: EncodedPacket[]): {
+    data: Uint8Array;
+    inputBytes: number;
+    audioDurationSec: number;
+};
+export declare function buildFfmpegInput(opts: TranscodeOptions): {
     data: Uint8Array;
     inputBytes: number;
     audioDurationSec: number;

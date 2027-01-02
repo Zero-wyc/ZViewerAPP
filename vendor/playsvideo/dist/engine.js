@@ -939,6 +939,7 @@ export class PlaysVideoEngine extends EventTarget {
             audioCodec: demux.audioCodec,
             videoDecoderConfig: demux.videoDecoderConfig,
             audioDecoderConfig: this._sourceAudioDecoderConfig,
+            sourceAudioDecoderConfig: demux.audioDecoderConfig,
             plan: this._sourcePlan,
             doTranscode: this._sourceDoTranscode,
             transcodeAudio: createLocalAudioTranscoder(this._sourceFfmpeg),

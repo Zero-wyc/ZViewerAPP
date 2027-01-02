@@ -35,7 +35,19 @@
 - 网页音频由 WebKit 的 GPU 进程播放，系统登记的“正在播放”来源是 `com.apple.WebKit.GPU`（代表 `com.zviewer.mobile`）。应用进程写 `MPNowPlayingInfoCenter`、注册 `MPRemoteCommandCenter` 都不生效，锁屏只会显示应用名和 ±10 秒按钮。所以 iOS 走 `src/mobile/useSystemMediaSession.ts` 的网页路径，安卓和鸿蒙仍用原生会话。不要再加回 Swift 版 `SystemMediaSession`。
 - 首次播放前注册的按钮会被 WebKit 丢掉，`playing` 事件后必须重新注册。同时注册 ±10 秒和上/下一首时系统只显示 ±10 秒，因此音乐只注册上/下一首，视频只注册 ±10 秒。
 - iOS 锁屏没有歌词字段：有歌词的歌，标题显示“歌名 - 歌手”，第二行显示当前歌词。歌词变化只改现有 `MediaMetadata`，新建对象会重新下载封面。
-- 两首歌之间没有声音时系统可能挂起应用，本机回环服务也会一起停。`useMusicAudioRouting` 在 `ended`/`emptied` 时申请后台时间，`playing` 时释放。模拟器不会挂起应用，这一项只能在真机验证。
+- **后台切歌靠一条静音音频**：应用在后台时，最后一个在播的媒体一停，WebKit 就立即停用音频会话（`MediaSessionManageriOS::sessionWillEndPlayback`），哪怕下一首马上开始；真机不允许从后台重新激活，应用随后被挂起。`src/mobile/backgroundAudioKeepAlive.ts` 在一起听播放期间同时播一条静音 WAV，用户暂停 1.5 秒后或 60 秒没有下一首时停止。注意：
+  - 不要用 `loop` 属性，WebKit 有时循环一次后停在 0 秒；现在是 60 秒的文件播到 40 秒手动跳回。
+  - 不要和歌曲同时启动。WebKit 把最近被用户点过的媒体当作锁屏上的那一个，所以延迟 6 秒。
+  - 不要静音（`muted`）或把音量设为 0，那样不算在播放。
+- `useMusicAudioRouting` 在 `ended`/`emptied` 时申请后台时间，只是补充，单靠它不够。
+- 模拟器允许从后台重新激活，所以听感上看不出差别，要看系统日志：切歌时不应出现 `maybeDeactivateAudioSession … tried to set inactive AudioSession` 和 `starting timer to release a foreground assertion`。进后台约 30 秒后的 `Background task expired` 是模拟器没有系统媒体服务保护造成的，与切歌无关。
+- 真机后台的歌曲事件和页面冻结时长会写进诊断日志，范围名是 `music-background`。
+
+### 影片播放与弹层动画
+
+- iOS 原生打不开 MKV 和 TS，`needsContainerRemux` 让这两种容器始终走 playsvideo，不看影片的“浏览器转码”开关。
+- WebKit 的 MSE 不支持 MP4 里的 Opus，要转成 AAC。Opus 裸包没有同步头，必须先由 `vendor/playsvideo/dist/pipeline/ogg-opus.js` 封装成 Ogg 再交给 ffmpeg。
+- WebKit 不加速带采样点的 `linear()` 曲线，动画会改由页面主线程逐帧计算。`motion.css` 在 iOS 上使用贝塞尔曲线，新增动画时不要直接写 `linear(…)`。
 
 ## 开发环境与共享目录协作
 
@@ -91,6 +103,12 @@
 
 ## 变更记录
 
+- **2027-01-02（Jellyfin 影片、后台切歌、弹层掉帧）**：用户在 iPad 上反馈 2.8.1 仍不能后台自动切歌，NAS 的 Jellyfin 影片播不了，打开浏览器转码后报 `cannot find sync word`，添加影片时掉帧。
+  - **影片**：片源是 MKV + HEVC 10-bit + Opus。开关默认关闭时交给原生播放，必然失败；打开后 Opus 裸包没有封装就交给 ffmpeg。两处都已修复。另外修复 mediabunny 的合帧时间戳（簇尾几帧时间相同，段尾会缺声音），见 `vendor/MEDIABUNNY-LOCAL-PATCHES.md`。
+  - **后台切歌**：新增静音保活，原理见“锁屏与后台播放”。
+  - **掉帧**：弹层动画改为由系统合成器执行。改前合成层树上没有动画，改后有。
+  - **验证**：iPad Pro 11-inch (M5) / iOS 26.5 模拟器跑完整应用，连接测试服务器：同一部剧在开关关闭时正常起播，跳到 15:00 正常，无丢帧；后台自然切歌时不再停用音频会话，锁屏进度连续，暂停和续播正常。14 组脚本测试 840/840 通过。
+  - **未验证**：真机锁屏后的连续切歌、真机帧率。没有构建 IPA，版本号未变。
 - **2027-01-02（锁屏信息、后台切歌与横屏播放卡）**：用户真机反馈锁屏只显示“ZViewer”和 ±10 秒、后台不能切下一首、横屏左侧播放卡空白多。
   - **修复**：删除不生效的 `SystemMediaSessionPlugin.swift`，改走 `navigator.mediaSession`；新增 `AudioRouting.setTrackChanging`；横屏播放卡补上播放模式和播放队列按钮，封面占满控件以外的高度，音量滑条在不能改音量的设备上隐藏。
   - **验证**：iPad Pro 11-inch (M5) / iOS 26.5 模拟器中，用正式 Swift 壳加只含正式 hook 的测试页，系统日志确认歌名、歌词行、400×400 封面已写入，可用命令为 `NextTrack` / `PreviousTrack`，不再有 `SkipForward` / `SkipBackward`；切到后台连续自动切歌正常，下一首延迟 15 秒也能续播。播放卡用真实组件在 1389×970、1133×744、1280×800、1376×1032、800×700、1000×540 量过，无溢出。

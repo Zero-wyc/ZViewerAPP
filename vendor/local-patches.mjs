@@ -34,6 +34,29 @@ export const LOCAL_PATCHES = [
   //
   // 逐条历史与验证方式见同目录 MEDIABUNNY-LOCAL-PATCHES.md。保留本数组与 applyLocalPatches()
   // 机制：上游若再次回归（例如 DTS 映射被删），在此加回补丁即可，fetch 流程不变。
+  {
+    // 簇内最后一个合帧块没有「下一块」可推算时长；轨道又没写 DefaultDuration 时
+    // （FFmpeg 生成的 MKV 常见）时长为 0，几帧会得到同一个时间戳。Opus 包自带时长，据此补上。
+    title: 'laced Opus block duration at the end of a cluster (1/2)',
+    file: 'matroska/matroska-demuxer.js',
+    find: `            const blockDuration = originalBlock.duration || Math.round(frameCount * (track.defaultDuration ?? 0));`,
+    replace: `            let blockDuration = originalBlock.duration || Math.round(frameCount * (track.defaultDuration ?? 0));
+            if (!blockDuration && originalBlock.decoded && track.info?.codec === 'opus') {
+                let samples = 0;
+                let offset = originalBlock.data.length - frameSizes.reduce((sum, size) => sum + size, 0);
+                for (const size of frameSizes) {
+                    samples += parseOpusTocByte(originalBlock.data.subarray(offset, offset + size)).durationInSamples;
+                    offset += size;
+                }
+                blockDuration = Math.round(samples / 48000 * track.segment.timestampFactor);
+            }`,
+  },
+  {
+    title: 'laced Opus block duration at the end of a cluster (2/2)',
+    file: 'matroska/matroska-demuxer.js',
+    find: `extractVp9CodecInfoFromPacket, } from '../codec-data.js';`,
+    replace: `extractVp9CodecInfoFromPacket, parseOpusTocByte, } from '../codec-data.js';`,
+  },
 ];
 
 function normalize(content) {

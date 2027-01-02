@@ -1,5 +1,6 @@
 import { EncodedPacket } from 'mediabunny';
 import { parseAdtsFrames } from './adts-parse.js';
+import { muxOggOpus } from './ogg-opus.js';
 const SAMPLES_PER_AAC_FRAME = 1024;
 const DEFAULT_OUTPUT_SAMPLE_RATE = 48000;
 const DEFAULT_OUTPUT_CHANNELS = 2;
@@ -108,6 +109,21 @@ export function concatEncodedPacketData(packets) {
     const lastPkt = packets[packets.length - 1];
     const audioDurationSec = lastPkt.timestamp + lastPkt.duration - firstPkt.timestamp;
     return { data, inputBytes, audioDurationSec };
+}
+/**
+ * [本地补丁] 生成交给 ffmpeg 的输入。AC-3/E-AC-3/DTS/MP3/FLAC 的包自带同步头，拼接即可；
+ * Opus 包没有，必须先封装成 Ogg。
+ */
+export function buildFfmpegInput(opts) {
+    const input = concatEncodedPacketData(opts.packets);
+    if (opts.sourceCodec === 'opus') {
+        input.data = muxOggOpus(opts.packets, {
+            prerollPackets: opts.prerollPackets,
+            description: opts.sourceDecoderConfig?.description,
+            channels: opts.sourceDecoderConfig?.numberOfChannels,
+        });
+    }
+    return input;
 }
 export function packetsFromAdtsData(aacData, sampleRate, audioStartSec) {
     const tParse = now();
@@ -233,7 +249,7 @@ export async function transcodeAudioSegment(opts) {
     }
     const tTotal = now();
     const tConcat = now();
-    const input = concatEncodedPacketData(opts.packets);
+    const input = buildFfmpegInput(opts);
     const concatMs = now() - tConcat;
     const raw = await runFfmpegAudioTranscode({
         ffmpeg: opts.ffmpeg,

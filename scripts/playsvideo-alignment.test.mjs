@@ -15,6 +15,7 @@ async function loadSource(path) {
 test('AVI and WMV with a reported audio codec still fail preflight; TS retains its opt-in remux path', async () => {
   const selector = new SourceTextModule(await loadSource('modules/player/engine-selector.ts'))
   const audioCodecs = new SourceTextModule(await loadSource('lib/audioCodecs.ts'))
+  let needsRemux = () => false
   const mediaFormat = new SourceTextModule(await loadSource('lib/mediaFormat.ts'))
   const engines = new Map([
     ['./engines/hls-engine', 'hlsEngine'],
@@ -25,6 +26,9 @@ test('AVI and WMV with a reported audio codec still fail preflight; TS retains i
   ])
   await selector.link(specifier => {
     if (specifier === '@/lib/audioCodecs') return audioCodecs
+    if (specifier.endsWith('platform/mediaCapabilities')) {
+      return new SyntheticModule(['needsContainerRemux'], function () { this.setExport('needsContainerRemux', format => needsRemux(format)) })
+    }
     if (specifier === './engines/playsvideo-engine') {
       return new SyntheticModule(['isPlaysVideoSupported', 'playsVideoEngine'], function () {
         this.setExport('isPlaysVideoSupported', () => true)
@@ -46,6 +50,11 @@ test('AVI and WMV with a reported audio codec still fail preflight; TS retains i
   }
   assert.equal(shouldUsePlaysVideo({ format: 'ts' }), true)
   assert.equal(shouldUsePlaysVideo({ format: 'ts', playsvideoEnabled: false }), false)
+  assert.equal(shouldUsePlaysVideo({ format: 'mkv', playsvideoEnabled: false }), false)
+  // iOS cannot open these containers at all, so the switch must not leave a black screen.
+  needsRemux = format => format === 'mkv' || format === 'ts'
+  assert.equal(shouldUsePlaysVideo({ format: 'mkv', playsvideoEnabled: false }), true)
+  assert.equal(shouldUsePlaysVideo({ format: 'mp4', playsvideoEnabled: false }), false)
 })
 
 test('TrueHD falls back to a compatible audio track and reports its codec ID when none is available', async () => {

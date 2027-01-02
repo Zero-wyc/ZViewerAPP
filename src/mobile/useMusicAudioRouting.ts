@@ -1,5 +1,7 @@
 import { useEffect } from 'react'
 import { audioRouting } from '../platform/audioRouting'
+import { isWebKitMediaHost } from '../platform/mediaSession'
+import { startBackgroundAudioKeepAlive } from './backgroundAudioKeepAlive'
 
 export function useMusicAudioRouting(music: boolean, voiceActive: boolean) {
   useEffect(() => {
@@ -17,6 +19,10 @@ export function useMusicAudioRouting(music: boolean, voiceActive: boolean) {
       void audioRouting.setMediaPlaybackPreferred(false).catch(() => {})
     }
   }, [music, voiceActive])
+
+  useEffect(() => {
+    if (music && isWebKitMediaHost()) return startBackgroundAudioKeepAlive()
+  }, [music])
 
   useEffect(() => {
     if (!music) return

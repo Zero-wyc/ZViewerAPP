@@ -18,7 +18,9 @@
   --mx-t-scale-in: 560ms; --mx-e-scale-in: cubic-bezier(.3,1.5,.55,1); /* damping 0.6 / response 0.35s — GlassMotion.kt scaleIn */
   --mx-t-page: 500ms; --mx-e-page: cubic-bezier(.2,.85,.25,1); /* NavSettleEasing.kt response .8 / damping .95，NavDriver.kt 500ms */
 }
-@supports (transition-timing-function: linear(0, 1)) {
+/* iOS 支持 linear()，但 WebKit 不会把带采样点的 linear() 交给系统合成器（KeyframeEffect::canBeAccelerated），
+   弹层动画会改由页面主线程逐帧计算，加载片单时明显掉帧。-webkit-touch-callout 只有 iOS 支持，借它排除。 */
+@supports (transition-timing-function: linear(0, 1)) and (not (-webkit-touch-callout: none)) {
   :root {
     --mx-e-press-in: linear(0,0.0529,0.168,0.3023,0.4332,0.5501,0.6492,0.7303,0.795,0.8457,0.8848,0.9146,0.9371,0.9539,0.9664,0.9756,0.9824,0.9873,0.9909,0.9935,0.9954,0.9967,0.9977,0.9984,1);
     --mx-e-press-out: linear(0,0.0507,0.1618,0.2926,0.4212,0.5371,0.6361,0.7179,0.7838,0.8359,0.8764,0.9076,0.9313,0.9492,0.9627,0.9727,0.9801,0.9855,0.9895,0.9925,0.9946,0.9961,0.9972,0.998,1);

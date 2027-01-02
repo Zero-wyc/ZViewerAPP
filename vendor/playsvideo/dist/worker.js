@@ -1,5 +1,5 @@
 import { WasmFfmpegRunner } from './adapters/wasm-ffmpeg.js';
-import { buildTranscodeResultFromAdts, concatEncodedPacketData, createEmptyTranscodeResult, createLocalAudioTranscoder, makeAacDecoderConfig, } from './pipeline/audio-transcode.js';
+import { buildFfmpegInput, buildTranscodeResultFromAdts, createEmptyTranscodeResult, createLocalAudioTranscoder, makeAacDecoderConfig, } from './pipeline/audio-transcode.js';
 import { audioNeedsTranscode, createBrowserProber } from './pipeline/codec-probe.js';
 import { demuxBlob, demuxUrl, getKeyframeIndex } from './pipeline/demux.js';
 import { buildMkvKeyframeIndexFromBlob, buildMkvKeyframeIndexFromUrl, } from './pipeline/mkv-keyframe-index.js';
@@ -60,7 +60,7 @@ class TranscodePortPool {
         }
         const startedAt = performance.now();
         const tConcat = performance.now();
-        const input = concatEncodedPacketData(opts.packets);
+        const input = buildFfmpegInput(opts);
         const concatMs = performance.now() - tConcat;
         return await new Promise((resolve, reject) => {
             const job = {
@@ -319,6 +319,7 @@ function makeProcessorConfig() {
         audioCodec: demux.audioCodec,
         videoDecoderConfig: demux.videoDecoderConfig,
         audioDecoderConfig,
+        sourceAudioDecoderConfig: demux.audioDecoderConfig,
         plan,
         doTranscode,
         transcodeAudio: transcodePool.hasWorkers() ? transcodePool.transcode : localAudioTranscoder,

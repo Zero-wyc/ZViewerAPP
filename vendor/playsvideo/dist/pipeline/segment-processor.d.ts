@@ -8,6 +8,8 @@ export interface SegmentProcessorConfig {
     audioCodec: string | null;
     videoDecoderConfig: VideoDecoderConfig;
     audioDecoderConfig: AudioDecoderConfig | null;
+    /** Decoder config of the source track, needed to rebuild the Opus header */
+    sourceAudioDecoderConfig?: AudioDecoderConfig | null;
     plan: PlannedSegment[];
     doTranscode: boolean;
     transcodeAudio: AudioTranscodeExecutor;

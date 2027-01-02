@@ -28,6 +28,7 @@ import {
   isPlaysVideoSupported,
 } from './engines/playsvideo-engine'
 import { needsBrowserTranscode } from '@/lib/audioCodecs'
+import { needsContainerRemux } from '../../../platform/mediaCapabilities'
 
 /** 所有引擎实例（单例，无需重复创建） */
 const ENGINES: Record<string, PlayerEngine> = {
@@ -80,11 +81,14 @@ const REMUX_ONLY_FORMATS = ['ts']
  *    介入。这类源原生播放已经完美，无谓地走一遍 demux 只会徒增延迟与
  *    代理流量。
  *
+ * 例外：iOS 原生打不开 MKV / TS，关着开关也走管线，否则必然黑屏。
+ *
  * 抽成本函数供 usePlayerSource 的格式预检复用，避免「预检放行」与
  * 「引擎选择」两处判定漂移。
  */
 export function shouldUsePlaysVideo(source: PlayerSource): boolean {
   if (!isPlaysVideoSupported()) return false
+  if (needsContainerRemux(source.format)) return true
   // 影片级开关（添加影片时设置）是唯一门控；缺省（undefined）沿用
   // 后端 movie.service 的 `!== false` 宽松语义，视为允许。
   if (source.playsvideoEnabled === false) return false

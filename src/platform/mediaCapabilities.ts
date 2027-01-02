@@ -35,6 +35,14 @@ export function isIosMseFlvRuntime(): boolean {
   return typeof target.MediaSource === 'undefined' && typeof target.ManagedMediaSource !== 'undefined'
 }
 
+/**
+ * WebKit has no Matroska or MPEG-TS demuxer for plain files, so `video.src` always fails there.
+ * These containers have to be remuxed in the page whatever the per-movie switch says.
+ */
+export function needsContainerRemux(format?: string): boolean {
+  return (format === 'mkv' || format === 'ts') && getRuntimePlatform() === 'ios'
+}
+
 let cachedVolumeWritable: boolean | null = null
 
 /**

@@ -1,5 +1,6 @@
 import { collectPacketsInRange } from './demux.js';
 import { muxToFmp4 } from './mux.js';
+import { OPUS_PREROLL_SEC } from './ogg-opus.js';
 import { checkAbort } from './source-signal.js';
 function elapsed(start) {
     return `${(performance.now() - start).toFixed(1)}ms`;
@@ -36,8 +37,16 @@ export async function processSegmentWithAbort(config, index, signal) {
     let audioDecoderConfig = config.audioDecoderConfig;
     if (config.doTranscode && audioPackets.length > 0) {
         const sampleRate = config.audioDecoderConfig?.sampleRate ?? 48000;
+        // [本地补丁] Opus 每段都从流中间开始解码，带上前 80ms 的包预热，否则段首失真。
+        const firstSec = audioPackets[0].timestamp;
+        const prerollPackets = config.sourceCodec === 'opus' && firstSec > 0
+            ? await collectPacketsInRange(config.audioSink, Math.max(0, firstSec - OPUS_PREROLL_SEC), firstSec)
+            : [];
+        checkAbort(signal);
         const transcoded = await config.transcodeAudio({
             packets: audioPackets,
+            prerollPackets,
+            sourceDecoderConfig: config.sourceAudioDecoderConfig,
             sampleRate,
             audioStartSec: audioPackets[0].timestamp,
             sourceCodec: config.sourceCodec,

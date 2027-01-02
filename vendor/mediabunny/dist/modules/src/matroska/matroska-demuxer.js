@@ -5,7 +5,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at https://mozilla.org/MPL/2.0/.
  */
-import { determineAudioPacketType, extractAv1CodecInfoFromPacket, extractDtsFourCcFromPacket, extractAvcDecoderConfigurationRecord, extractHevcDecoderConfigurationRecord, extractProresCodecInfoFromPacket, extractVp9CodecInfoFromPacket, } from '../codec-data.js';
+import { determineAudioPacketType, extractAv1CodecInfoFromPacket, extractDtsFourCcFromPacket, extractAvcDecoderConfigurationRecord, extractHevcDecoderConfigurationRecord, extractProresCodecInfoFromPacket, extractVp9CodecInfoFromPacket, parseOpusTocByte, } from '../codec-data.js';
 import { AUDIO_CODECS_WITH_DELTA_PACKETS, extractAudioCodecString, extractColorSpace, extractVideoCodecString, OPUS_SAMPLE_RATE, PRORES_FOURCCS, } from '../codec.js';
 import { Demuxer } from '../demuxer.js';
 import { Logging } from '../logging.js';
@@ -608,7 +608,16 @@ export class MatroskaDemuxer extends Demuxer {
             if (frameSizes.length !== frameCount || frameSizes.some(x => x <= 0)) {
                 throw new Error('Invalid block lacing: frame sizes don\'t match the block.');
             }
-            const blockDuration = originalBlock.duration || Math.round(frameCount * (track.defaultDuration ?? 0));
+            let blockDuration = originalBlock.duration || Math.round(frameCount * (track.defaultDuration ?? 0));
+            if (!blockDuration && originalBlock.decoded && track.info?.codec === 'opus') {
+                let samples = 0;
+                let offset = originalBlock.data.length - frameSizes.reduce((sum, size) => sum + size, 0);
+                for (const size of frameSizes) {
+                    samples += parseOpusTocByte(originalBlock.data.subarray(offset, offset + size)).durationInSamples;
+                    offset += size;
+                }
+                blockDuration = Math.round(samples / 48000 * track.segment.timestampFactor);
+            }
             // Now, let's replace the block with one block per frame
             for (let i = 0; i < frameCount; i++) {
                 const frameSize = frameSizes[i];
