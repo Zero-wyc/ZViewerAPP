@@ -8,11 +8,11 @@
 | --- | --- |
 | 分支与起点 | `dev/ios`，基于 `dev/miuix-ui`（`3b9890f`，已含 2.8.0 `dbe080b` 与服务端 v5.6.3 对齐 `48da4b3`） |
 | 当前阶段 | **阶段 0–5（第一版全部功能代码与模拟器冒烟）已完成**；阶段 6（主动共享屏幕，需 Xcode 27 / iOS 27 SDK）按计划留待后续版本 |
-| 应用元数据 | `com.zviewer.mobile`，`2.8.2` / build `282`，最低系统 `iOS / iPadOS 26.0`，设备族 `1,2`（iPhone + iPad），设备包仅 ARM64 |
+| 应用元数据 | `com.zviewer.mobile`，`2.8.3` / build `283`，最低系统 `iOS / iPadOS 26.0`，设备族 `1,2`（iPhone + iPad），设备包仅 ARM64 |
 | 工程形态 | Capacitor `8.5.2` + SPM（`ZV-iOS/`）+ WKWebView，直接加载仓库根目录构建的 `dist/` 共享 Miuix 界面 |
 | 原生依赖 | Go 静态库 `Bilicore.xcframework`（`scripts/build-bilicore.mjs --target=ios`）；Rust EasyTier 动态库 `ZVMesh.xcframework`（`scripts/build-easytier-ios.sh`，LGPL-3.0 可替换，随包附 `EasyTier-LGPL-3.0.txt` 与 `EasyTier-GPL-3.0.txt`） |
-| 未签名 IPA | 已构建 `release/ZViewer-iOS-2.8.2-unsigned.ipa`（`47,802,213` 字节，ARM64 设备包，离线检查通过）；仅本地产出供用户重签真机核验，尚未发布 Release |
-| 真机验证 | **未验证**（所有功能目前仅含本机单测、Rust/Go 单测与 iOS 26.5 模拟器冒烟证据；详见下方“真机核验清单”） |
+| 未签名 IPA | `release/client-v2.8.3/ZViewer-Client-2.8.3-ios-unsigned.ipa`（`47,801,781` 字节，ARM64 设备包，离线检查通过），已随 [client-v2.8.3](https://github.com/Zero-wyc/ZViewerAPP/releases/tag/client-v2.8.3) 发布 |
+| 真机验证 | **部分验证**：用户在 iPad 上确认 2.8.2 的后台自动切歌和影片播放正常。其余功能只有单元测试和 iOS 26.5 模拟器证据，见下方“真机核验清单” |
 
 ### 原生插件总览（`ZV-iOS/App/App/Plugins/`）
 
@@ -42,6 +42,12 @@
 - `useMusicAudioRouting` 在 `ended`/`emptied` 时申请后台时间，只是补充，单靠它不够。
 - 模拟器允许从后台重新激活，所以听感上看不出差别，要看系统日志：切歌时不应出现 `maybeDeactivateAudioSession … tried to set inactive AudioSession` 和 `starting timer to release a foreground assertion`。进后台约 30 秒后的 `Background task expired` 是模拟器没有系统媒体服务保护造成的，与切歌无关。
 - 真机后台的歌曲事件和页面冻结时长会写进诊断日志，范围名是 `music-background`。
+
+### 回到前台与更新检查
+
+- 回到前台时先用 `isActiveChannelAlive` 向本机回环通道发 `OPTIONS`，通道自己返回 204，不经过服务器。只有两次都没有响应才重建通道和 Socket。无条件重建会触发 `dispatchRoomMediaTeardown`，清空歌曲并重新进房。
+- 更新检查与另外两端共用 `useAppUpdate.ts`，只认 Release 里的 `.ipa`（可以带 `unsigned`）。Release 没有附 IPA 时，iOS 会显示“当前已是最新版本”，所以每次发布都要附上。
+- `inspect-unsigned-ipa.py` 检查的私密字符串从 `release/private-markers.txt` 读取，每行一个，该目录不入库。不要把它们写回脚本，脚本是公开的。
 
 ### 影片播放与弹层动画
 
@@ -103,6 +109,12 @@
 
 ## 变更记录
 
+- **2027-01-02（2.8.3 发布）**：用户真机反馈切回应用时一起听重新加载，声音断 1 到 2 秒；并要求 iOS 支持更新检查。
+  - **根因**：每次回到前台都重建回环通道和 Socket，不管通道是否还能用。应用靠后台音频一直在运行，通道并没有失效。
+  - **修复**：先检查通道是否存活，见“回到前台与更新检查”。更新检查的代码原本就支持 iOS，但以前的 Release 没有 IPA；现在随 Release 提供，并增加回到前台时的检查。
+  - **验证**：iPad Pro 11-inch (M5) / iOS 26.5 模拟器，后台 11 秒后返回。改前 3 次都重新进房并中断约 1 秒，改后 2 次都没有重连，播放连续；拦截通道检查模拟通道失效时仍会重建。更新检查用模拟的新版本数据确认会弹出，并能打开系统浏览器。14 组脚本测试 845/845 通过。
+  - **未验证**：2.8.3 的真机表现。
+  - **产物**：IPA SHA-256 `7477fb3e000d8a86d8c1f1603cc75f02337e68d69e1ac183ea46e370929c4b3c`（仅构建时计算一次）。
 - **2027-01-02（Jellyfin 影片、后台切歌、弹层掉帧）**：用户在 iPad 上反馈 2.8.1 仍不能后台自动切歌，NAS 的 Jellyfin 影片播不了，打开浏览器转码后报 `cannot find sync word`，添加影片时掉帧。
   - **影片**：片源是 MKV + HEVC 10-bit + Opus。开关默认关闭时交给原生播放，必然失败；打开后 Opus 裸包没有封装就交给 ffmpeg。两处都已修复。另外修复 mediabunny 的合帧时间戳（簇尾几帧时间相同，段尾会缺声音），见 `vendor/MEDIABUNNY-LOCAL-PATCHES.md`。
   - **后台切歌**：新增静音保活，原理见“锁屏与后台播放”。
@@ -128,9 +140,9 @@
   - **构建与校验**：产出新版 `release/ZViewer-iOS-2.8.0-unsigned.ipa`（`47,803,984` 字节，SHA-256：`b55b40690d6b0ca700f6f439e4622ef0753c38a935bc840fcc6c165f5779cf75`，仅构建时计算一次），通过 `inspect-unsigned-ipa.py` 全部断言与 `codesign --verify --deep --strict` 干跑；真机验证状态：**待用户重新侧载核验**。
 - **2027-01-02（未签名设备 IPA 首次构建）**：按用户指示在 Mac 虚拟机执行 `ZV-iOS/scripts/build-unsigned-ios.sh`，构建仅含 ARM64 设备切片的 `Bilicore.xcframework`（`ios/arm64`）、动态 `ZVMesh.xcframework`（`aarch64-apple-ios`）与 Release Archive，产出 `release/ZViewer-iOS-2.8.0-unsigned.ipa`（`43,711,958` 字节，SHA-256：`605d6caf0cd277ac7a03e02636ffc110da5cc381c046dab7634f5ffe5b3fde02`，仅在构建时做一次校验）。离线检查 `inspect-unsigned-ipa.py --skip-sha256 --expected-version 2.8.0 --expected-build 280` 全部通过：`com.zviewer.mobile`、`2.8.0` / `280`、`MinimumOSVersion = 26.0`、`UIDeviceFamily = [1, 2]`、主程序与 `ZVMesh.framework` 均为未签名/未加密 ARM64 设备 Mach-O（`platform = 2`）、随包 `HarmonyOS_Sans_SC.ttf` 哈希一致、无敏感测试凭据残留、含 `Bilicore` 与全部 9 个 Swift 插件。真机验证状态：**未验证**（待用户重签侧载核验）。
 - **2027-01-02（阶段 2–5 完成）**：
-  - 阶段 2（`e975ef4`）：新增 `rebindActiveServerPolicy` / `shouldRebindLoopbackOnResume` 前台挂起回环重建与 Socket 恢复，新增未签名 IPA 构建脚本 `ZV-iOS/scripts/build-unsigned-ios.sh` 与离线检查脚本 `ZV-iOS/scripts/inspect-unsigned-ipa.py`。
-  - 阶段 3（`56d758d`）：新增 `src/platform/mediaCapabilities.ts` 统一 MSE（`MediaSource ?? ManagedMediaSource`）与音量/captureStream 探测；适配 `nativeQualityPolicy.ts`、`codec-capability.ts`、`playsvideo-engine.ts` 与 `vendor/playsvideo/dist/pipeline/codec-probe.js`；iOS 引入 `mpegts.js@1.8.2` 承载 FLV（安卓/鸿蒙保持 `flv.js`）；按能力隐藏无效音量滑条/手势与依赖 `captureStream` 的音乐开关；完整实现 Swift 版 `BilibiliProxyPlugin`、`SystemMediaSessionPlugin`、`AudioRoutingPlugin`。
-  - 阶段 4（`cce1923`）：`usePiikVoice.ts` 增加 WebAudio `GainNode` 远端语音音量回退（应对真机只读 `audio.volume`）；`ZViewerBridgeViewController` 开启内联播放、WebKit 画中画与无手势阻断媒体配置。
-  - 阶段 5（`b50cc7c` 及后续构建修复）：扩展 `native/easytier-ohos/bridge` 支持 Apple 动态库与操作码 `5`（JSON 配置内存生成+校验+Rust 单测），新增 `scripts/build-easytier-ios.sh` 产出动态 `ZVMesh.xcframework`，补齐 `public/licenses/EasyTier-GPL-3.0.txt` 与声明，实现并注册 `EasyTierPlugin.swift` 接入 Swift 合同校验，在 Mac 完整构建并通过阶段 1–5 模拟器冒烟与 Windows 全量 14 组回归。
-- **2027-01-02（阶段 1）**：完成平台识别、平台白名单守卫、`url-proxy.ts`、`native/bilicore` 来源白名单、脱敏诊断日志导出与阶段 1 Swift 插件及模拟器验证（`e18d09e`、`4978aea`）。
-- **2027-01-02（阶段 0）**：虚拟机快照 `before-ios-stage0`、Node/Go 安装、空壳 `ZV-iOS/` 初始化、双模拟器启动与 6 项摸底清单实测（`3435158`、`522ed4a`、`138dfd7`）。
+  - 阶段 2（`ea413c7`）：新增 `rebindActiveServerPolicy` / `shouldRebindLoopbackOnResume` 前台挂起回环重建与 Socket 恢复，新增未签名 IPA 构建脚本 `ZV-iOS/scripts/build-unsigned-ios.sh` 与离线检查脚本 `ZV-iOS/scripts/inspect-unsigned-ipa.py`。
+  - 阶段 3（`c79de93`）：新增 `src/platform/mediaCapabilities.ts` 统一 MSE（`MediaSource ?? ManagedMediaSource`）与音量/captureStream 探测；适配 `nativeQualityPolicy.ts`、`codec-capability.ts`、`playsvideo-engine.ts` 与 `vendor/playsvideo/dist/pipeline/codec-probe.js`；iOS 引入 `mpegts.js@1.8.2` 承载 FLV（安卓/鸿蒙保持 `flv.js`）；按能力隐藏无效音量滑条/手势与依赖 `captureStream` 的音乐开关；完整实现 Swift 版 `BilibiliProxyPlugin`、`SystemMediaSessionPlugin`、`AudioRoutingPlugin`。
+  - 阶段 4（`b8f373b`）：`usePiikVoice.ts` 增加 WebAudio `GainNode` 远端语音音量回退（应对真机只读 `audio.volume`）；`ZViewerBridgeViewController` 开启内联播放、WebKit 画中画与无手势阻断媒体配置。
+  - 阶段 5（`8fa04af` 及后续构建修复）：扩展 `native/easytier-ohos/bridge` 支持 Apple 动态库与操作码 `5`（JSON 配置内存生成+校验+Rust 单测），新增 `scripts/build-easytier-ios.sh` 产出动态 `ZVMesh.xcframework`，补齐 `public/licenses/EasyTier-GPL-3.0.txt` 与声明，实现并注册 `EasyTierPlugin.swift` 接入 Swift 合同校验，在 Mac 完整构建并通过阶段 1–5 模拟器冒烟与 Windows 全量 14 组回归。
+- **2027-01-02（阶段 1）**：完成平台识别、平台白名单守卫、`url-proxy.ts`、`native/bilicore` 来源白名单、脱敏诊断日志导出与阶段 1 Swift 插件及模拟器验证（`8fc6fd4`、`4830497`）。
+- **2027-01-02（阶段 0）**：虚拟机快照 `before-ios-stage0`、Node/Go 安装、空壳 `ZV-iOS/` 初始化、双模拟器启动与 6 项摸底清单实测（`3435158`、`522ed4a`、`18e9cfc`）。

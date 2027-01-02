@@ -8,23 +8,24 @@ ZViewer 是一款手机和平板客户端，用来和朋友一起看视频、一
 
 ## 下载与安装
 
-当前版本为 [2.8.0（280）](https://github.com/Zero-wyc/ZViewerAPP/releases/tag/client-v2.8.0)。国内用户可从 [GitCode 镜像](https://gitcode.com/Zero-wyc/ZViewerAPP-Release) 下载最新安装包。校验文件见 [SHA256SUMS.txt](https://github.com/Zero-wyc/ZViewerAPP/releases/download/client-v2.8.0/SHA256SUMS.txt)，旧版安装包见 [全部发行版本](https://github.com/Zero-wyc/ZViewerAPP/releases)。
+当前版本为 [2.8.3（283）](https://github.com/Zero-wyc/ZViewerAPP/releases/tag/client-v2.8.3)。国内用户可从 [GitCode 镜像](https://gitcode.com/Zero-wyc/ZViewerAPP-Release) 下载最新安装包。校验文件见 [SHA256SUMS.txt](https://github.com/Zero-wyc/ZViewerAPP/releases/download/client-v2.8.3/SHA256SUMS.txt)，旧版安装包见 [全部发行版本](https://github.com/Zero-wyc/ZViewerAPP/releases)。
 
 | 平台 | 版本与下载 | 安装方式与系统要求 |
 | --- | --- | --- |
-| Android | [下载 2.8.0 APK](https://github.com/Zero-wyc/ZViewerAPP/releases/download/client-v2.8.0/ZViewer-Client-2.8.0-android.apk) | Android 7.0 / API 24 或更高版本，仅支持 **ARM64（arm64-v8a）**。允许安装该来源的应用后打开 APK。 |
-| HarmonyOS | [下载 2.8.0 HAP](https://github.com/Zero-wyc/ZViewerAPP/releases/download/client-v2.8.0/ZViewer-Client-2.8.0-harmonyos.hap) | HarmonyOS 6.1 / API 23 或更高版本。通过 DevEco Studio 或 HDC 安装，签名及设备授权需匹配。 |
+| Android | [下载 2.8.3 APK](https://github.com/Zero-wyc/ZViewerAPP/releases/download/client-v2.8.3/ZViewer-Client-2.8.3-android.apk) | Android 7.0 / API 24 或更高版本，仅支持 **ARM64（arm64-v8a）**。允许安装该来源的应用后打开 APK。 |
+| HarmonyOS | [下载 2.8.3 HAP（未签名）](https://github.com/Zero-wyc/ZViewerAPP/releases/download/client-v2.8.3/ZViewer-Client-2.8.3-harmonyos.hap) | HarmonyOS 6.1 / API 23 或更高版本。先用自己的证书签名，再通过 DevEco Studio 或 HDC 安装。 |
+| iOS / iPadOS | [下载 2.8.3 IPA（未签名）](https://github.com/Zero-wyc/ZViewerAPP/releases/download/client-v2.8.3/ZViewer-Client-2.8.3-ios-unsigned.ipa) | iOS / iPadOS 26.0 或更高版本，仅支持 ARM64 设备。用自己的证书重签后侧载，不能直接点击安装。 |
 
-Android / HarmonyOS 沿用既有发布签名；签名一致时可按平台规则覆盖旧正式版。卸载前请保存服务器地址和设置，卸载会清除本机数据。
+Android 沿用既有发布签名，可直接覆盖旧正式版。HarmonyOS 从 2.8.3 起、iOS 一直提供未签名安装包，只有签名一致时才能覆盖安装。卸载前请保存服务器地址和设置，卸载会清除本机数据。
 
 双端内置界面、字体和播放器，首次启动无需另行下载运行时。Android 安装时会展开原生库，HarmonyOS 按需解压随包资源。**客户端目前不支持 Live2D**，服务端的独立功能不受影响。
 
-## 2.8.0 更新了什么
+## 2.8.3 更新了什么
 
-- **全新界面。** Android 和 HarmonyOS 统一换用 Miuix 风格，一起听适配全面屏，网易云各页与其他界面保持一致。
-- **自动组网。** 服务端提供组网信息时，客户端通过 EasyTier 自动加入；组网不可用时仍可用原地址登录。
-- **返回更符合习惯。** 一起听逐级退回上一个界面，弹层打开时返回键先关闭弹层。
-- **弹幕和字体。** 弹幕不再重叠，界面、字幕和弹幕统一使用随包字体。
+- **iOS / iPadOS 客户端。** 与另外两端使用同一套界面，支持后台连续播放、锁屏显示歌曲信息和自动组网。暂不支持主动共享本机屏幕。
+- **AniCh 番剧源。** 播放时自动匹配弹幕，需要服务端 v5.6.2 或更高版本。
+- **自动跳过放不了的歌。** 一起听自动切歌遇到没有权限的歌时，会接着播放下一首。
+- **更新提醒。** 三端启动和回到前台时都会检查新版本。
 
 OBS WHIP 推流仍需要服务端 v5.6.1 或更高版本，以及支持 WHIP 输出的 OBS 30 或更高版本。浏览器播放使用服务端提供的网页，需单独更新服务端网页资源。
 
@@ -90,7 +91,7 @@ cd ZV-Android
 
 HarmonyOS 先运行 `npm run harmony:web`，再用 DevEco Studio 打开 `ZV-HarmonyOS/`，配置本机 SDK、设备授权和签名后构建。不要手改自动生成的网页资源，详见 [HarmonyOS 维护文档](docs/harmonyos-maintenance-architecture.md)。
 
-iOS 目前处于重构规划阶段，后续在 macOS 上接入同一份 React 页面。见 [iOS 重构计划](docs/ios-rebuild-plan.md)。
+iOS 需要在 macOS 上用 Xcode 构建，运行 `bash ZV-iOS/scripts/build-unsigned-ios.sh` 生成未签名 IPA。见 [iOS 维护文档](docs/ios-maintenance-architecture.md)。
 
 正式签名需要自己的密钥、证书及授权材料。不要将密码、Cookie、令牌、签名文件或本机 SDK 配置提交到仓库。安装包的 SHA-256 在构建结束时计算一次，发布时复用对应校验文件。
 
