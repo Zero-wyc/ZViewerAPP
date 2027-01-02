@@ -9,6 +9,7 @@ import { resolveBilibiliAudioWithFallback, selectBilibiliAudioStream } from '../
 import { resolveBiliPartMeta } from '../bilibiliPlaylist'
 import { advancePersonalFm, fetchPersonalFmPool, usePersonalFmStore, type FetchFmPoolOptions } from '../personal-fm'
 import { FmRecovery } from '../fm-recovery'
+import { UnplayableSkip } from '../unplayable-skip'
 import type { FmSongItem } from '../personal-fm'
 import type { Socket } from 'socket.io-client'
 import { useShallow } from 'zustand/react/shallow'
@@ -512,6 +513,9 @@ export function useListenTogether({
   const [fmRecovery] = useState(() => new FmRecovery())
   const tryFmContinueRef = useRef<() => boolean>(() => false)
   const audioErrorHandlerRef = useRef<() => boolean>(() => false)
+  const [unplayableSkip] = useState(() => new UnplayableSkip())
+  /** 曲目最终放不了时尝试自动跳过；返回 false 表示由调用方提示错误 */
+  const skipUnplayableRef = useRef<(failedKey: string | null) => boolean>(() => false)
 
   useLayoutEffect(() => {
     fmRecovery.reset()
@@ -897,6 +901,7 @@ export function useListenTogether({
     timeupdate: (e) => {
       const el = e.currentTarget as HTMLAudioElement
       useMusicStore.getState().setPositionSec(el.currentTime)
+      if (el.currentTime > 0 && !el.paused) unplayableSkip.played()
       const preload = preloadRef.current
       if (preload && preload.preload !== 'auto' && Number.isFinite(el.duration) && el.duration - el.currentTime <= 45) preload.preload = 'auto'
       streamRecoveryRef.current?.check()
@@ -935,6 +940,7 @@ export function useListenTogether({
       )
       if (audioErrorHandlerRef.current()) return
       if (streamRecoveryRef.current?.recover(true)) return
+      if (skipUnplayableRef.current(useMusicStore.getState().currentKey)) return
       message.error('音频加载失败，请稍后重试或切换其他曲目')
     },
   }))
@@ -1047,6 +1053,8 @@ export function useListenTogether({
     (item: MusicQueueItem, positionSec: number, shouldPlay: boolean) => void
   >(() => {})
   const loadRequestRef = useRef(0)
+  /** 最近一次 switchSong 的目标（B站 条目解析完成前 currentKey 还是旧值） */
+  const lastSwitchKeyRef = useRef<string | null>(null)
 
   const loadAndPlaySong = useCallback(
     (item: MusicQueueItem, positionSec: number, shouldPlay: boolean) => {
@@ -1078,6 +1086,7 @@ export function useListenTogether({
             })
             .catch((err) => {
               notice(null)
+              if (request === loadRequestRef.current && skipUnplayableRef.current(musicItemKey(item))) return
               message.error(
                 err instanceof Error ? err.message : 'B站 音频解析失败'
               )
@@ -1194,7 +1203,10 @@ export function useListenTogether({
         if (audioRef.current) audioRef.current.playbackRate = rate
         if (isHostRef.current) broadcastSyncState({ positionSec: position, isPlaying: playing })
       },
-      failed: () => message.error('音频加载失败，请稍后重试或切换其他曲目'),
+      failed: () => {
+        if (skipUnplayableRef.current(useMusicStore.getState().currentKey)) return
+        message.error('音频加载失败，请稍后重试或切换其他曲目')
+      },
     })
     streamRecoveryRef.current = recovery
     const check = () => recovery.check()
@@ -1223,6 +1235,8 @@ export function useListenTogether({
       const target = computeTargetSong(direction)
       if (!target) return false
       const targetKey = musicItemKey(target)
+      unplayableSkip.advanced(null)
+      lastSwitchKeyRef.current = targetKey
       loadAndPlaySong(target, 0, true)
       if (isHostRef.current) {
         // play() 异步生效，广播时显式携带目标状态避免时间差
@@ -1234,8 +1248,38 @@ export function useListenTogether({
       }
       return true
     },
-    [computeTargetSong, loadAndPlaySong, broadcastSyncState]
+    [computeTargetSong, loadAndPlaySong, broadcastSyncState, unplayableSkip]
   )
+
+  /** 曲目播完后的自动切歌：记下目标，放不了时可以继续往后跳 */
+  const autoAdvance = useCallback((): boolean => {
+    if (!switchSong('next')) return false
+    unplayableSkip.advanced(lastSwitchKeyRef.current)
+    return true
+  }, [switchSong, unplayableSkip])
+
+  useEffect(() => {
+    skipUnplayableRef.current = (failedKey) => {
+      const state = useMusicStore.getState()
+      // 房主在线时观众跟随房主，不自行换歌
+      if (!isHostRef.current && !state.hostOffline) return false
+      const loaded = failedKey === state.currentKey
+      // 重试期间用户按了暂停
+      if (loaded && !state.isPlaying) return false
+      const queue = activeQueueOf(state)
+      if (queue.length < 2) return false
+      const name = queue.find((item) => musicItemKey(item) === failedKey)?.name ?? '当前歌曲'
+      const outcome = unplayableSkip.skip(failedKey, () => {
+        // B站 条目解析失败时 currentKey 仍是上一首，不先对齐会又算回失败的这一首
+        if (!loaded) state.setCurrentKey(failedKey)
+        return switchSong('next') ? lastSwitchKeyRef.current : null
+      })
+      if (outcome === 'skipped') message.info(`「${name}」无法播放，已自动跳过`)
+      else if (outcome === 'exhausted') message.error('连续多首歌曲无法播放，已停止自动切歌')
+      return outcome !== 'inactive'
+    }
+    return () => { skipUnplayableRef.current = () => false }
+  }, [switchSong, unplayableSkip])
 
   const fmAdvancingRef = useRef(false)
   const refillFm = useCallback(
@@ -1631,6 +1675,7 @@ export function useListenTogether({
       if (!hasControl()) return
       fmPlayRequestRef.current++
       usePersonalFmStore.getState().deactivate()
+      unplayableSkip.advanced(null)
       loadAndPlaySong(item, 0, true)
       if (isHostRef.current) {
         broadcastSyncState({
@@ -1640,7 +1685,7 @@ export function useListenTogether({
         })
       }
     },
-    [loadAndPlaySong, broadcastSyncState, hasControl]
+    [loadAndPlaySong, broadcastSyncState, hasControl, unplayableSkip]
   )
 
   /** 设置本地播放音量（0-1，持久化 localStorage；仅本地生效不参与同步） */
@@ -2082,14 +2127,14 @@ export function useListenTogether({
         if (!tryBiliContinueOnNext()) switchSong('next')
         return
       }
-      if (!switchSong('next')) {
+      if (!autoAdvance()) {
         tryBiliContinueOnNext()
       }
       return
     }
     // 顺序循环 / 随机：切换下一首（各自按规则循环/重洗）
-    switchSong('next')
-  }, [getAudio, switchSong, broadcastSyncState, tryBiliContinueOnNext, tryFmContinue])
+    autoAdvance()
+  }, [getAudio, switchSong, autoAdvance, broadcastSyncState, tryBiliContinueOnNext, tryFmContinue])
 
   // 音频元素事件绑定：handler 集合元素无关（升格时随元素迁移），此处只做
   // 初始主元素的挂载/卸载；ended 经 endedHandlerRef 间接调用最新实现

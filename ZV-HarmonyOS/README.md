@@ -1,6 +1,6 @@
 # ZViewer HarmonyOS
 
-This is the ArkTS/ArkWeb host for the shared React client. Current source version is **2.8.1 / versionCode 281**. The host supplies the `zviewerNative` bridge, native connection and media services, microphone permission, orientation, system media and local Bilibili resolution. The embedded ArkTS parser follows the current CLI contract; its sources are rebuilt with the HAP.
+This is the ArkTS/ArkWeb host for the shared React client. Current source version is **2.8.2 / versionCode 282**. The host supplies the `zviewerNative` bridge, native connection and media services, microphone permission, orientation, system media and local Bilibili resolution. The embedded ArkTS parser follows the current CLI contract; its sources are rebuilt with the HAP.
 
 ## Build the web payload
 
