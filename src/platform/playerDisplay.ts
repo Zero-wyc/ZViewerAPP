@@ -1,6 +1,6 @@
 import { registerPlugin } from '@capacitor/core'
 import type { PlayerDisplayPort } from './contracts'
-import { getHarmonyBridge, getRuntimePlatform } from './runtime'
+import { getHarmonyBridge, getRuntimePlatform, isCapacitorNative, isGlobalAppearanceRuntime } from './runtime'
 
 interface CapacitorPlayerDisplay {
   getBrightness(): Promise<{ brightness: number; override: number }>
@@ -15,13 +15,13 @@ const capacitorDisplay = registerPlugin<CapacitorPlayerDisplay>('PlayerDisplay')
 
 export const windowBrightness = {
   async get(): Promise<{ brightness: number; override: number }> {
-    if (getRuntimePlatform() === 'android') return capacitorDisplay.getBrightness()
+    if (isCapacitorNative()) return capacitorDisplay.getBrightness()
     const bridge = getHarmonyBridge()
     if (!bridge?.getBrightness) throw new Error('Window brightness is unavailable')
     return bridge.getBrightness()
   },
   async set(brightness: number): Promise<void> {
-    if (getRuntimePlatform() === 'android') return capacitorDisplay.setBrightness({ brightness })
+    if (isCapacitorNative()) return capacitorDisplay.setBrightness({ brightness })
     const bridge = getHarmonyBridge()
     if (!bridge?.setBrightness) throw new Error('Window brightness is unavailable')
     await bridge.setBrightness(brightness)
@@ -41,7 +41,7 @@ function setOrientationLocked(locked: boolean) {
 
 export async function setSystemBarStyle(dark: boolean): Promise<void> {
   if (getRuntimePlatform() === 'harmony') await getHarmonyBridge()?.setSystemBarStyle?.(dark)
-  else if (getRuntimePlatform() === 'android') await capacitorDisplay.setSystemBarStyle({ dark })
+  else if (isCapacitorNative()) await capacitorDisplay.setSystemBarStyle({ dark })
 }
 
 async function toggleWebOrientation(isLandscape: boolean): Promise<void> {
@@ -62,7 +62,7 @@ export const playerDisplay: PlayerDisplayPort = {
       setOrientationLocked(true)
       return
     }
-    if (platform === 'android') {
+    if (isCapacitorNative()) {
       await capacitorDisplay.toggleOrientation({ isLandscape })
       setOrientationLocked(true)
       return
@@ -77,7 +77,7 @@ export const playerDisplay: PlayerDisplayPort = {
       const setImmersive = getHarmonyBridge()?.setImmersive
       if (!setImmersive) throw new Error('Harmony immersive bridge is unavailable')
       await setImmersive.call(getHarmonyBridge(), enabled)
-    } else if (platform === 'android') {
+    } else if (isCapacitorNative()) {
       await capacitorDisplay.setImmersive({ enabled })
     }
   },
@@ -88,7 +88,7 @@ export const playerDisplay: PlayerDisplayPort = {
       const unlock = getHarmonyBridge()?.unlockOrientation
       if (!unlock) throw new Error('Harmony orientation bridge is unavailable')
       await unlock.call(getHarmonyBridge())
-    } else if (platform === 'android') {
+    } else if (isCapacitorNative()) {
       await capacitorDisplay.unlockOrientation()
     } else {
       screen.orientation?.unlock?.()
@@ -133,9 +133,8 @@ export function acquirePlayerImmersive(): { ready: Promise<void>; release: () =>
 export function setPlayerFullscreen(enabled: boolean, isLandscape = true): Promise<void> {
   return queueDisplayTransition(async () => {
     const operations = [playerDisplay.setImmersive(enabled)]
-    const platform = getRuntimePlatform()
     if (!enabled) operations.push(playerDisplay.unlockOrientation())
-    else if (platform === 'android' || platform === 'harmony') {
+    else if (isGlobalAppearanceRuntime()) {
       operations.push(playerDisplay.toggleOrientation(isLandscape))
     }
     const results = await Promise.allSettled(operations)

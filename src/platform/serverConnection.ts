@@ -1,5 +1,5 @@
 import { registerPlugin } from '@capacitor/core'
-import { getHarmonyBridge, getRuntimePlatform } from './runtime'
+import { getHarmonyBridge, getRuntimePlatform, isCapacitorNative } from './runtime'
 import { bindConnectionTransport, clearConnectionTransport, connectionUrl } from './connectionTransport'
 import { normalizeServerUrl, serverCandidates, type ServerAddressMode } from '../mobile/serverUrl'
 
@@ -49,9 +49,13 @@ export function applyServerPolicy(url: string, allow: boolean, logicalUrl = url)
     if (current !== generation) throw abortSelection()
     const platform = getRuntimePlatform()
     const options: ServerConnectionPolicy = { url, allowUntrustedCertificate: allow }
-    const result = platform === 'android' ? await native.configure(options)
-      : platform === 'harmony' ? await getHarmonyBridge()!.configureServerConnection!(options)
-      : allow ? (() => { throw new Error('此环境不支持证书例外，请在安卓或鸿蒙客户端连接') })() : { url }
+    const result = isCapacitorNative() ? await native.configure(options)
+      : platform === 'harmony' ? await (() => {
+        const configure = getHarmonyBridge()?.configureServerConnection
+        if (!configure) throw new Error('鸿蒙原生桥缺少 ServerConnection.configure，请更新客户端原生层')
+        return configure(options)
+      })()
+      : allow ? (() => { throw new Error('此环境不支持证书例外，请在客户端连接') })() : { url }
     if (current !== generation) throw abortSelection()
     if (url) bindConnectionTransport(logicalUrl, result.url, url)
     else clearConnectionTransport()
@@ -62,7 +66,7 @@ export function applyServerPolicy(url: string, allow: boolean, logicalUrl = url)
 
 async function probe(url: string, signal: AbortSignal, allow: boolean): Promise<ServerProbe> {
   const platform = getRuntimePlatform()
-  if (platform === 'android' || platform === 'harmony') {
+  if (isCapacitorNative() || platform === 'harmony') {
     const diagnostic = await probeNative(url, signal, allow)
     if (diagnostic) return diagnostic
   }
@@ -85,7 +89,7 @@ async function probeNative(url: string, signal: AbortSignal, allow: boolean): Pr
   signal.throwIfAborted()
   const platform = getRuntimePlatform()
   const options: ServerConnectionPolicy = { url, allowUntrustedCertificate: allow }
-  const result = platform === 'android' ? await native.probe(options)
+  const result = isCapacitorNative() ? await native.probe(options)
     : platform === 'harmony' ? await getHarmonyBridge()!.probeServerConnection!(options) : null
   signal.throwIfAborted()
   return result
@@ -105,9 +109,9 @@ function isTimeoutError(error: unknown): boolean {
   return /timeout|timed out|超时/i.test(error instanceof Error ? error.message : String(error))
 }
 
-function nativeRequestFailure(platform: 'android' | 'harmony', method: string, error: unknown): Error {
+function nativeRequestFailure(platform: 'android' | 'ios' | 'harmony', method: string, error: unknown): Error {
   if (isUnimplementedNativeMethod(error)) {
-    const label = platform === 'android' ? '安卓' : '鸿蒙'
+    const label = platform === 'android' ? '安卓' : platform === 'ios' ? 'iOS' : '鸿蒙'
     return new Error(`${label}原生 ServerConnection.${method} 未实现，请更新客户端原生层`)
   }
   if (isTimeoutError(error)) return new TypeError('原地址不可达：请求超时，请重试')
@@ -168,10 +172,11 @@ export async function requestOriginalServer(
     body: init.body,
     signal: init.signal,
   }
-  const nativeRequest = platform === 'android' ? native.requestOriginalServer
+  const capacitor = isCapacitorNative()
+  const nativeRequest = capacitor ? native.requestOriginalServer
     : platform === 'harmony' ? getHarmonyBridge()?.requestOriginalServer
     : undefined
-  if (platform === 'android' || platform === 'harmony') {
+  if (capacitor || platform === 'harmony') {
     const bridge = platform === 'harmony' ? getHarmonyBridge() : undefined
     if (platform === 'harmony' && typeof nativeRequest !== 'function') {
       throw new Error('鸿蒙原生桥缺少 ServerConnection.requestOriginalServer，请更新客户端原生层')
@@ -179,9 +184,9 @@ export async function requestOriginalServer(
     options.signal?.throwIfAborted()
     try {
       const { signal: _signal, ...nativeOptions } = options
-      // Capacitor returns a truthy proxy for any property. The Android call is
-      // intentionally direct so a missing @PluginMethod remains UNIMPLEMENTED.
-      const task = platform === 'android'
+      // Capacitor returns a truthy proxy for any property. The native call is
+      // intentionally direct so a missing plugin method remains UNIMPLEMENTED.
+      const task = capacitor
         ? native.requestOriginalServer(nativeOptions)
         : nativeRequest!.call(bridge, nativeOptions)
       const result = await raceNativeRequest(task, options.signal)
@@ -190,7 +195,7 @@ export async function requestOriginalServer(
       return new Response(body, { status: result.status, headers: result.headers })
     } catch (error) {
       if (error instanceof DOMException && error.name === 'AbortError') throw error
-      throw nativeRequestFailure(platform, 'requestOriginalServer', error)
+      throw nativeRequestFailure(platform as 'android' | 'ios' | 'harmony', 'requestOriginalServer', error)
     }
   }
   const endpoint = `${options.baseUrl}${options.path}`

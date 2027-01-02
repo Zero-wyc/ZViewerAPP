@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { getRuntimePlatform } from '../../platform/runtime'
+import { getRuntimePlatform, isNativeRuntime } from '../../platform/runtime'
 import { installedAppVersion, openReleaseLink } from '../../platform/appUpdates'
 import { checkAppUpdate, RELEASES_URL, type AppUpdate, type UpdatePlatform } from '../appUpdates'
 
@@ -14,7 +14,7 @@ export function useAppUpdate() {
   const [message, setMessage] = useState('')
   const [visitError, setVisitError] = useState('')
   const operation = useRef<AbortController | null>(null)
-  const platform = getRuntimePlatform(), supported = platform === 'android' || platform === 'harmony'
+  const platform = getRuntimePlatform(), supported = isNativeRuntime()
   const check = useCallback(async (automatic: boolean) => {
     operation.current?.abort()
     const controller = new AbortController()
@@ -26,7 +26,7 @@ export function useAppUpdate() {
       const current = await installedAppVersion()
       if (controller.signal.aborted) return
       setInfo(current)
-      if (!supported) { setMessage('请在安卓或鸿蒙应用中检查更新'); return }
+      if (!supported) { setMessage('请在安卓、iOS 或鸿蒙应用中检查更新'); return }
       const latest = await checkAppUpdate(platform as UpdatePlatform, current.version, controller.signal)
       if (controller.signal.aborted) return
       setUpdate(latest)

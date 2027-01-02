@@ -162,7 +162,7 @@ func ConfigureServer(raw string, allow bool) (string, error) {
 	}
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		requestOrigin := r.Header.Get("Origin")
-		if r.Host != listener.Addr().String() || !strings.HasPrefix(r.URL.Path, prefix+"/") || r.URL.IsAbs() || (requestOrigin != "" && requestOrigin != "https://localhost" && requestOrigin != "http://localhost") {
+		if r.Host != listener.Addr().String() || !strings.HasPrefix(r.URL.Path, prefix+"/") || r.URL.IsAbs() || !isAllowedLocalOrigin(requestOrigin) {
 			http.Error(w, "连接通道拒绝请求", 403)
 			return
 		}

@@ -25,7 +25,7 @@ const serverUrl = await loadModule('../src/mobile/serverUrl.ts', {
 })
 const ipv6 = '2001:db8:1234:5678:abcd:ef01:2345:6789'
 
-for (const platform of ['android', 'harmony']) {
+for (const platform of ['android', 'ios', 'harmony']) {
   test(`${platform}: strict TLS diagnosis cannot override a working exception or permit plain HTTP`, async () => {
     const calls = [], probes = []
     const configure = async policy => {
@@ -39,7 +39,7 @@ for (const platform of ['android', 'harmony']) {
     }
     const connection = await loadModule('../src/platform/serverConnection.ts', {
       '@capacitor/core': { registerPlugin: () => ({ configure, probe }) },
-      './runtime': { getRuntimePlatform: () => platform, getHarmonyBridge: () => ({ configureServerConnection: configure, probeServerConnection: probe }) },
+      './runtime': { getRuntimePlatform: () => platform, isCapacitorNative: () => platform === 'android' || platform === 'ios', getHarmonyBridge: () => ({ configureServerConnection: configure, probeServerConnection: probe }) },
       './connectionTransport': transport, '../mobile/serverUrl': serverUrl,
     }, { AbortSignal, fetch: async () => { throw new Error('native selection must use its isolated probe') } })
     const select = allow => connection.selectServer('example.org:8443/edge', 'auto', allow, new AbortController().signal)
@@ -63,7 +63,7 @@ for (const platform of ['android', 'harmony']) {
         : policy.allowUntrustedCertificate ? failure : { ok: false, code: 'tls_unavailable' }
       const connection = await loadModule('../src/platform/serverConnection.ts', {
         '@capacitor/core': { registerPlugin: () => ({ configure, probe }) },
-        './runtime': { getRuntimePlatform: () => platform, getHarmonyBridge: () => ({ configureServerConnection: configure, probeServerConnection: probe }) },
+        './runtime': { getRuntimePlatform: () => platform, isCapacitorNative: () => platform === 'android' || platform === 'ios', getHarmonyBridge: () => ({ configureServerConnection: configure, probeServerConnection: probe }) },
         './connectionTransport': transport, '../mobile/serverUrl': serverUrl,
       }, { AbortSignal })
       try {
@@ -93,7 +93,7 @@ for (const platform of ['android', 'harmony']) {
       }
       const connection = await loadModule('../src/platform/serverConnection.ts', {
         '@capacitor/core': { registerPlugin: () => ({ configure, probe }) },
-        './runtime': { getRuntimePlatform: () => platform, getHarmonyBridge: () => ({ configureServerConnection: configure, probeServerConnection: probe }) },
+        './runtime': { getRuntimePlatform: () => platform, isCapacitorNative: () => platform === 'android' || platform === 'ios', getHarmonyBridge: () => ({ configureServerConnection: configure, probeServerConnection: probe }) },
         './connectionTransport': transport, '../mobile/serverUrl': serverUrl,
       }, { AbortSignal })
       try {

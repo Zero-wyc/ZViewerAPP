@@ -1,0 +1,279 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { readdir, readFile } from 'node:fs/promises'
+import { stripTypeScriptTypes } from 'node:module'
+import { SourceTextModule, SyntheticModule, createContext } from 'node:vm'
+import { selectUpdate } from '../src/mobile/appUpdates.ts'
+
+const root = new URL('../', import.meta.url)
+
+async function walkFiles(dirUrl, prefix = '') {
+  const entries = await readdir(dirUrl, { withFileTypes: true })
+  const out = []
+  for (const entry of entries) {
+    const rel = prefix ? `${prefix}/${entry.name}` : entry.name
+    if (entry.isDirectory()) {
+      out.push(...await walkFiles(new URL(`${entry.name}/`, dirUrl), rel))
+    } else if (/\.(ts|tsx)$/.test(entry.name)) {
+      out.push(rel)
+    }
+  }
+  return out
+}
+
+// Explicit whitelist of files permitted to branch directly on RuntimePlatform
+// values ('android' | 'ios' | 'harmony') outside src/platform/runtime.ts.
+// New files must use isCapacitorNative(), isNativeRuntime(), or
+// isGlobalAppearanceRuntime(), or be consciously registered here.
+const PLATFORM_COMPARISON_WHITELIST = new Set([
+  'src/platform/runtime.ts',
+  'src/platform/appUpdates.ts',
+  'src/platform/audioRouting.ts',
+  'src/platform/bilibiliProxy.ts',
+  'src/platform/credentialVault.ts',
+  'src/platform/easytier.ts',
+  'src/platform/lifecycle.ts',
+  'src/platform/mediaSession.ts',
+  'src/platform/permissions.ts',
+  'src/platform/playerDisplay.ts',
+  'src/platform/screenShare.ts',
+  'src/platform/serverConnection.ts',
+  'src/mobile/AboutApp.tsx',
+  'src/mobile/appUpdates.ts',
+  'src/mobile/miuix/SettingsPage.tsx',
+  'src/upstream/hooks/useCliAgent.ts',
+  'src/upstream/modules/screen-sharing/components/WebrtcWatchPage.tsx',
+])
+
+test('platform comparison whitelist blocks accidental new raw platform checks outside runtime.ts', async () => {
+  const files = await walkFiles(new URL('src/', root), 'src')
+  const comparisonPattern = /(?:getRuntimePlatform\(\)|platform)\s*[!=]==?\s*['"](?:android|ios|harmony)['"]|['"](?:android|ios|harmony)['"]\s*[!=]==?\s*(?:getRuntimePlatform\(\)|platform)/
+  const unexpected = []
+  for (const rel of files) {
+    if (PLATFORM_COMPARISON_WHITELIST.has(rel)) continue
+    const text = await readFile(new URL(rel, root), 'utf8')
+    if (comparisonPattern.test(text)) unexpected.push(rel)
+  }
+  assert.deepEqual(unexpected, [], `Unregistered raw platform comparisons found in: ${unexpected.join(', ')}`)
+})
+
+test('selectUpdate chooses unsigned IPA only for iOS while Android and Harmony reject unsigned assets', () => {
+  const releases = [
+    {
+      tag_name: 'client-v2.9.0',
+      name: 'ZViewer-Client V2.9.0',
+      body: 'Release notes',
+      html_url: 'https://github.com/Zero-wyc/ZViewerAPP/releases/tag/client-v2.9.0',
+      assets: [
+        {
+          name: 'ZViewer-Android-2.9.0-unsigned.apk',
+          browser_download_url: 'https://github.com/Zero-wyc/ZViewerAPP/releases/download/client-v2.9.0/ZViewer-Android-2.9.0-unsigned.apk',
+          size: 12345678,
+        },
+        {
+          name: 'ZViewer-HarmonyOS-2.9.0-unsigned.hap',
+          browser_download_url: 'https://github.com/Zero-wyc/ZViewerAPP/releases/download/client-v2.9.0/ZViewer-HarmonyOS-2.9.0-unsigned.hap',
+          size: 12345678,
+        },
+        {
+          name: 'ZViewer-iOS-2.9.0-unsigned.ipa',
+          browser_download_url: 'https://github.com/Zero-wyc/ZViewerAPP/releases/download/client-v2.9.0/ZViewer-iOS-2.9.0-unsigned.ipa',
+          size: 23456789,
+        },
+        {
+          name: 'ZViewer-iOS-2.9.0-simulator.ipa',
+          browser_download_url: 'https://github.com/Zero-wyc/ZViewerAPP/releases/download/client-v2.9.0/ZViewer-iOS-2.9.0-simulator.ipa',
+          size: 23456789,
+        },
+      ],
+    },
+  ]
+
+  assert.equal(selectUpdate(releases, 'android', '2.8.0'), null)
+  assert.equal(selectUpdate(releases, 'harmony', '2.8.0'), null)
+  const ios = selectUpdate(releases, 'ios', '2.8.0')
+  assert.ok(ios)
+  assert.equal(ios.version, '2.9.0')
+  assert.equal(ios.assetName, 'ZViewer-iOS-2.9.0-unsigned.ipa')
+  assert.equal(ios.releaseUrl, 'https://github.com/Zero-wyc/ZViewerAPP/releases/tag/client-v2.9.0')
+})
+
+async function loadVault(platform, nativeImpl, harmonyBridge) {
+  const source = stripTypeScriptTypes(await readFile(new URL('src/platform/credentialVault.ts', root), 'utf8'))
+  const context = createContext({ Map, Error, Promise })
+  const imports = {
+    '@capacitor/core': { registerPlugin: () => nativeImpl },
+    './runtime': {
+      getRuntimePlatform: () => platform,
+      isCapacitorNative: () => platform === 'android' || platform === 'ios',
+      getHarmonyBridge: () => harmonyBridge,
+    },
+  }
+  const mod = new SourceTextModule(source, { context })
+  await mod.link(spec => {
+    const dep = imports[spec]
+    assert.ok(dep, `unexpected import ${spec}`)
+    return new SyntheticModule(Object.keys(dep), function () {
+      for (const [k, v] of Object.entries(dep)) this.setExport(k, v)
+    }, { context })
+  })
+  await mod.evaluate()
+  return mod.namespace
+}
+
+test('credentialVault never falls back to memory on iOS, Android, or Harmony', async () => {
+  const id = '12345678-abcd-ef01-2345-6789abcdef01'
+  for (const platform of ['ios', 'android']) {
+    const failing = {
+      save: async () => { throw new Error('UNIMPLEMENTED') },
+      read: async () => { throw new Error('UNIMPLEMENTED') },
+      remove: async () => { throw new Error('UNIMPLEMENTED') },
+    }
+    const vault = await loadVault(platform, failing, undefined)
+    await assert.rejects(vault.saveServerPassword(id, 'secret-pass'), /UNIMPLEMENTED/)
+    await assert.rejects(vault.readServerPassword(id), /UNIMPLEMENTED/)
+    await assert.rejects(vault.removeServerPassword(id), /UNIMPLEMENTED/)
+  }
+
+  const harmonyVault = await loadVault('harmony', {}, {})
+  await assert.rejects(harmonyVault.saveServerPassword(id, 'secret-pass'), /鸿蒙原生凭据库不可用/)
+  await assert.rejects(harmonyVault.readServerPassword(id), /鸿蒙原生凭据库不可用/)
+
+  const webVault = await loadVault('web', {}, undefined)
+  await webVault.saveServerPassword(id, 'web-secret')
+  assert.equal(await webVault.readServerPassword(id), 'web-secret')
+  await webVault.removeServerPassword(id)
+  assert.equal(await webVault.readServerPassword(id), '')
+})
+
+async function loadServerConnection(platform, nativeImpl) {
+  const source = stripTypeScriptTypes(await readFile(new URL('src/platform/serverConnection.ts', root), 'utf8'))
+  const context = createContext({
+    URL, Response, Error, DOMException, AbortController, AbortSignal, console,
+    fetch: async () => { throw new Error('web fetch must not be called on iOS') },
+  })
+  const imports = {
+    '@capacitor/core': { registerPlugin: () => nativeImpl },
+    './runtime': {
+      getRuntimePlatform: () => platform,
+      isCapacitorNative: () => platform === 'android' || platform === 'ios',
+      getHarmonyBridge: () => undefined,
+    },
+    './connectionTransport': { bindConnectionTransport() {}, clearConnectionTransport() {}, connectionUrl: v => v },
+    '../mobile/serverUrl': { normalizeServerUrl: v => v, serverCandidates: v => [v] },
+  }
+  const mod = new SourceTextModule(source, { context })
+  await mod.link(spec => new SyntheticModule(Object.keys(imports[spec]), function () {
+    for (const [k, v] of Object.entries(imports[spec])) this.setExport(k, v)
+  }, { context }))
+  await mod.evaluate()
+  return mod.namespace
+}
+
+test('ServerConnection on iOS uses native plugin and fails closed when unimplemented', async () => {
+  const calls = []
+  const okNative = {
+    configure: async opts => ({ url: 'http://127.0.0.1:19900/chan' }),
+    probe: async opts => ({ ok: true, code: 'response', status: 200 }),
+    requestOriginalServer: async opts => {
+      calls.push(opts)
+      return { status: 200, body: '{"ok":true}', headers: { 'Content-Type': 'application/json' } }
+    },
+  }
+  const conn = await loadServerConnection('ios', okNative)
+  const res = await conn.requestOriginalServer('https://nas.example', '/api/auth/login', true, { method: 'POST', body: '{}' })
+  assert.equal(res.status, 200)
+  assert.equal(calls.length, 1)
+  assert.equal(calls[0].allowUntrustedCertificate, true)
+
+  const missingNative = {
+    configure: async () => { throw Object.assign(new Error('not implemented'), { code: 'UNIMPLEMENTED' }) },
+    probe: async () => { throw Object.assign(new Error('not implemented'), { code: 'UNIMPLEMENTED' }) },
+    requestOriginalServer: async () => { throw Object.assign(new Error('not implemented'), { code: 'UNIMPLEMENTED' }) },
+  }
+  const broken = await loadServerConnection('ios', missingNative)
+  await assert.rejects(
+    broken.requestOriginalServer('https://nas.example', '/api/auth/login', false),
+    /iOS原生 ServerConnection\.requestOriginalServer 未实现/,
+  )
+})
+
+async function loadUrlProxy(locationObj) {
+  const source = stripTypeScriptTypes(await readFile(new URL('src/upstream/modules/player/services/url-proxy.ts', root), 'utf8'))
+  const context = createContext({
+    URL,
+    console: { warn() {}, log() {}, error() {} },
+    localStorage: { getItem: () => 'tok123' },
+    window: { location: locationObj },
+  })
+  const imports = {
+    '../../../../platform/connectionTransport': { connectionUrl: v => v, logicalConnectionUrl: v => v },
+    '@/lib/api': { getApiUrl: () => 'https://nas.example' },
+    '../../../../mobile/serverUrl': { authenticatedMediaUrl: (_base, url) => url },
+  }
+  const mod = new SourceTextModule(source, { context })
+  await mod.link(spec => new SyntheticModule(Object.keys(imports[spec]), function () {
+    for (const [k, v] of Object.entries(imports[spec])) this.setExport(k, v)
+  }, { context }))
+  await mod.evaluate()
+  return mod.namespace
+}
+
+test('url-proxy handles capacitor://localhost same-origin and proxies external HTTP media', async () => {
+  // Note: in Node.js, new URL('capacitor://localhost/foo').origin is literally "null",
+  // exercising the exact cross-engine bug that protocol+host comparison fixes.
+  assert.equal(new URL('capacitor://localhost/foo').origin, 'null')
+  const proxy = await loadUrlProxy({
+    href: 'capacitor://localhost/',
+    origin: 'capacitor://localhost',
+    protocol: 'capacitor:',
+    host: 'localhost',
+    hostname: 'localhost',
+  })
+
+  assert.equal(proxy.isLocalUrl('capacitor://localhost/assets/app.js'), true)
+  assert.equal(proxy.isLocalUrl('capacitor://other/assets/app.js'), false)
+  assert.equal(proxy.isLocalUrl('https://localhost/assets/app.js'), false)
+
+  // External HTTP media on capacitor: is proactively proxied like https:
+  const httpMedia = proxy.resolveMediaRoute('http://media.lan:8096/video.mp4', undefined, 'mp4')
+  assert.match(httpMedia.url, /^https:\/\/nas\.example\/api\/stream\/proxy\?url=/)
+  assert.equal(httpMedia.allowFallback, false)
+
+  // Mounted direct link (noProxyFallback) stays direct
+  const direct = proxy.resolveMediaRoute('http://media.lan:8096/video.mp4', undefined, 'mp4', { noProxyFallback: true })
+  assert.equal(direct.url, 'http://media.lan:8096/video.mp4')
+  assert.equal(direct.allowFallback, false)
+
+  // Local CLI proxy stays direct
+  const cli = proxy.resolveMediaRoute('http://127.0.0.1:9333/proxy?url=abc', undefined, 'mp4')
+  assert.equal(cli.url, 'http://127.0.0.1:9333/proxy?url=abc')
+})
+
+test('sanitizeDiagnosticText redacts tokens, passwords, secrets, cookies and ICE credentials', async () => {
+  const source = stripTypeScriptTypes(await readFile(new URL('src/platform/diagnosticLog.ts', root), 'utf8'))
+  const context = createContext({ Date, JSON, Math, String, Error, console })
+  const mod = new SourceTextModule(source, { context })
+  await mod.link(spec => new SyntheticModule(
+    spec === './runtime' ? ['getRuntimePlatform'] : ['installedAppVersion'],
+    function () {
+      if (spec === './runtime') this.setExport('getRuntimePlatform', () => 'ios')
+      else this.setExport('installedAppVersion', async () => ({ version: '2.8.0', build: '280' }))
+    },
+    { context },
+  ))
+  await mod.evaluate()
+  const { sanitizeDiagnosticText } = mod.namespace
+
+  const raw = [
+    'Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.payload.sig',
+    'https://alice:topsecret@nas.example/api/stream?token=abc123&x=1',
+    '{"password":"mypass","refreshToken":"rt_xyz","networkSecret":"mesh_key"}',
+    'a=ice-pwd:supersecreticepwd a=fingerprint:sha-256:AA:BB:CC',
+  ].join(' | ')
+  const clean = sanitizeDiagnosticText(raw)
+  for (const leaked of ['eyJhbGciOiJIUzI1NiJ9', 'topsecret', 'abc123', 'mypass', 'rt_xyz', 'mesh_key', 'supersecreticepwd', 'AA:BB:CC']) {
+    assert.ok(!clean.includes(leaked), `sensitive value leaked: ${leaked} in ${clean}`)
+  }
+  assert.match(clean, /nas\.example\/api\/stream\?token=\[redacted\]&x=1/)
+})

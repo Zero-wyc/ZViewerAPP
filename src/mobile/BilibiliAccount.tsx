@@ -4,7 +4,7 @@ import { message } from '@/components/ui/message'
 import { embeddedBilibiliProxy, isEmbeddedBilibiliHost, startEmbeddedProxy, useEmbeddedProxyStatus } from '../platform/bilibiliProxy'
 import type { BilibiliQrSession } from '../platform/contracts'
 import { setBilibiliResolvePreference, useBilibiliResolvePreference } from '../platform/bilibiliResolvePreference'
-import { getRuntimePlatform } from '../platform/runtime'
+import { isCapacitorNative } from '../platform/runtime'
 import { useSystemSettingsStore } from '@/store/systemSettingsStore'
 import { BilibiliSheet } from './miuix/BilibiliSheet'
 import { snack } from './miuix/snack'
@@ -98,7 +98,7 @@ export function BilibiliAccount({ className = '', row = false }: { className?: s
     {row ? <Row title="哔哩哔哩账号" value={proxy.loggedIn ? proxy.user?.name || '已登录' : '未登录'} arrow onClick={() => setOpen(true)} /> : trigger}
     <BilibiliSheet open={open} onClose={close} busy={busy} qr={qr} status={status} expired={expired} error={error || proxy.error || ''}
       user={proxy.loggedIn ? { name: proxy.user?.name || '哔哩哔哩用户', vip: Boolean(proxy.user?.vipStatus) } : null}
-      canSaveQr={getRuntimePlatform() === 'android'} source={selectedResolveSource} hostAllowed={allowCliHostResolve}
+      canSaveQr={isCapacitorNative()} source={selectedResolveSource} hostAllowed={allowCliHostResolve}
       onLogin={() => void login()} onLogout={logout} onSaveQr={saveQr}
       onSource={setBilibiliResolvePreference} />
   </>
@@ -118,8 +118,8 @@ export function BilibiliAccount({ className = '', row = false }: { className?: s
       {qr && <div className="bili-account-panel">
         <img src={qr.qrDataUrl} alt="B站登录二维码" style={{ width: 220, maxWidth: '100%', display: 'block', margin: '16px auto' }} />
         <p>{status}</p>
-        {getRuntimePlatform() === 'android' && <button className="mobile-text-button" onClick={saveQr}>保存二维码</button>}
-        <p>{getRuntimePlatform() === 'harmony' ? '可用另一设备扫码；同一手机请截图后在 B 站“扫一扫”中从相册识别。' : '同一手机可保存二维码后，在 B 站“扫一扫”中从相册识别；也可使用另一设备扫码。'}</p>
+        {isCapacitorNative() && <button className="mobile-text-button" onClick={saveQr}>保存二维码</button>}
+        <p>{!isCapacitorNative() ? '可用另一设备扫码；同一手机请截图后在 B 站“扫一扫”中从相册识别。' : '同一手机可保存二维码后，在 B 站“扫一扫”中从相册识别；也可使用另一设备扫码。'}</p>
       </div>}
       {(error || proxy.error) && <p role="alert">{error || proxy.error}</p>}
     </Modal>

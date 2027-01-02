@@ -1,7 +1,7 @@
 import { registerPlugin } from '@capacitor/core'
 import { useSyncExternalStore } from 'react'
 import type { BilibiliHostMedia, BilibiliProxyStatus, BilibiliQrSession } from './contracts'
-import { getHarmonyBridge, getRuntimePlatform } from './runtime'
+import { getHarmonyBridge, getRuntimePlatform, isCapacitorNative, isNativeRuntime } from './runtime'
 import { buildCliProxyUrl } from './bilibiliMediaUrl'
 import QRCode from 'qrcode'
 
@@ -26,7 +26,7 @@ function publish(status: BilibiliProxyStatus) {
   for (const listener of listeners) listener()
 }
 export function getEmbeddedProxyStatus() { return snapshot }
-export function isEmbeddedBilibiliHost() { return getRuntimePlatform() === 'android' || getRuntimePlatform() === 'harmony' }
+export function isEmbeddedBilibiliHost() { return isNativeRuntime() }
 function harmonyBridge() {
   const bridge = getHarmonyBridge()
   if (!bridge?.bilibiliStart || !bridge.bilibiliStatus || !bridge.bilibiliCreateQr || !bridge.bilibiliPollQr || !bridge.bilibiliCancelQr || !bridge.bilibiliLogout) {
@@ -43,7 +43,7 @@ export function useEmbeddedProxyStatus() {
 }
 export async function startEmbeddedProxy() {
   if (!isEmbeddedBilibiliHost()) return
-  if (!starting) starting = (getRuntimePlatform() === 'harmony' ? harmonyBridge().bilibiliStart!() : native.start()).then(publish).catch(error => {
+  if (!starting) starting = (isCapacitorNative() ? native.start() : harmonyBridge().bilibiliStart!()).then(publish).catch(error => {
     publish({ ...snapshot, supported: true, error: error instanceof Error ? error.message : String(error) })
     starting = null
   })
@@ -51,12 +51,14 @@ export async function startEmbeddedProxy() {
 }
 /** Only the authenticated resolver can issue host media to the local player. */
 export async function registerHostMedia(media: BilibiliHostMedia) {
-  if (getRuntimePlatform() === 'harmony') {
+  if (isCapacitorNative()) {
+    await native.registerHostMedia(media)
+  } else if (getRuntimePlatform() === 'harmony') {
     const register = getHarmonyBridge()?.bilibiliRegisterHostMedia
     if (!register) throw new Error('本机代理不支持房主媒体登记')
     await register(media)
   } else {
-    await native.registerHostMedia(media)
+    throw new Error('当前环境不支持本机代理媒体登记')
   }
 }
 
@@ -87,17 +89,17 @@ export async function hostMediaReachable(urls: string[], signal?: AbortSignal) {
 
 export const embeddedBilibiliProxy = {
   async createQr(): Promise<BilibiliQrSession> {
-    if (getRuntimePlatform() !== 'harmony') return native.createQr()
+    if (isCapacitorNative()) return native.createQr()
     const qr = await harmonyBridge().bilibiliCreateQr!()
     return { qrcodeKey: qr.qrcodeKey, qrDataUrl: await QRCode.toDataURL(qr.qrUrl, { width: 256, margin: 2 }) }
   },
-  cancelQr: () => getRuntimePlatform() === 'harmony' ? harmonyBridge().bilibiliCancelQr!() : native.cancelQr(),
-  saveQr: () => getRuntimePlatform() === 'harmony' ? Promise.reject(new Error('请截图保存二维码')) : native.saveQr(),
+  cancelQr: () => isCapacitorNative() ? native.cancelQr() : harmonyBridge().bilibiliCancelQr!(),
+  saveQr: () => isCapacitorNative() ? native.saveQr() : Promise.reject(new Error('请截图保存二维码')),
   async pollQr(key: string) {
-    const result = getRuntimePlatform() === 'harmony' ? await harmonyBridge().bilibiliPollQr!(key) : await native.pollQr({ key })
+    const result = isCapacitorNative() ? await native.pollQr({ key }) : await harmonyBridge().bilibiliPollQr!(key)
     if (result.proxyStatus) publish(result.proxyStatus)
     return result
   },
-  async logout() { publish(getRuntimePlatform() === 'harmony' ? await harmonyBridge().bilibiliLogout!() : await native.logout()) },
-  async refresh() { if (isEmbeddedBilibiliHost()) publish(getRuntimePlatform() === 'harmony' ? await harmonyBridge().bilibiliStatus!() : await native.status()) },
+  async logout() { publish(isCapacitorNative() ? await native.logout() : await harmonyBridge().bilibiliLogout!()) },
+  async refresh() { if (isEmbeddedBilibiliHost()) publish(isCapacitorNative() ? await native.status() : await harmonyBridge().bilibiliStatus!()) },
 }

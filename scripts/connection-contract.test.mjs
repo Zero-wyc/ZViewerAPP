@@ -47,10 +47,34 @@ function collectAndroidMethods(files) {
   return methods
 }
 
+function collectSwiftMethods(files) {
+  const methods = new Map()
+  for (const [file, text] of files) {
+    const jsName = text.match(/\bpublic\s+let\s+jsName\s*=\s*"([^"]+)"/)?.[1]
+    if (!jsName) continue
+    const names = new Set()
+    for (const m of text.matchAll(/CAPPluginMethod\s*\(\s*name\s*:\s*"([^"]+)"/g)) {
+      const name = m[1]
+      const funcPattern = new RegExp(`@objc\\s+(?:public\\s+)?func\\s+${name}\\s*\\(`)
+      assert.ok(funcPattern.test(text), `${file}: CAPPluginMethod("${name}") has no matching @objc func ${name}(`)
+      names.add(name)
+    }
+    methods.set(jsName, { file, names })
+  }
+  return methods
+}
+
 test('Android contract parser rejects an @PluginMethod without a declaration', () => {
   assert.throws(
     () => collectAndroidMethods([['BrokenPlugin.java', '@CapacitorPlugin(name = "Broken")\n@PluginMethod\n' + 'x'.repeat(501)]]),
     /BrokenPlugin\.java: @PluginMethod has no method declaration/,
+  )
+})
+
+test('Swift contract parser rejects a CAPPluginMethod without a matching @objc func', () => {
+  assert.throws(
+    () => collectSwiftMethods([['BrokenPlugin.swift', 'public let jsName = "Broken"\nCAPPluginMethod(name: "missing", returnType: CAPPluginReturnPromise)']]),
+    /BrokenPlugin\.swift: CAPPluginMethod\("missing"\) has no matching @objc func missing\(/,
   )
 })
 
@@ -60,7 +84,11 @@ async function loadServerConnection(platform, native, getHarmonyBridge = () => n
   const context = createContext({ URL, Response, Error, DOMException, AbortController, AbortSignal, console, fetch })
   const imports = {
     '@capacitor/core': { registerPlugin: pluginRegister },
-    './runtime': { getRuntimePlatform: () => platform, getHarmonyBridge },
+    './runtime': {
+      getRuntimePlatform: () => platform,
+      isCapacitorNative: () => platform === 'android' || platform === 'ios',
+      getHarmonyBridge,
+    },
     './connectionTransport': transport,
     '../mobile/serverUrl': {
       normalizeServerUrl: value => String(value).trim().replace(/\/$/, ''),
@@ -96,12 +124,23 @@ test('native contracts match web calls, Android methods, and Harmony bridge acti
   const androidSources = await Promise.all(androidFiles.filter(file => file.endsWith('.java')).map(async file => [file, await source(`ZV-Android/app/src/main/java/com/zviewer/mobile/${file}`)]))
   const android = collectAndroidMethods(androidSources)
 
+  const swiftDir = new URL('ZV-iOS/App/App/Plugins/', root)
+  const swiftFiles = await (await import('node:fs/promises')).readdir(swiftDir)
+  const swiftSources = await Promise.all(swiftFiles.filter(file => file.endsWith('.swift')).map(async file => [file, await source(`ZV-iOS/App/App/Plugins/${file}`)]))
+  const swift = collectSwiftMethods(swiftSources)
+  // EasyTier is intentionally deferred to Stage 5 on iOS so easyTier.supported()
+  // stays synchronously false via Capacitor.isPluginAvailable('EasyTier').
+  const iosDeferredPlugins = new Set(['EasyTier'])
+
   for (const [relative, platform, harmonyPlatform] of moduleSpecs) {
     const text = await source(relative)
     const { variable, name } = registeredPlugin(text)
     const expected = collectPluginMethods(text, variable)
     if (platform === 'android') {
       for (const method of expected) assert.ok(android.get(name)?.names.has(method), `${relative}: Android ${name}.${method} is missing`)
+      if (!iosDeferredPlugins.has(name)) {
+        for (const method of expected) assert.ok(swift.get(name)?.names.has(method), `${relative}: iOS Swift ${name}.${method} is missing`)
+      }
     }
     if (harmonyPlatform === 'harmony') {
       const harmonyMethods = collectHarmonyMethods(text)
@@ -110,6 +149,17 @@ test('native contracts match web calls, Android methods, and Harmony bridge acti
       for (const method of harmonyMethods) assert.ok(exposed.has(method), `${relative}: Harmony bridge method ${method} is missing`)
     }
   }
+
+  const bridgeVc = await source('ZV-iOS/App/App/ZViewerBridgeViewController.swift')
+  for (const [pluginName] of swift) {
+    assert.match(bridgeVc, new RegExp(`registerPluginInstance\\(${pluginName}Plugin\\(\\)\\)`), `iOS bridge controller must register ${pluginName}Plugin`)
+  }
+  assert.doesNotMatch(bridgeVc, /EasyTierPlugin/, 'EasyTierPlugin must not be registered on iOS before Stage 5')
+
+  const swiftConn = await source('ZV-iOS/App/App/Plugins/ServerConnectionPlugin.swift')
+  assert.match(swiftConn, /private let controlQueue = DispatchQueue\(label:/)
+  assert.match(swiftConn, /private let originalServerQueue = DispatchQueue\(label:[^\n]*attributes:\s*\.concurrent\)/)
+  assert.match(swiftConn, /func requestOriginalServer[\s\S]*originalServerQueue\.async/)
 
   const bridge = await source('ZV-HarmonyOS/scripts/bridge-bootstrap.js')
   const index = await source('ZV-HarmonyOS/entry/src/main/ets/pages/Index.ets')

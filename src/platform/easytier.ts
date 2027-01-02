@@ -1,5 +1,5 @@
-import { registerPlugin } from '@capacitor/core'
-import { getHarmonyBridge, getRuntimePlatform } from './runtime'
+import { Capacitor, registerPlugin } from '@capacitor/core'
+import { getHarmonyBridge, getRuntimePlatform, isCapacitorNative } from './runtime'
 import type { HarmonyNativeBridge } from './contracts'
 
 export type EasyTierState = 'stopped' | 'starting' | 'running' | 'error'
@@ -39,6 +39,14 @@ function isAndroid(): boolean {
   }
 }
 
+function isIos(): boolean {
+  try {
+    return getRuntimePlatform() === 'ios'
+  } catch {
+    return false
+  }
+}
+
 function harmonyBridge(): HarmonyNativeBridge | undefined {
   const bridge = getHarmonyBridge()
   if (!bridge?.easyTierStatus || !bridge.easyTierStart || !bridge.easyTierStop) return undefined
@@ -51,6 +59,7 @@ function isHarmony(): boolean {
 
 function isSupported(): boolean {
   if (isAndroid()) return true
+  if (isIos()) return Capacitor.isPluginAvailable('EasyTier')
   return isHarmony() && harmonyBridge()?.easyTierAvailable === true
 }
 
@@ -88,20 +97,20 @@ export const easyTier = {
     return isSupported()
   },
   async status(): Promise<EasyTierStatus> {
-    if (isAndroid()) return normalizeStatus(await native.status())
+    if (isCapacitorNative()) return isSupported() ? normalizeStatus(await native.status()) : stopFallback()
     const bridge = harmonyBridge()
     if (!bridge || !isSupported()) return stopFallback()
     return normalizeStatus(await bridge.easyTierStatus!())
   },
   async start(config: EasyTierStartConfig): Promise<EasyTierStatus> {
     const normalized = normalizeStartConfig(config)
-    if (isAndroid()) return normalizeStatus(await native.start(normalized))
+    if (isCapacitorNative()) return isSupported() ? normalizeStatus(await native.start(normalized)) : stopFallback()
     const bridge = harmonyBridge()
     if (!bridge || !isSupported()) return stopFallback()
     return normalizeStatus(await bridge.easyTierStart!(normalized))
   },
   async stop(): Promise<EasyTierStatus> {
-    if (isAndroid()) return normalizeStatus(await native.stop())
+    if (isCapacitorNative()) return isSupported() ? normalizeStatus(await native.stop()) : stopFallback()
     const bridge = harmonyBridge()
     if (!bridge || !isSupported()) return stopFallback()
     return normalizeStatus(await bridge.easyTierStop!())

@@ -1,13 +1,13 @@
 import { registerPlugin } from '@capacitor/core'
 import type { PluginListenerHandle } from '@capacitor/core'
 import type { ScreenShareCapabilities, ScreenShareEvent, ScreenShareNativePort } from './contracts'
-import { getRuntimePlatform } from './runtime'
+import { getRuntimePlatform, isCapacitorNative } from './runtime'
 import { createHarmonyScreenShare } from './harmonyScreenShare'
 
-interface AndroidScreenShare extends ScreenShareNativePort {
+interface CapacitorScreenShare extends ScreenShareNativePort {
   addListener(name: 'screenShareEvent', callback: (event: ScreenShareEvent) => void): Promise<PluginListenerHandle>
 }
-const android = registerPlugin<AndroidScreenShare>('ScreenShare')
+const capacitorScreenShare = registerPlugin<CapacitorScreenShare>('ScreenShare')
 let harmony: ScreenShareNativePort | undefined
 const unsupported: ScreenShareCapabilities = {
   video: false, microphone: false, systemAudio: false, background: false, experimental: true,
@@ -15,7 +15,7 @@ const unsupported: ScreenShareCapabilities = {
 }
 
 export function getScreenShareNative(): ScreenShareNativePort | undefined {
-  if (getRuntimePlatform() === 'android') return android
+  if (isCapacitorNative()) return capacitorScreenShare
   if (getRuntimePlatform() === 'harmony') return harmony ??= createHarmonyScreenShare()
   return undefined
 }
@@ -26,8 +26,8 @@ export async function getScreenShareCapabilities(): Promise<ScreenShareCapabilit
 }
 
 export async function subscribeScreenShare(listener: (event: ScreenShareEvent) => void): Promise<() => void> {
-  if (getRuntimePlatform() === 'android') {
-    const handle = await android.addListener('screenShareEvent', listener)
+  if (isCapacitorNative()) {
+    const handle = await capacitorScreenShare.addListener('screenShareEvent', listener)
     return () => { void handle.remove().catch(() => {}) }
   }
   const receive = (event: Event) => listener((event as CustomEvent<ScreenShareEvent>).detail)

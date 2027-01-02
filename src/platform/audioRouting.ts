@@ -1,6 +1,6 @@
 import { registerPlugin } from '@capacitor/core'
 import type { AudioRoutingPort } from './contracts'
-import { getHarmonyBridge, getRuntimePlatform } from './runtime'
+import { getHarmonyBridge, getRuntimePlatform, isCapacitorNative } from './runtime'
 
 interface CapacitorAudioRouting {
   setMediaOnly(options: { enabled: boolean }): Promise<void>
@@ -10,10 +10,9 @@ const capacitorAudioRouting = registerPlugin<CapacitorAudioRouting>('AudioRoutin
 
 export const audioRouting: AudioRoutingPort = {
   async setMediaPlaybackPreferred(enabled) {
-    const platform = getRuntimePlatform()
-    if (platform === 'android') {
+    if (isCapacitorNative()) {
       await capacitorAudioRouting.setMediaOnly({ enabled })
-    } else if (platform === 'harmony') {
+    } else if (getRuntimePlatform() === 'harmony') {
       await getHarmonyBridge()?.setMediaPlaybackPreferred?.(enabled)
     }
   },

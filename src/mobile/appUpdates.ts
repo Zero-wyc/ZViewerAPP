@@ -1,6 +1,6 @@
 export const RELEASES_URL = 'https://github.com/Zero-wyc/ZViewerAPP/releases'
 export const RELEASES_API = 'https://api.github.com/repos/Zero-wyc/ZViewerAPP/releases?per_page=30'
-export type UpdatePlatform = 'android' | 'harmony'
+export type UpdatePlatform = 'android' | 'ios' | 'harmony'
 type Release = { tag_name: string; name?: string; body?: string; draft?: boolean; prerelease?: boolean; html_url: string; assets?: { name: string; browser_download_url: string; size: number }[] }
 export type AppUpdate = { version: string; title: string; notes: string; releaseUrl: string; downloadUrl: string; size: number; assetName: string }
 function parts(version: string) { const match = /^(?:client-v|v)?(\d+)\.(\d+)\.(\d+)$/.exec(version); return match ? match.slice(1).map(Number) : null }
@@ -14,7 +14,8 @@ export function trustedReleaseUrl(value: string, download = false) {
 }
 export function selectUpdate(releases: unknown, platform: UpdatePlatform, currentVersion: string): AppUpdate | null {
   if (!Array.isArray(releases)) throw new Error('更新服务返回了无效数据')
-  const extension = platform === 'android' ? '.apk' : '.hap'
+  const extension = platform === 'android' ? '.apk' : platform === 'ios' ? '.ipa' : '.hap'
+  const excludedPattern = platform === 'ios' ? /debug|simulator/i : /unsigned|debug|simulator/i
   const candidates: AppUpdate[] = []
   for (const raw of releases) {
     if (!raw || typeof raw !== 'object') continue
@@ -22,7 +23,7 @@ export function selectUpdate(releases: unknown, platform: UpdatePlatform, curren
     if (release.draft || release.prerelease || typeof release.tag_name !== 'string' || !/^client-v\d+\.\d+\.\d+$/.test(release.tag_name) || !trustedReleaseUrl(release.html_url)) continue
     const version = release.tag_name.slice(8)
     if (compareVersions(version, currentVersion.replace(/-debug$/, '')) <= 0) continue
-    const asset = Array.isArray(release.assets) ? release.assets.find(item => item && typeof item.name === 'string' && item.name.toLowerCase().endsWith(extension) && !/unsigned|debug|simulator/i.test(item.name) && item.size > 0 && trustedReleaseUrl(item.browser_download_url, true)) : undefined
+    const asset = Array.isArray(release.assets) ? release.assets.find(item => item && typeof item.name === 'string' && item.name.toLowerCase().endsWith(extension) && !excludedPattern.test(item.name) && item.size > 0 && trustedReleaseUrl(item.browser_download_url, true)) : undefined
     if (!asset) continue
     candidates.push({ version, title: release.name || `ZViewer-Client V${version}`, notes: (release.body || '').slice(0, 12000), releaseUrl: release.html_url, downloadUrl: asset.browser_download_url, size: asset.size, assetName: asset.name })
   }

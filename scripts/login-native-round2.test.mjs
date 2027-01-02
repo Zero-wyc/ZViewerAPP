@@ -52,7 +52,11 @@ async function loadServerConnection(platform, native, getHarmonyBridge = () => n
   const context = createContext({ URL, Response, Error, DOMException, AbortController, AbortSignal, console, fetch })
   const imports = {
     '@capacitor/core': { registerPlugin: pluginRegister },
-    './runtime': { getRuntimePlatform: () => platform, getHarmonyBridge },
+    './runtime': {
+      getRuntimePlatform: () => platform,
+      isCapacitorNative: () => platform === 'android' || platform === 'ios',
+      getHarmonyBridge,
+    },
     './connectionTransport': { bindConnectionTransport() {}, clearConnectionTransport() {}, connectionUrl: value => value },
     '../mobile/serverUrl': {
       normalizeServerUrl: value => String(value).trim().replace(/\/$/, ''),

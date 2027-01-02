@@ -10,7 +10,11 @@ async function loadServerConnection(platform, native, globals = {}) {
   const context = createContext({ URL, Response, Error, DOMException, AbortController, AbortSignal, console, ...globals })
   const imports = {
     '@capacitor/core': { registerPlugin: () => native },
-    './runtime': { getRuntimePlatform: () => platform, getHarmonyBridge: () => native },
+    './runtime': {
+      getRuntimePlatform: () => platform,
+      isCapacitorNative: () => platform === 'android' || platform === 'ios',
+      getHarmonyBridge: () => native,
+    },
     './connectionTransport': transport,
     '../mobile/serverUrl': {
       normalizeServerUrl: value => {

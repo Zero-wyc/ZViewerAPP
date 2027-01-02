@@ -1,5 +1,5 @@
 import { registerPlugin } from '@capacitor/core'
-import { getRuntimePlatform } from './runtime'
+import { isCapacitorNative } from './runtime'
 
 interface NativePictureInPicture {
   getPictureInPictureSupport(): Promise<{ supported: boolean }>
@@ -10,7 +10,7 @@ interface NativePictureInPicture {
 const nativePiP = registerPlugin<NativePictureInPicture>('PlayerDisplay')
 
 export async function supportsNativePictureInPicture(): Promise<boolean> {
-  if (getRuntimePlatform() !== 'android') return false
+  if (!isCapacitorNative()) return false
   try { return (await nativePiP.getPictureInPictureSupport()).supported }
   catch { return false }
 }

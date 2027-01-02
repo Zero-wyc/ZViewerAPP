@@ -1,4 +1,4 @@
-export type RuntimePlatform = 'web' | 'android' | 'harmony'
+export type RuntimePlatform = 'web' | 'android' | 'ios' | 'harmony'
 
 export interface BilibiliProxyStatus {
   supported: boolean
@@ -33,6 +33,8 @@ export interface AudioRoutingPort {
 export interface AppLifecyclePort {
   addBackListener(listener: () => void): Promise<() => void>
   minimize(): Promise<void>
+  addAppStateListener(listener: (active: boolean) => void): Promise<() => void>
+  getActiveState(): Promise<boolean | undefined>
 }
 
 export interface PermissionsPort {

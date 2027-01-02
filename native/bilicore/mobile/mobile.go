@@ -142,10 +142,14 @@ func PollQR(key string) (string, error) {
 	return asJSON(r), nil
 }
 
+func isAllowedLocalOrigin(origin string) bool {
+	return origin == "" || origin == "https://localhost" || origin == "http://localhost" || origin == "capacitor://localhost"
+}
+
 func originGuard(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		origin := r.Header.Get("Origin")
-		if origin != "" && origin != "https://localhost" && origin != "http://localhost" {
+		if !isAllowedLocalOrigin(origin) {
 			http.Error(w, "origin denied", http.StatusForbidden)
 			return
 		}

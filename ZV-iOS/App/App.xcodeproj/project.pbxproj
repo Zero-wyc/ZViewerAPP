@@ -16,6 +16,16 @@
 		504EC3121FED79650016851F /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 504EC3101FED79650016851F /* LaunchScreen.storyboard */; };
 		50B271D11FEDC1A000F3C39B /* public in Resources */ = {isa = PBXBuildFile; fileRef = 50B271D01FEDC1A000F3C39B /* public */; };
 		9582B6832FE993A70072D4E8 /* SceneDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9582B6822FE993A50072D4E8 /* SceneDelegate.swift */; };
+		A10000012F01000100000001 /* ZViewerBridgeViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000012F01000200000001 /* ZViewerBridgeViewController.swift */; };
+		A10000022F01000100000002 /* CredentialVaultPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000022F01000200000002 /* CredentialVaultPlugin.swift */; };
+		A10000032F01000100000003 /* ServerConnectionPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000032F01000200000003 /* ServerConnectionPlugin.swift */; };
+		A10000042F01000100000004 /* ExternalLinksPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000042F01000200000004 /* ExternalLinksPlugin.swift */; };
+		A10000052F01000100000005 /* PlayerDisplayPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000052F01000200000005 /* PlayerDisplayPlugin.swift */; };
+		A10000062F01000100000006 /* BilibiliProxyPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000062F01000200000006 /* BilibiliProxyPlugin.swift */; };
+		A10000072F01000100000007 /* SystemMediaSessionPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000072F01000200000007 /* SystemMediaSessionPlugin.swift */; };
+		A10000082F01000100000008 /* AudioRoutingPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000082F01000200000008 /* AudioRoutingPlugin.swift */; };
+		A10000092F01000100000009 /* ScreenSharePlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000092F01000200000009 /* ScreenSharePlugin.swift */; };
+		A10000102F01000100000010 /* Bilicore.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = A10000102F01000200000010 /* Bilicore.xcframework */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -30,6 +40,16 @@
 		50B271D01FEDC1A000F3C39B /* public */ = {isa = PBXFileReference; lastKnownFileType = folder; path = public; sourceTree = "<group>"; };
 		9582B6822FE993A50072D4E8 /* SceneDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SceneDelegate.swift; sourceTree = "<group>"; };
 		958DCC722DB07C7200EA8C5F /* debug.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; name = debug.xcconfig; path = ../debug.xcconfig; sourceTree = SOURCE_ROOT; };
+		A10000012F01000200000001 /* ZViewerBridgeViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ZViewerBridgeViewController.swift; sourceTree = "<group>"; };
+		A10000022F01000200000002 /* CredentialVaultPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CredentialVaultPlugin.swift; sourceTree = "<group>"; };
+		A10000032F01000200000003 /* ServerConnectionPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ServerConnectionPlugin.swift; sourceTree = "<group>"; };
+		A10000042F01000200000004 /* ExternalLinksPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExternalLinksPlugin.swift; sourceTree = "<group>"; };
+		A10000052F01000200000005 /* PlayerDisplayPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayerDisplayPlugin.swift; sourceTree = "<group>"; };
+		A10000062F01000200000006 /* BilibiliProxyPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BilibiliProxyPlugin.swift; sourceTree = "<group>"; };
+		A10000072F01000200000007 /* SystemMediaSessionPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SystemMediaSessionPlugin.swift; sourceTree = "<group>"; };
+		A10000082F01000200000008 /* AudioRoutingPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioRoutingPlugin.swift; sourceTree = "<group>"; };
+		A10000092F01000200000009 /* ScreenSharePlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenSharePlugin.swift; sourceTree = "<group>"; };
+		A10000102F01000200000010 /* Bilicore.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = Bilicore.xcframework; path = Frameworks/Bilicore.xcframework; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -38,6 +58,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				4D22ABE92AF431CB00220026 /* CapApp-SPM in Frameworks */,
+				A10000102F01000100000010 /* Bilicore.xcframework in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -49,8 +70,32 @@
 			children = (
 				958DCC722DB07C7200EA8C5F /* debug.xcconfig */,
 				504EC3061FED79650016851F /* App */,
+				A10000112F01000300000011 /* Frameworks */,
 				504EC3051FED79650016851F /* Products */,
 			);
+			sourceTree = "<group>";
+		};
+		A10000112F01000300000011 /* Frameworks */ = {
+			isa = PBXGroup;
+			children = (
+				A10000102F01000200000010 /* Bilicore.xcframework */,
+			);
+			name = Frameworks;
+			sourceTree = "<group>";
+		};
+		A10000122F01000300000012 /* Plugins */ = {
+			isa = PBXGroup;
+			children = (
+				A10000022F01000200000002 /* CredentialVaultPlugin.swift */,
+				A10000032F01000200000003 /* ServerConnectionPlugin.swift */,
+				A10000042F01000200000004 /* ExternalLinksPlugin.swift */,
+				A10000052F01000200000005 /* PlayerDisplayPlugin.swift */,
+				A10000062F01000200000006 /* BilibiliProxyPlugin.swift */,
+				A10000072F01000200000007 /* SystemMediaSessionPlugin.swift */,
+				A10000082F01000200000008 /* AudioRoutingPlugin.swift */,
+				A10000092F01000200000009 /* ScreenSharePlugin.swift */,
+			);
+			path = Plugins;
 			sourceTree = "<group>";
 		};
 		504EC3051FED79650016851F /* Products */ = {
@@ -65,6 +110,8 @@
 			isa = PBXGroup;
 			children = (
 				9582B6822FE993A50072D4E8 /* SceneDelegate.swift */,
+				A10000012F01000200000001 /* ZViewerBridgeViewController.swift */,
+				A10000122F01000300000012 /* Plugins */,
 				50379B222058CBB4000EE86E /* capacitor.config.json */,
 				504EC3071FED79650016851F /* AppDelegate.swift */,
 				504EC30B1FED79650016851F /* Main.storyboard */,
@@ -160,6 +207,15 @@
 			files = (
 				504EC3081FED79650016851F /* AppDelegate.swift in Sources */,
 				9582B6832FE993A70072D4E8 /* SceneDelegate.swift in Sources */,
+				A10000012F01000100000001 /* ZViewerBridgeViewController.swift in Sources */,
+				A10000022F01000100000002 /* CredentialVaultPlugin.swift in Sources */,
+				A10000032F01000100000003 /* ServerConnectionPlugin.swift in Sources */,
+				A10000042F01000100000004 /* ExternalLinksPlugin.swift in Sources */,
+				A10000052F01000100000005 /* PlayerDisplayPlugin.swift in Sources */,
+				A10000062F01000100000006 /* BilibiliProxyPlugin.swift in Sources */,
+				A10000072F01000100000007 /* SystemMediaSessionPlugin.swift in Sources */,
+				A10000082F01000100000008 /* AudioRoutingPlugin.swift in Sources */,
+				A10000092F01000100000009 /* ScreenSharePlugin.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -301,6 +357,10 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 280;
+				FRAMEWORK_SEARCH_PATHS = (
+					"$(inherited)",
+					"$(PROJECT_DIR)/Frameworks",
+				);
 				INFOPLIST_FILE = App/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -323,6 +383,10 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 280;
+				FRAMEWORK_SEARCH_PATHS = (
+					"$(inherited)",
+					"$(PROJECT_DIR)/Frameworks",
+				);
 				INFOPLIST_FILE = App/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
 				LD_RUNPATH_SEARCH_PATHS = (

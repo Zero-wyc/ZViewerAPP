@@ -117,9 +117,10 @@ function isAntileechFreeBilibiliMp4Url(url: string): boolean {
  */
 export function isLocalUrl(url: string): boolean {
   try {
-    const u = new URL(url, window.location.origin)
+    const base = window.location.href || window.location.origin
+    const u = new URL(url, base)
     if (u.protocol === 'blob:' || u.protocol === 'data:') return true
-    return u.origin === window.location.origin
+    return u.protocol === window.location.protocol && u.host.toLowerCase() === window.location.host.toLowerCase()
   } catch {
     return false
   }
@@ -354,11 +355,11 @@ export function resolveMediaRoute(
   // - 127.0.0.1 / localhost 是浏览器信任源，已在上方 CLI 分支直连放行；
   // - 挂载直链模式（noProxyFallback）跳过本分支：保持源站直传语义，
   //   升级失败由 direct 引擎直接抛错提示，不静默转代理。
-  if (window.location.protocol === 'https:') {
+  if (window.location.protocol === 'https:' || window.location.protocol === 'capacitor:') {
     try {
       if (new URL(url).protocol === 'http:') {
         console.warn(
-          '[url-proxy] https 页面下的 http 跨域源（源站不支持 TLS，配置期已探测），走服务器代理:',
+          '[url-proxy] 安全/本地壳页面下的 http 跨域源（源站不支持 TLS，配置期已探测），走服务器代理:',
           url.slice(0, 80)
         )
         return { url: buildProxyUrl(url), allowFallback: false }

@@ -9,8 +9,13 @@ export function getHarmonyBridge(): HarmonyNativeBridge | undefined {
 export function getRuntimePlatform(): RuntimePlatform {
   if (getHarmonyBridge()) return 'harmony'
   const platform = Capacitor.getPlatform()
-  if (platform === 'android') return platform
+  if (platform === 'android' || platform === 'ios') return platform
   return 'web'
+}
+
+export function isCapacitorNative(): boolean {
+  const platform = getRuntimePlatform()
+  return platform === 'android' || platform === 'ios'
 }
 
 export function isNativeRuntime(): boolean {
@@ -19,6 +24,5 @@ export function isNativeRuntime(): boolean {
 
 /** Hosts that share the mobile appearance shell across the lobby and rooms. */
 export function isGlobalAppearanceRuntime(): boolean {
-  const platform = getRuntimePlatform()
-  return platform === 'android' || platform === 'harmony'
+  return isNativeRuntime()
 }

@@ -32,13 +32,15 @@ async function displayHarness(platform = 'android', onImmersive = async () => {}
     }) },
     './runtime': {
       getRuntimePlatform: () => platform,
+      isCapacitorNative: () => platform === 'android' || platform === 'ios',
+      isGlobalAppearanceRuntime: () => platform !== 'web',
       getHarmonyBridge: () => ({ setImmersive, toggleOrientation: rotate, unlockOrientation: unlock }),
     },
   }, { window: new EventTarget(), Event })
   return { api, calls }
 }
 
-for (const platform of ['android', 'harmony']) {
+for (const platform of ['android', 'ios', 'harmony']) {
   test(`${platform}: expanding and collapsing preserves the user's orientation lock`, async () => {
     const { api, calls } = await displayHarness(platform)
     await api.playerDisplay.toggleOrientation(false)

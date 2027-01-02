@@ -411,3 +411,78 @@ func TestIPv6ServerConnection(t *testing.T) {
 		})
 	}
 }
+
+func TestLoopbackOriginWhitelistAllowsCapacitorIOSAndRejectsOthers(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		io.WriteString(w, `{"ok":true}`)
+	}))
+	defer upstream.Close()
+	raw, err := ConfigureServer(upstream.URL, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ConfigureServer("", false)
+	var configured struct {
+		URL string `json:"url"`
+	}
+	if err := json.Unmarshal([]byte(raw), &configured); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, allowed := range []string{"capacitor://localhost", "https://localhost", "http://localhost"} {
+		req, err := http.NewRequest(http.MethodGet, configured.URL+"/ping", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Origin", allowed)
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res.Body.Close()
+		if res.StatusCode != http.StatusOK {
+			t.Fatalf("server connection rejected allowed origin %q: status=%d", allowed, res.StatusCode)
+		}
+		if got := res.Header.Get("Access-Control-Allow-Origin"); got != allowed {
+			t.Fatalf("server connection ACAO for %q = %q", allowed, got)
+		}
+	}
+
+	for _, denied := range []string{"https://evil.example", "capacitor://evil.example", "http://localhost.evil.example"} {
+		req, err := http.NewRequest(http.MethodGet, configured.URL+"/ping", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Origin", denied)
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res.Body.Close()
+		if res.StatusCode != http.StatusForbidden {
+			t.Fatalf("server connection allowed untrusted origin %q: status=%d", denied, res.StatusCode)
+		}
+	}
+
+	guarded := originGuard(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	for _, allowed := range []string{"capacitor://localhost", "https://localhost", "http://localhost"} {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, "/status", nil)
+		req.Header.Set("Origin", allowed)
+		guarded.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK || rec.Header().Get("Access-Control-Allow-Origin") != allowed {
+			t.Fatalf("originGuard failed for %q: code=%d acao=%q", allowed, rec.Code, rec.Header().Get("Access-Control-Allow-Origin"))
+		}
+	}
+	for _, denied := range []string{"https://evil.example", "capacitor://evil.example", "capacitor://localhost:8080"} {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, "/status", nil)
+		req.Header.Set("Origin", denied)
+		guarded.ServeHTTP(rec, req)
+		if rec.Code != http.StatusForbidden {
+			t.Fatalf("originGuard allowed %q: code=%d", denied, rec.Code)
+		}
+	}
+}

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type RefObject } from 'react'
 import { useControlBarAutoHide } from '@/hooks/useControlBarAutoHide'
-import { getRuntimePlatform, isGlobalAppearanceRuntime } from '../platform/runtime'
+import { isGlobalAppearanceRuntime } from '../platform/runtime'
 import { useScreenShareLevelGestures } from './useScreenShareLevelGestures'
 
 /** Delay a single tap until a potential second tap has been ruled out. */
@@ -26,8 +26,7 @@ export function useScreenShareDisplay({ stage, video, fullscreen, enterFullscree
   const latest = useRef({ fullscreen, enterFullscreen, enabled })
   latest.current = { fullscreen, enterFullscreen, enabled }
   useEffect(() => {
-    const platform = getRuntimePlatform()
-    if (platform !== 'android' && platform !== 'harmony') return
+    if (!isGlobalAppearanceRuntime()) return
     let landscape = false
     const changed = () => {
       if (document.documentElement.hasAttribute('data-webrtc-native-pip') || !latest.current.enabled) return
