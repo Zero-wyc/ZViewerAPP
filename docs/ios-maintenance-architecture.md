@@ -7,7 +7,7 @@
 | 项目 | 当前状态 |
 | --- | --- |
 | 分支与起点 | `dev/ios`，基于 `dev/miuix-ui`（`3b9890f`，已含 2.8.0 `dbe080b` 与服务端 v5.6.3 对齐 `48da4b3`） |
-| 当前阶段 | **阶段 0（环境与摸底）完成**，尚未进入阶段 1（登录与外壳插件） |
+| 当前阶段 | **阶段 1（登录与外壳）完成**，准备推进阶段 2–5 |
 | 应用元数据 | `com.zviewer.mobile`，`2.8.0` / build `280`，最低系统 `iOS / iPadOS 26.0`，设备族 `1,2`（iPhone + iPad），设备包仅 ARM64 |
 | 工程形态 | Capacitor `8.5.2` + Swift Package Manager（`ZV-iOS/`）+ WKWebView，直接加载仓库根目录构建的 `dist/` 共享 Miuix 界面 |
 | 未签名 IPA | 尚未构建（设备 IPA 仅在用户明确要求时构建，发布另行确认） |
@@ -98,4 +98,5 @@
 
 ## 变更记录
 
+- **2027-01-02（阶段 1）**：完成平台识别（`RuntimePlatform` 增加 `'ios'`、新增 `isCapacitorNative()`、`isGlobalAppearanceRuntime()` 包含 iOS）、平台比较白名单守卫与 `url-proxy.ts` 的 `capacitor://localhost` 同源/HTTP 代理策略；在 `native/bilicore/mobile/` 放行 `capacitor://localhost` 来源白名单并补 Go 测试，重编安卓 `bilicore.aar` 与 iOS `Bilicore.xcframework`；接入应用内脱敏诊断日志导出入口（设置 -> 关于 -> 诊断日志）；实现并注册阶段 1 全部 Swift 插件（`ZViewerBridgeViewController`、`CredentialVault` Keychain、`ServerConnection` Go 桥、`ExternalLinks`、`PlayerDisplay` 方向/沉浸/状态栏/亮度，以及 `BilibiliProxy`/`SystemMediaSession`/`AudioRouting`/`ScreenShare` 合同占位，`EasyTier` 按计划延至阶段 5）。脚本回归全绿（含 Swift `CAPPluginMethod` 合同测试与 14 组 `test:*`）；iOS 26.5 模拟器端到端验证通过：Keychain `save/read/remove`（需 ad-hoc 签名避免 `-34018`）、HTTP 与自签名 HTTPS 探测/例外、`capacitor://localhost` 回环通道、`requestOriginalServer`、状态栏对比度切换（浅色背景黑色状态栏）。真机验证状态：**未验证**（待首版测试 IPA 交由用户真机核验）。
 - **2027-01-02（阶段 0）**：创建虚拟机快照 `before-ios-stage0`，安装锁定版本 Node `24.18.0` 与 Go `1.26.8`，在 `dev/ios` 完成基础配置（`.gitignore`、`capacitor.config.ts`、`package.json`、`scripts/build-bilicore.mjs`、`scripts/sync-ios.mjs`），初始化 `ZV-iOS/`（Capacitor `8.5.2` + SPM，最低系统 iOS `26.0`），跑通 Mac/Windows 基线回归，完成 iPhone 17 Pro 与 iPad Pro 11-inch (M5) 模拟器界面启动及全部 6 项阶段 0 摸底实测。

@@ -18,10 +18,10 @@ public final class ServerConnectionPlugin: CAPPlugin, CAPBridgedPlugin {
 
     private static func parseJSONObject(_ raw: String) -> JSObject? {
         guard let data = raw.data(using: .utf8),
-              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+              let object = try? JSONSerialization.jsonObject(with: data) as? [AnyHashable: Any] else {
             return nil
         }
-        return object
+        return JSTypes.coerceDictionaryToJSObject(object)
     }
 
     @objc public func configure(_ call: CAPPluginCall) {

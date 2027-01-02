@@ -14,7 +14,7 @@ final class ZViewerBridgeViewController: CAPBridgeViewController {
         webView?.scrollView.backgroundColor = .clear
     }
 
-    override open func capacitorDidLoad() {
+    override func capacitorDidLoad() {
         bridge?.registerPluginInstance(CredentialVaultPlugin())
         bridge?.registerPluginInstance(ServerConnectionPlugin())
         bridge?.registerPluginInstance(ExternalLinksPlugin())
@@ -25,31 +25,20 @@ final class ZViewerBridgeViewController: CAPBridgeViewController {
         bridge?.registerPluginInstance(ScreenSharePlugin())
     }
 
-    override var prefersStatusBarHidden: Bool {
-        playerImmersive
-    }
-
-    override var preferredStatusBarStyle: UIStatusBarStyle {
-        (darkSystemBars || playerImmersive) ? .lightContent : .darkContent
-    }
-
-    override var prefersHomeIndicatorAutoHidden: Bool {
-        playerImmersive
-    }
-
     override var supportedInterfaceOrientations: UIInterfaceOrientationMask {
         orientationMask
     }
 
     func updateImmersive(_ enabled: Bool) {
         playerImmersive = enabled
-        setNeedsStatusBarAppearanceUpdate()
+        setStatusBarVisible(!enabled)
+        setStatusBarStyle((darkSystemBars || playerImmersive) ? .lightContent : .darkContent)
         setNeedsUpdateOfHomeIndicatorAutoHidden()
     }
 
     func updateSystemBarStyle(dark: Bool) {
         darkSystemBars = dark
-        setNeedsStatusBarAppearanceUpdate()
+        setStatusBarStyle((darkSystemBars || playerImmersive) ? .lightContent : .darkContent)
     }
 
     func updateOrientationMask(_ mask: UIInterfaceOrientationMask) {
