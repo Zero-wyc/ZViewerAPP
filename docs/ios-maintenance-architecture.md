@@ -8,10 +8,10 @@
 | --- | --- |
 | 分支与起点 | `dev/ios`，基于 `dev/miuix-ui`（`3b9890f`，已含 2.8.0 `dbe080b` 与服务端 v5.6.3 对齐 `48da4b3`） |
 | 当前阶段 | **阶段 0–5（第一版全部功能代码与模拟器冒烟）已完成**；阶段 6（主动共享屏幕，需 Xcode 27 / iOS 27 SDK）按计划留待后续版本 |
-| 应用元数据 | `com.zviewer.mobile`，`2.8.1` / build `281`，最低系统 `iOS / iPadOS 26.0`，设备族 `1,2`（iPhone + iPad），设备包仅 ARM64 |
+| 应用元数据 | `com.zviewer.mobile`，`2.8.2` / build `282`，最低系统 `iOS / iPadOS 26.0`，设备族 `1,2`（iPhone + iPad），设备包仅 ARM64 |
 | 工程形态 | Capacitor `8.5.2` + SPM（`ZV-iOS/`）+ WKWebView，直接加载仓库根目录构建的 `dist/` 共享 Miuix 界面 |
 | 原生依赖 | Go 静态库 `Bilicore.xcframework`（`scripts/build-bilicore.mjs --target=ios`）；Rust EasyTier 动态库 `ZVMesh.xcframework`（`scripts/build-easytier-ios.sh`，LGPL-3.0 可替换，随包附 `EasyTier-LGPL-3.0.txt` 与 `EasyTier-GPL-3.0.txt`） |
-| 未签名 IPA | 已构建 `release/ZViewer-iOS-2.8.1-unsigned.ipa`（`47,798,427` 字节，ARM64 设备包，离线检查通过）；仅本地产出供用户重签真机核验，尚未发布 Release |
+| 未签名 IPA | 已构建 `release/ZViewer-iOS-2.8.2-unsigned.ipa`（`47,802,213` 字节，ARM64 设备包，离线检查通过）；仅本地产出供用户重签真机核验，尚未发布 Release |
 | 真机验证 | **未验证**（所有功能目前仅含本机单测、Rust/Go 单测与 iOS 26.5 模拟器冒烟证据；详见下方“真机核验清单”） |
 
 ### 原生插件总览（`ZV-iOS/App/App/Plugins/`）
@@ -108,7 +108,9 @@
   - **后台切歌**：新增静音保活，原理见“锁屏与后台播放”。
   - **掉帧**：弹层动画改为由系统合成器执行。改前合成层树上没有动画，改后有。
   - **验证**：iPad Pro 11-inch (M5) / iOS 26.5 模拟器跑完整应用，连接测试服务器：同一部剧在开关关闭时正常起播，跳到 15:00 正常，无丢帧；后台自然切歌时不再停用音频会话，锁屏进度连续，暂停和续播正常。14 组脚本测试 840/840 通过。
-  - **未验证**：真机锁屏后的连续切歌、真机帧率。没有构建 IPA，版本号未变。
+  - **自动跳过**：自动切歌切到放不了的歌（如无 VIP 权限）时，重试 3 次后跳到下一首，连续 5 首放不了则停止；用户手动点的歌仍停下提示。模拟器后台实测约 7 秒后跳过，期间没有停用音频会话。
+  - **产物**：版本号改为 `2.8.2` / `282`（三端源码一致，安卓和鸿蒙未构建、未发布），构建 `release/ZViewer-iOS-2.8.2-unsigned.ipa`（`47,802,213` 字节，SHA-256：`2cbe9387d77ae20da6580f71e0259993eea24993409887d376556d936e0dc335`，仅构建时计算一次），`inspect-unsigned-ipa.py` 通过。加上跳过功能后脚本测试为 844/844。
+  - **未验证**：真机锁屏后的连续切歌、真机帧率，**待用户重新侧载核验**。
 - **2027-01-02（锁屏信息、后台切歌与横屏播放卡）**：用户真机反馈锁屏只显示“ZViewer”和 ±10 秒、后台不能切下一首、横屏左侧播放卡空白多。
   - **修复**：删除不生效的 `SystemMediaSessionPlugin.swift`，改走 `navigator.mediaSession`；新增 `AudioRouting.setTrackChanging`；横屏播放卡补上播放模式和播放队列按钮，封面占满控件以外的高度，音量滑条在不能改音量的设备上隐藏。
   - **验证**：iPad Pro 11-inch (M5) / iOS 26.5 模拟器中，用正式 Swift 壳加只含正式 hook 的测试页，系统日志确认歌名、歌词行、400×400 封面已写入，可用命令为 `NextTrack` / `PreviousTrack`，不再有 `SkipForward` / `SkipBackward`；切到后台连续自动切歌正常，下一首延迟 15 秒也能续播。播放卡用真实组件在 1389×970、1133×744、1280×800、1376×1032、800×700、1000×540 量过，无溢出。
