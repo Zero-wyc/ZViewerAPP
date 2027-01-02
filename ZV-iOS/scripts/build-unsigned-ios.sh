@@ -17,7 +17,7 @@ mkdir -p "$OUT_DIR" "$ROOT/ZV-iOS/build"
 echo "=== Building device-only Bilicore.xcframework (ios/arm64) ==="
 node scripts/build-bilicore.mjs --target=ios --device-only
 
-if [ -x "$ROOT/scripts/build-easytier-ios.sh" ] && command -v cargo >/dev/null 2>&1; then
+if [ -f "$ROOT/scripts/build-easytier-ios.sh" ] && command -v cargo >/dev/null 2>&1; then
   echo "=== Building device-only ZVMesh.xcframework (aarch64-apple-ios) ==="
   bash "$ROOT/scripts/build-easytier-ios.sh" --device-only
 fi

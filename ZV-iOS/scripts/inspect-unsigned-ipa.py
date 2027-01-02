@@ -1,4 +1,5 @@
 """Offline inspection for ZViewer Capacitor unsigned iOS device IPA."""
+from __future__ import annotations
 import argparse
 import hashlib
 import json
@@ -17,7 +18,8 @@ REQUIRED_SWIFT_SYMBOLS = [
     'SystemMediaSessionPlugin',
     'AudioRoutingPlugin',
     'ScreenSharePlugin',
-    'MobileConfigureServer',
+    'EasyTierPlugin',
+    'zviewer.local/bilicore',
 ]
 FORBIDDEN_MARKERS = [
     b'AGENTS.md',
@@ -130,6 +132,17 @@ def inspect_ipa(path: Path, expected_version: str | None = None, expected_build:
             for name in names
             if name.startswith(root + 'Frameworks/') and '.framework/' in name
         })
+        zvmesh_macho = None
+        zvmesh_bin_path = root + 'Frameworks/ZVMesh.framework/ZVMesh'
+        if zvmesh_bin_path in names:
+            zvmesh_blob = archive.read(zvmesh_bin_path)
+            zvmesh_macho = inspect_macho(zvmesh_blob)
+            if not (zvmesh_macho['arm64'] and zvmesh_macho['platform'] == 2):
+                raise AssertionError(f'ZVMesh.framework is not an ARM64 iOS device binary: {zvmesh_macho}')
+            if zvmesh_macho['signed'] or zvmesh_macho['encrypted']:
+                raise AssertionError(f'Unsigned IPA ZVMesh.framework must not be signed: {zvmesh_macho}')
+            if b'zvmesh_run' not in zvmesh_blob:
+                raise AssertionError('ZVMesh.framework missing exported zvmesh_run symbol')
 
         return {
             'bundleId': info['CFBundleIdentifier'],
@@ -139,6 +152,7 @@ def inspect_ipa(path: Path, expected_version: str | None = None, expected_build:
             'deviceFamilies': info.get('UIDeviceFamily'),
             'macho': macho,
             'frameworks': frameworks,
+            'zvmeshMacho': zvmesh_macho,
             'hasEasyTierPlugin': b'EasyTierPlugin' in binary,
             'backgroundModes': bg_modes,
             'ats': ats,

@@ -11,7 +11,7 @@
 | 应用元数据 | `com.zviewer.mobile`，`2.8.0` / build `280`，最低系统 `iOS / iPadOS 26.0`，设备族 `1,2`（iPhone + iPad），设备包仅 ARM64 |
 | 工程形态 | Capacitor `8.5.2` + SPM（`ZV-iOS/`）+ WKWebView，直接加载仓库根目录构建的 `dist/` 共享 Miuix 界面 |
 | 原生依赖 | Go 静态库 `Bilicore.xcframework`（`scripts/build-bilicore.mjs --target=ios`）；Rust EasyTier 动态库 `ZVMesh.xcframework`（`scripts/build-easytier-ios.sh`，LGPL-3.0 可替换，随包附 `EasyTier-LGPL-3.0.txt` 与 `EasyTier-GPL-3.0.txt`） |
-| 未签名 IPA | 打包脚本 [build-unsigned-ios.sh](../ZV-iOS/scripts/build-unsigned-ios.sh) 与离线检查脚本 [inspect-unsigned-ipa.py](../ZV-iOS/scripts/inspect-unsigned-ipa.py) 已就绪；**尚未正式出包**（按约定待用户明确指示后构建） |
+| 未签名 IPA | 已构建 `release/ZViewer-iOS-2.8.0-unsigned.ipa`（`43,711,958` 字节，ARM64 设备包，离线检查全通过）；仅本地产出供用户重签真机核验，尚未发布 Release |
 | 真机验证 | **未验证**（所有功能目前仅含本机单测、Rust/Go 单测与 iOS 26.5 模拟器冒烟证据；详见下方“真机核验清单”） |
 
 ### 原生插件总览（`ZV-iOS/App/App/Plugins/`）
@@ -81,6 +81,7 @@
 
 ## 变更记录
 
+- **2027-01-02（未签名设备 IPA 首次构建）**：按用户指示在 Mac 虚拟机执行 `ZV-iOS/scripts/build-unsigned-ios.sh`，构建仅含 ARM64 设备切片的 `Bilicore.xcframework`（`ios/arm64`）、动态 `ZVMesh.xcframework`（`aarch64-apple-ios`）与 Release Archive，产出 `release/ZViewer-iOS-2.8.0-unsigned.ipa`（`43,711,958` 字节，SHA-256：`605d6caf0cd277ac7a03e02636ffc110da5cc381c046dab7634f5ffe5b3fde02`，仅在构建时做一次校验）。离线检查 `inspect-unsigned-ipa.py --skip-sha256 --expected-version 2.8.0 --expected-build 280` 全部通过：`com.zviewer.mobile`、`2.8.0` / `280`、`MinimumOSVersion = 26.0`、`UIDeviceFamily = [1, 2]`、主程序与 `ZVMesh.framework` 均为未签名/未加密 ARM64 设备 Mach-O（`platform = 2`）、随包 `HarmonyOS_Sans_SC.ttf` 哈希一致、无敏感测试凭据残留、含 `Bilicore` 与全部 9 个 Swift 插件。真机验证状态：**未验证**（待用户重签侧载核验）。
 - **2027-01-02（阶段 2–5 完成）**：
   - 阶段 2（`e975ef4`）：新增 `rebindActiveServerPolicy` / `shouldRebindLoopbackOnResume` 前台挂起回环重建与 Socket 恢复，新增未签名 IPA 构建脚本 `ZV-iOS/scripts/build-unsigned-ios.sh` 与离线检查脚本 `ZV-iOS/scripts/inspect-unsigned-ipa.py`。
   - 阶段 3（`56d758d`）：新增 `src/platform/mediaCapabilities.ts` 统一 MSE（`MediaSource ?? ManagedMediaSource`）与音量/captureStream 探测；适配 `nativeQualityPolicy.ts`、`codec-capability.ts`、`playsvideo-engine.ts` 与 `vendor/playsvideo/dist/pipeline/codec-probe.js`；iOS 引入 `mpegts.js@1.8.2` 承载 FLV（安卓/鸿蒙保持 `flv.js`）；按能力隐藏无效音量滑条/手势与依赖 `captureStream` 的音乐开关；完整实现 Swift 版 `BilibiliProxyPlugin`、`SystemMediaSessionPlugin`、`AudioRoutingPlugin`。
