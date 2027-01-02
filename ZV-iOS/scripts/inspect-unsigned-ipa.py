@@ -94,6 +94,20 @@ def inspect_ipa(path: Path, expected_version: str | None = None, expected_build:
         if 'audio' not in bg_modes:
             raise AssertionError('UIBackgroundModes must include audio')
 
+        if 'UIMainStoryboardFile' in info:
+            raise AssertionError('UIMainStoryboardFile conflicts with programmatic SceneDelegate')
+        scene_configs = (
+            (info.get('UIApplicationSceneManifest') or {})
+            .get('UISceneConfigurations', {})
+            .get('UIWindowSceneSessionRoleApplication', [])
+        )
+        if any('UISceneStoryboardFile' in cfg for cfg in scene_configs):
+            raise AssertionError('UISceneStoryboardFile conflicts with programmatic SceneDelegate')
+        if root + 'AppIcon60x60@2x.png' not in names or root + 'AppIcon76x76@2x~ipad.png' not in names:
+            raise AssertionError('Missing compiled AppIcon PNGs in app bundle')
+        if len(archive.read(root + 'AppIcon60x60@2x.png')) == 4734:
+            raise AssertionError('AppIcon appears to be Capacitor default template icon')
+
         if root + 'embedded.mobileprovision' in names:
             raise AssertionError('Unexpected embedded.mobileprovision in unsigned IPA')
         if any(name.startswith(root + '_CodeSignature/') for name in names):

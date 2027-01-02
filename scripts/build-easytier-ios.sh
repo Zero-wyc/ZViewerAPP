@@ -54,7 +54,11 @@ build_framework() {
   rm -rf "$STAGE"
   mkdir -p "${FW}/Headers" "${FW}/Modules"
   cp "${CARGO_TARGET_DIR}/${TARGET}/release/libzvmesh.dylib" "${FW}/ZVMesh"
-  install_name_tool -id "@rpath/ZVMesh.framework/ZVMesh" "${FW}/ZVMesh"
+
+  local DT_PLATFORM="iphoneos"
+  if [ "$PLATFORM" = "iPhoneSimulator" ]; then
+    DT_PLATFORM="iphonesimulator"
+  fi
 
   cat <<'HDR' > "${FW}/Headers/zvmesh.h"
 #ifndef ZVMESH_H
@@ -91,6 +95,8 @@ MOD
 <dict>
   <key>CFBundleDevelopmentRegion</key>
   <string>en</string>
+  <key>CFBundleDisplayName</key>
+  <string>ZVMesh</string>
   <key>CFBundleExecutable</key>
   <string>ZVMesh</string>
   <key>CFBundleIdentifier</key>
@@ -105,8 +111,19 @@ MOD
   <string>2.7.2</string>
   <key>CFBundleVersion</key>
   <string>1</string>
+  <key>DTPlatformName</key>
+  <string>${DT_PLATFORM}</string>
   <key>MinimumOSVersion</key>
   <string>26.0</string>
+  <key>UIDeviceFamily</key>
+  <array>
+    <integer>1</integer>
+    <integer>2</integer>
+  </array>
+  <key>UIRequiredDeviceCapabilities</key>
+  <array>
+    <string>arm64</string>
+  </array>
   <key>CFBundleSupportedPlatforms</key>
   <array>
     <string>${PLATFORM}</string>
@@ -114,6 +131,7 @@ MOD
 </dict>
 </plist>
 PLIST
+  plutil -convert binary1 "${FW}/Info.plist"
 }
 
 build_framework "aarch64-apple-ios" "iPhoneOS"

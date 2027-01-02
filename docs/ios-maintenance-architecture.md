@@ -11,7 +11,7 @@
 | 应用元数据 | `com.zviewer.mobile`，`2.8.0` / build `280`，最低系统 `iOS / iPadOS 26.0`，设备族 `1,2`（iPhone + iPad），设备包仅 ARM64 |
 | 工程形态 | Capacitor `8.5.2` + SPM（`ZV-iOS/`）+ WKWebView，直接加载仓库根目录构建的 `dist/` 共享 Miuix 界面 |
 | 原生依赖 | Go 静态库 `Bilicore.xcframework`（`scripts/build-bilicore.mjs --target=ios`）；Rust EasyTier 动态库 `ZVMesh.xcframework`（`scripts/build-easytier-ios.sh`，LGPL-3.0 可替换，随包附 `EasyTier-LGPL-3.0.txt` 与 `EasyTier-GPL-3.0.txt`） |
-| 未签名 IPA | 已构建 `release/ZViewer-iOS-2.8.0-unsigned.ipa`（`43,711,958` 字节，ARM64 设备包，离线检查全通过）；仅本地产出供用户重签真机核验，尚未发布 Release |
+| 未签名 IPA | 已构建 `release/ZViewer-iOS-2.8.0-unsigned.ipa`（`47,803,984` 字节，ARM64 设备包，离线检查与 `codesign` 干跑均通过）；仅本地产出供用户重签真机核验，尚未发布 Release |
 | 真机验证 | **未验证**（所有功能目前仅含本机单测、Rust/Go 单测与 iOS 26.5 模拟器冒烟证据；详见下方“真机核验清单”） |
 
 ### 原生插件总览（`ZV-iOS/App/App/Plugins/`）
@@ -27,7 +27,7 @@
 | [BilibiliProxyPlugin.swift](../ZV-iOS/App/App/Plugins/BilibiliProxyPlugin.swift) | `BilibiliProxy` | `Bilicore` Go 代理 + Keychain Cookie 持久化 + `pollQr` 剥离 Cookie + `Photos` 保存二维码到相册 | 已实现，模拟器冒烟 |
 | [SystemMediaSessionPlugin.swift](../ZV-iOS/App/App/Plugins/SystemMediaSessionPlugin.swift) | `SystemMediaSession` | `MPNowPlayingInfoCenter` + `MPRemoteCommandCenter`（play/pause/stop/prev/next/seekto）+ 异步封面与代际隔离 | 已实现，模拟器冒烟 |
 | [AudioRoutingPlugin.swift](../ZV-iOS/App/App/Plugins/AudioRoutingPlugin.swift) | `AudioRouting` | `AVAudioSession` `.playback`（AirPlay + Bluetooth A2DP）与中断恢复；当会话为 `.playAndRecord`（语音进行中）时不覆盖 WebKit 配置 | 已实现，模拟器冒烟 |
-| [EasyTierPlugin.swift](../ZV-iOS/App/App/Plugins/EasyTierPlugin.swift) | `EasyTier` | 动态 `ZVMesh.framework`（`zvmesh_run` op 2/4/5），后台串行队列，全内存配置不写文件、不记密钥 | 已实现，模拟器冒烟 |
+| [EasyTierPlugin.swift](../ZV-iOS/App/App/Plugins/EasyTierPlugin.swift) | `EasyTier` | 通过 `dlopen`/`dlsym` 按需延迟加载内嵌动态库 `ZVMesh.framework`（`zvmesh_run` op 2/4/5），不阻塞应用冷启动；后台串行队列，全内存配置不写文件、不记密钥 | 已实现，模拟器验证 |
 | [ScreenSharePlugin.swift](../ZV-iOS/App/App/Plugins/ScreenSharePlugin.swift) | `ScreenShare` | 第一版 `getCapabilities` 返回不支持（界面隐藏主动共享入口，不影响观看他人投屏）；主动共享留待阶段 6 | 占位合同完成 |
 
 ## 开发环境与共享目录协作
@@ -81,6 +81,11 @@
 
 ## 变更记录
 
+- **2027-01-02（真机侧载白屏/卡启动图与图标修复，未签名 IPA 重构）**：针对用户真机（iOS 27.2.1，轻松签/自签证书侧载）反馈的“不显示应用图标、点击后卡启动图/黑屏/白屏且无弹窗”完成根因排查与修复并重打包：
+  - **应用图标与启动页**：将 Capacitor 默认蓝色占位图替换为 ZViewer 正式图标（1024×1024 不透明 RGB PNG `AppIcon-512@2x.png`），同步替换 `LaunchScreen.storyboard` 与 `Splash.imageset` 为深色 `#111417` 背景 + 居中 ZViewer 图标；`inspect-unsigned-ipa.py` 增加 `AppIcon` 非占位图断言。
+  - **SceneDelegate 与 WebView 启动生命周期**：移除 `Info.plist` 中与代码化 `SceneDelegate` 冲突的 `UIMainStoryboardFile` 与 `UISceneStoryboardFile`（消除双重 `UIWindow` / `CAPBridgeViewController` 初始化竞态），移除 `AppDelegate` 冗余 `window` 属性，修复 `ZViewerBridgeViewController.viewDidLoad()` 将 `webView.isOpaque = false / .clear` 覆盖 Capacitor 透明度状态的问题，并新增 6 秒启动看门狗（未挂载时自动重载一次，仍失败则在屏幕展示原生错误详情与“重新加载”按钮，避免静默白屏/黑屏）。
+  - **ZVMesh.framework 重签兼容性与延迟加载**：为 `native/easytier-ohos/bridge/build.rs` 补充 `-current_version 2.7.2 -compatibility_version 1.0.0`；`scripts/build-easytier-ios.sh` 补齐 `CFBundleDisplayName`/`DTPlatformName`/`UIDeviceFamily`/`UIRequiredDeviceCapabilities` 并以 `plutil -convert binary1` 生成二进制 `Info.plist`；`EasyTierPlugin.swift` 改为 `dlopen`/`dlsym` 按需加载 `Frameworks/ZVMesh.framework/ZVMesh`（主二进制不再硬链接 `ZVMesh.framework`，仍保留 `Embed Frameworks` 内嵌供 LGPL 替换与按需调用）。
+  - **构建与校验**：产出新版 `release/ZViewer-iOS-2.8.0-unsigned.ipa`（`47,803,984` 字节，SHA-256：`b55b40690d6b0ca700f6f439e4622ef0753c38a935bc840fcc6c165f5779cf75`，仅构建时计算一次），通过 `inspect-unsigned-ipa.py` 全部断言与 `codesign --verify --deep --strict` 干跑；真机验证状态：**待用户重新侧载核验**。
 - **2027-01-02（未签名设备 IPA 首次构建）**：按用户指示在 Mac 虚拟机执行 `ZV-iOS/scripts/build-unsigned-ios.sh`，构建仅含 ARM64 设备切片的 `Bilicore.xcframework`（`ios/arm64`）、动态 `ZVMesh.xcframework`（`aarch64-apple-ios`）与 Release Archive，产出 `release/ZViewer-iOS-2.8.0-unsigned.ipa`（`43,711,958` 字节，SHA-256：`605d6caf0cd277ac7a03e02636ffc110da5cc381c046dab7634f5ffe5b3fde02`，仅在构建时做一次校验）。离线检查 `inspect-unsigned-ipa.py --skip-sha256 --expected-version 2.8.0 --expected-build 280` 全部通过：`com.zviewer.mobile`、`2.8.0` / `280`、`MinimumOSVersion = 26.0`、`UIDeviceFamily = [1, 2]`、主程序与 `ZVMesh.framework` 均为未签名/未加密 ARM64 设备 Mach-O（`platform = 2`）、随包 `HarmonyOS_Sans_SC.ttf` 哈希一致、无敏感测试凭据残留、含 `Bilicore` 与全部 9 个 Swift 插件。真机验证状态：**未验证**（待用户重签侧载核验）。
 - **2027-01-02（阶段 2–5 完成）**：
   - 阶段 2（`e975ef4`）：新增 `rebindActiveServerPolicy` / `shouldRebindLoopbackOnResume` 前台挂起回环重建与 Socket 恢复，新增未签名 IPA 构建脚本 `ZV-iOS/scripts/build-unsigned-ios.sh` 与离线检查脚本 `ZV-iOS/scripts/inspect-unsigned-ipa.py`。

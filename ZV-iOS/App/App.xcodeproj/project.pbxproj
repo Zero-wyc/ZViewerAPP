@@ -27,7 +27,6 @@
 		A10000092F01000100000009 /* ScreenSharePlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000092F01000200000009 /* ScreenSharePlugin.swift */; };
 		A10000132F01000100000013 /* EasyTierPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000132F01000200000013 /* EasyTierPlugin.swift */; };
 		A10000102F01000100000010 /* Bilicore.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = A10000102F01000200000010 /* Bilicore.xcframework */; };
-		A10000142F01000100000014 /* ZVMesh.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = A10000142F01000200000014 /* ZVMesh.xcframework */; };
 		A10000152F01000100000015 /* ZVMesh.xcframework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = A10000142F01000200000014 /* ZVMesh.xcframework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
 
@@ -78,7 +77,6 @@
 			files = (
 				4D22ABE92AF431CB00220026 /* CapApp-SPM in Frameworks */,
 				A10000102F01000100000010 /* Bilicore.xcframework in Frameworks */,
-				A10000142F01000100000014 /* ZVMesh.xcframework in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
