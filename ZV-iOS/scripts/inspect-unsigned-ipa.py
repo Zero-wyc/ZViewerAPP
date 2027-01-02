@@ -5,6 +5,7 @@ import hashlib
 import json
 import plistlib
 import struct
+import sys
 import zipfile
 from pathlib import Path
 
@@ -23,6 +24,15 @@ REQUIRED_SWIFT_SYMBOLS = [
 FORBIDDEN_MARKERS = [
     b'AGENTS.md',
 ]
+# One private string per line (test server, passwords). The file is ignored by git: this script is public.
+PRIVATE_MARKERS_PATH = Path(__file__).resolve().parents[2] / 'release' / 'private-markers.txt'
+
+
+def private_markers() -> list[bytes]:
+    if not PRIVATE_MARKERS_PATH.is_file():
+        print(f'WARNING: {PRIVATE_MARKERS_PATH} is missing, private strings are not checked', file=sys.stderr)
+        return []
+    return [line.strip() for line in PRIVATE_MARKERS_PATH.read_bytes().splitlines() if line.strip()]
 
 
 def inspect_macho(blob: bytes) -> dict:
@@ -60,6 +70,7 @@ def parse_version_tuple(raw: str) -> tuple[int, ...]:
 
 
 def inspect_ipa(path: Path, expected_version: str | None = None, expected_build: str | None = None) -> dict:
+    private = private_markers()
     with zipfile.ZipFile(path) as archive:
         names = archive.namelist()
         roots = {
@@ -139,6 +150,8 @@ def inspect_ipa(path: Path, expected_version: str | None = None, expected_build:
                 for marker in FORBIDDEN_MARKERS:
                     if marker in data:
                         raise AssertionError(f'Sensitive marker {marker!r} found in {name}')
+                if any(marker in data for marker in private):
+                    raise AssertionError(f'A private string was found in {name}')
 
         frameworks = sorted({
             name[len(root):].split('/')[1]
