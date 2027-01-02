@@ -71,7 +71,7 @@ export function SettingsPage({ updates }: { updates: AppUpdateState }) {
     {isEmbeddedBilibiliHost() && <><SmallTitle>账号</SmallTitle><Card><BilibiliAccount row /></Card></>}
     <SmallTitle>关于</SmallTitle>
     <Card>
-      <Row title="检查更新" sub={updates.checking ? '正在检查' : updates.message || '启动时会自动检查'} value={updates.checking ? <Spinner /> : updates.info ? `V${updates.info.version}${updates.info.build ? `，构建 ${updates.info.build}` : ''}` : ''}
+      <Row title="检查更新" sub={updates.checking ? '正在检查' : updates.message || '启动和回到前台时会自动检查'} value={updates.checking ? <Spinner /> : updates.info ? `V${updates.info.version}${updates.info.build ? `，构建 ${updates.info.build}` : ''}` : ''}
         onClick={() => { if (updates.checking) return; if (updates.update) updates.setOpen(true); else void updates.check(false) }} />
       <Row title="发布记录" sub={!updates.open && updates.visitError} arrow onClick={() => void updates.visit(updates.releasesUrl)} />
       <Row title="诊断日志" sub="导出脱敏后的运行日志用于排障" arrow onClick={() => void openDiagnostics()} />

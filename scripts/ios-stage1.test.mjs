@@ -147,11 +147,11 @@ test('credentialVault never falls back to memory on iOS, Android, or Harmony', a
   assert.equal(await webVault.readServerPassword(id), '')
 })
 
-async function loadServerConnection(platform, nativeImpl) {
+async function loadServerConnection(platform, nativeImpl, localFetch) {
   const source = stripTypeScriptTypes(await readFile(new URL('src/platform/serverConnection.ts', root), 'utf8'))
   const context = createContext({
     URL, Response, Error, DOMException, AbortController, AbortSignal, console,
-    fetch: async () => { throw new Error('web fetch must not be called on iOS') },
+    fetch: localFetch ?? (async () => { throw new Error('web fetch must not be called on iOS') }),
   })
   const imports = {
     '@capacitor/core': { registerPlugin: () => nativeImpl },
@@ -301,6 +301,39 @@ test('rebindActiveServerPolicy refreshes the active loopback channel and clears 
 
   await conn.revokeServerConnection('https://nas.example')
   assert.equal(await conn.rebindActiveServerPolicy(), false)
+})
+
+test('coming back to the foreground keeps a loopback channel that still answers', async () => {
+  const native = {
+    configure: async opts => ({ url: opts.url ? 'http://127.0.0.1:19101/chan' : '' }),
+    probe: async () => ({ ok: true, code: 'response', status: 200 }),
+    requestOriginalServer: async () => ({ status: 200, body: '{}' }),
+  }
+  let answers = []
+  const asked = []
+  const conn = await loadServerConnection('ios', native, async (url, init) => {
+    asked.push([url, init.method])
+    const answer = answers.shift()
+    if (answer instanceof Error) throw answer
+    return { status: answer }
+  })
+  assert.equal(await conn.isActiveChannelAlive(), false)
+  assert.equal(asked.length, 0)
+  await conn.applyServerPolicy('https://nas.example/', false)
+
+  answers = [204]
+  assert.equal(await conn.isActiveChannelAlive(), true)
+  assert.deepEqual(asked, [['https://nas.example/', 'OPTIONS']])
+  answers = [new TypeError('Load failed'), 204]
+  assert.equal(await conn.isActiveChannelAlive(), true)
+  answers = [new TypeError('Load failed'), new TypeError('Load failed')]
+  assert.equal(await conn.isActiveChannelAlive(), false)
+  // Another process may have taken the port.
+  answers = [403, 200]
+  assert.equal(await conn.isActiveChannelAlive(), false)
+
+  const flow = (await readFile(new URL('src/mobile/useConnectionFlow.ts', root), 'utf8')).replaceAll('\r\n', '\n')
+  assert.match(flow, /if \(await isActiveChannelAlive\(\) \|\| disposed\) return\n\s+const rebound = await rebindActiveServerPolicy\(\)/)
 })
 
 test('getMediaSourceConstructor and playsvideo codec-probe support ManagedMediaSource fallback', async () => {

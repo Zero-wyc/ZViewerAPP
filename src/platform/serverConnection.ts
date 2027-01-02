@@ -86,6 +86,25 @@ export async function rebindActiveServerPolicy(): Promise<boolean> {
   return true
 }
 
+/**
+ * Asks the native loopback channel itself, not the server: it answers OPTIONS locally. iOS only
+ * reclaims the port when it really suspended the app, which background music prevents, and
+ * replacing a working channel cuts the socket and stops the song.
+ */
+export async function isActiveChannelAlive(): Promise<boolean> {
+  const current = activePolicy
+  if (!current) return false
+  const url = connectionUrl(`${current.logicalUrl.replace(/\/$/, '')}/`)
+  // A pooled connection that died in the background can fail the first request.
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const response = await fetch(url, { method: 'OPTIONS', cache: 'no-store', credentials: 'omit', signal: AbortSignal.timeout(1500) })
+      if (response.status === 204) return true
+    } catch { /* retried once, then treated as gone */ }
+  }
+  return false
+}
+
 async function probe(url: string, signal: AbortSignal, allow: boolean): Promise<ServerProbe> {
   const platform = getRuntimePlatform()
   if (isCapacitorNative() || platform === 'harmony') {

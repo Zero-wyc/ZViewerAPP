@@ -4,7 +4,7 @@ import { apiFetch, clearAuthTokens, getAccessToken, getLogicalApiUrl, getRefresh
 import { useAuthStore } from '@/store/authStore'
 import { useSocket, resetSocket, recreateSocket } from '@/hooks/useSocket'
 import { useSystemSettingsStore } from '@/store/systemSettingsStore'
-import { applyServerPolicy, probeServerAddress, rebindActiveServerPolicy, requestOriginalServer, selectServer, shouldRebindLoopbackOnResume, connectionUrl, readServerPolicy, saveServerPolicy, revokeServerConnection } from '../platform/serverConnection'
+import { applyServerPolicy, isActiveChannelAlive, probeServerAddress, rebindActiveServerPolicy, requestOriginalServer, selectServer, shouldRebindLoopbackOnResume, connectionUrl, readServerPolicy, saveServerPolicy, revokeServerConnection } from '../platform/serverConnection'
 import { appLifecycle } from '../platform/lifecycle'
 import { normalizeServerUrl } from './serverUrl'
 import { listSavedServers, readSavedPassword, rememberServer, removeSavedServer, retryPendingCredentialRemovals, type SavedServer } from './savedServers'
@@ -1084,6 +1084,7 @@ export function useConnectionFlow(): ConnectionFlow {
       if (!activeBase.current) return
       void (async () => {
         try {
+          if (await isActiveChannelAlive() || disposed) return
           const rebound = await rebindActiveServerPolicy()
           if (!disposed && rebound && sessionRef.current) {
             recreateSocket()

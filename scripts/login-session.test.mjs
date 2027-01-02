@@ -169,7 +169,7 @@ async function appHost(storedSession, options = {}) {
       return target
     },
     applyServerPolicy: applyPolicy,
-    rebindActiveServerPolicy: async () => false,
+    rebindActiveServerPolicy: async () => false, isActiveChannelAlive: async () => true,
     shouldRebindLoopbackOnResume: () => false,
     appLifecycle: { addBackListener: async () => () => {}, minimize: async () => {}, addAppStateListener: async () => () => {}, getActiveState: async () => true },
     connectionUrl: options.connectionUrl ?? nativeUrl,
