@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type RefObject } from 'react'
 import { attachWatchVideoGestures } from './watchVideoGestures'
 import { createBrightnessGesture } from './playerBrightness'
 import { isGlobalAppearanceRuntime } from '../platform/runtime'
+import { supportsMediaElementVolume } from '../platform/mediaCapabilities'
 
 /** Both MediaStream and FLV viewers use the same local-only level gestures. */
 export function useScreenShareLevelGestures({ stage, video, fullscreen, enabled, autoHideDisabled }: {
@@ -45,7 +46,7 @@ export function useScreenShareLevelGestures({ stage, video, fullscreen, enabled,
       let startVolume = 1
       const state = element.querySelector<HTMLElement>('.art-state')
       const remove = attachWatchVideoGestures(element, {
-        touchSurfaces: state ? [next, state] : [next], seek: false,
+        touchSurfaces: state ? [next, state] : [next], seek: false, volume: supportsMediaElementVolume(),
         surface: event => event.target === next ||
           (event.target instanceof Element && (event.target.classList.contains('art-video-player') || !!state?.contains(event.target))),
         onSingleTap: () => { if (latest.current.fullscreen) setVisible(value => !value); else show() },

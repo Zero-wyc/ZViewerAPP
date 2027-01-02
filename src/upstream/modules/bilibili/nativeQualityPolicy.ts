@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react'
 import { getEmbeddedProxyStatus, subscribeEmbeddedProxy } from '../../../platform/bilibiliProxy'
+import { getMediaSourceConstructor } from '../../../platform/mediaCapabilities'
 
 export type NativeQualityPolicy = { mode: 'autoMax' | 'manual'; qn?: number; fallbackQn?: number }
 const selections = new Map<number, NativeQualityPolicy>()
@@ -57,10 +58,12 @@ export function getWebViewCapabilities(): Promise<VideoCapability[]> {
 }
 async function probeCapabilities(): Promise<VideoCapability[]> {
   const result: VideoCapability[] = []
+  const mse = getMediaSourceConstructor()
+  if (!mse) return result
   const codecs = [{ name: 'avc', mime: 'avc1.640033' }, { name: 'hevc', mime: 'hvc1.1.6.L153.B0' }, { name: 'av1', mime: 'av01.0.12M.08' }]
   for (const codec of codecs) {
     const contentType = `video/mp4; codecs="${codec.mime}"`
-    if (typeof MediaSource === 'undefined' || !MediaSource.isTypeSupported(contentType)) continue
+    if (!mse.isTypeSupported(contentType)) continue
     // Probe each orientation: landscape limits exclude 720x1280 / 1080x1920.
     for (const [width, height] of [[1920,1080],[1080,1920],[3840,2160],[2160,3840],[7680,4320],[4320,7680]]) {
       for (const framerate of [30,60]) {

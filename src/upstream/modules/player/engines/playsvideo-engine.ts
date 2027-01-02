@@ -41,6 +41,7 @@
  */
 import { PlaysVideoEngine } from 'playsvideo'
 import { assertVideoCodecSupported } from '../codec-capability'
+import { getMediaSourceConstructor } from '../../../../platform/mediaCapabilities'
 import type { KeyframeIndex, ReadyDetail } from 'playsvideo'
 import { message } from '@/components/ui/message'
 import {
@@ -96,10 +97,11 @@ const AUDIO_CODEC_LABELS = new Map([
  */
 let diagInstalled = false
 function installMediaSourceDiagnostics(): void {
-  if (diagInstalled || typeof MediaSource === 'undefined') return
+  const mseCtor = getMediaSourceConstructor()
+  if (diagInstalled || !mseCtor) return
   if (localStorage.getItem('zviewer-media-debug') !== '1') return
   diagInstalled = true
-  const proto = MediaSource.prototype as unknown as Record<string, unknown>
+  const proto = mseCtor.prototype as unknown as Record<string, unknown>
   const wrap = (name: string, extra: () => unknown) => {
     const orig = proto[name] as (...a: unknown[]) => unknown
     if (typeof orig !== 'function') return
@@ -115,11 +117,11 @@ function installMediaSourceDiagnostics(): void {
   wrap('endOfStream', () => '')
   wrap('removeSourceBuffer', () => '')
   const origSetDuration = Object.getOwnPropertyDescriptor(
-    MediaSource.prototype,
+    mseCtor.prototype,
     'duration'
   )?.set
   if (origSetDuration) {
-    Object.defineProperty(MediaSource.prototype, 'duration', {
+    Object.defineProperty(mseCtor.prototype, 'duration', {
       set(this: MediaSource, v: number) {
         console.error(
           `[MS-DIAG] duration=${v} readyState=${this.readyState}`,
@@ -128,19 +130,20 @@ function installMediaSourceDiagnostics(): void {
         origSetDuration.call(this, v)
       },
       get:
-        Object.getOwnPropertyDescriptor(MediaSource.prototype, 'duration')
+        Object.getOwnPropertyDescriptor(mseCtor.prototype, 'duration')
           ?.get ?? (() => undefined),
       configurable: true,
     })
   }
 }
 
-/** 判断当前浏览器是否具备 playsvideo 引擎的运行条件（MSE + Worker） */
+/** 判断当前浏览器是否具备 playsvideo 引擎的运行条件（MSE / ManagedMediaSource + Worker） */
 export function isPlaysVideoSupported(): boolean {
   if (typeof window === 'undefined') return false
   if (typeof Worker !== 'function') return false
-  if (!('MediaSource' in window)) return false
-  return !!window.MediaSource?.isTypeSupported?.(
+  const mseCtor = getMediaSourceConstructor(window)
+  if (!mseCtor) return false
+  return !!mseCtor.isTypeSupported(
     'video/mp4; codecs="avc1.640029, mp4a.40.2"'
   )
 }

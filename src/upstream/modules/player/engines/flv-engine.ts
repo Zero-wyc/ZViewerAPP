@@ -12,6 +12,7 @@
  * cleanup 完整卸载 flv 实例（pause → unload → detach → destroy）。
  */
 import flvjs from 'flv.js'
+import mpegts from 'mpegts.js'
 import type {
   PlayerEngine,
   PlayerSource,
@@ -20,6 +21,39 @@ import type {
 } from '../types'
 import { resetVideoElement, waitForMetadata } from '../utils'
 import { buildProxyUrl, isCliProxyUrl, resolveProxyUrl } from '../services/url-proxy'
+import { isIosMseFlvRuntime } from '../../../../platform/mediaCapabilities'
+
+interface FlvLikePlayer {
+  on(event: string, listener: (...args: any[]) => void): void
+  attachMediaElement(el: HTMLMediaElement): void
+  load(): void
+  unload(): void
+  play(): Promise<void> | void
+  pause(): void
+  detachMediaElement(): void
+  destroy(): void
+}
+
+interface FlvBackend {
+  Events: {
+    ERROR: string
+    MEDIA_INFO: string
+    STATISTICS_INFO: string
+    LOADING_COMPLETE: string
+  }
+  isSupported(): boolean
+  createPlayer(
+    mediaDataSource: { type: string; url: string; isLive?: boolean; cors?: boolean },
+    config?: Record<string, unknown>
+  ): FlvLikePlayer
+}
+
+function selectFlvBackend(): FlvBackend {
+  if (typeof isIosMseFlvRuntime === 'function' && isIosMseFlvRuntime() && typeof mpegts !== 'undefined') {
+    return mpegts as unknown as FlvBackend
+  }
+  return flvjs as unknown as FlvBackend
+}
 
 /** 快速恢复之后保持低频重试，直到房间离线使播放器卸载。 */
 const LIVE_RETRY_DELAYS_MS = [1000, 2000, 4000, 8000, 16000]
@@ -48,8 +82,9 @@ export const flvEngine: PlayerEngine = {
     source: PlayerSource
   ): Promise<EngineAttachResult> {
     source.signal?.throwIfAborted()
-    if (!flvjs.isSupported()) {
-      throw new Error('当前浏览器不支持 FLV 播放且 flv.js 不可用')
+    const backend = selectFlvBackend()
+    if (!backend.isSupported()) {
+      throw new Error('当前浏览器不支持 FLV 播放且 flv.js / mpegts.js 不可用')
     }
 
     resetVideoElement(video)
@@ -69,11 +104,11 @@ export const flvEngine: PlayerEngine = {
       ? source.liveProxyFallbackUrl ?? (isCliProxyUrl(source.url) ? null : buildProxyUrl(source.url))
       : null
 
-    let player: flvjs.Player | null = null
+    let player: FlvLikePlayer | null = null
     let disposeLive: (() => void) | null = null
     let destroyed = false
 
-    const teardown = (instance: flvjs.Player) => {
+    const teardown = (instance: FlvLikePlayer) => {
       try {
         instance.pause()
         instance.unload()
@@ -99,7 +134,7 @@ export const flvEngine: PlayerEngine = {
         player = null
       }
 
-      const next = flvjs.createPlayer(
+      const next = backend.createPlayer(
         {
           type: 'flv',
           url,
@@ -121,7 +156,8 @@ export const flvEngine: PlayerEngine = {
                 start(proxyFallbackUrl, true)
                 return true
               }
-            : undefined
+            : undefined,
+          backend.Events
         )
       }
 
@@ -171,10 +207,11 @@ export const flvEngine: PlayerEngine = {
  */
 function attachLiveHandlers(
   video: HTMLVideoElement,
-  player: flvjs.Player,
+  player: FlvLikePlayer,
   events: FlvRuntimeEvents,
   /** 直连线路的回退出口：返回 true 表示已换代理地址重建播放器 */
-  fallbackToProxy?: () => boolean
+  fallbackToProxy?: () => boolean,
+  eventNames: FlvBackend['Events'] = (flvjs as unknown as FlvBackend).Events
 ): () => void {
   let retryCount = 0
   let retryTimer: ReturnType<typeof setTimeout> | null = null
@@ -242,7 +279,7 @@ function attachLiveHandlers(
       }
     }, delay)
   }
-  player.on(flvjs.Events.ERROR, scheduleRetry)
+  player.on(eventNames.ERROR, scheduleRetry)
 
   const handleReady = () => {
     if (disposed) return
@@ -251,10 +288,10 @@ function attachLiveHandlers(
     chaseLiveEdge()
     events.onReady?.()
   }
-  player.on(flvjs.Events.MEDIA_INFO, handleReady)
+  player.on(eventNames.MEDIA_INFO, handleReady)
   video.addEventListener('loadedmetadata', handleReady)
 
-  player.on(flvjs.Events.STATISTICS_INFO, (info: Record<string, unknown>) => {
+  player.on(eventNames.STATISTICS_INFO, (info: Record<string, unknown>) => {
     if (disposed) return
     events.onStatistics?.({
       speed: (info.speed as number) ?? 0,
@@ -263,7 +300,7 @@ function attachLiveHandlers(
     })
   })
 
-  player.on(flvjs.Events.LOADING_COMPLETE, () => {
+  player.on(eventNames.LOADING_COMPLETE, () => {
     if (disposed) return
     console.warn('[flv-engine] live loading complete (stream ended)')
     events.onStreamEnd?.()

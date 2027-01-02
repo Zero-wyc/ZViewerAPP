@@ -130,6 +130,7 @@ async function harness(t, options = {}) {
   const quality = await load('upstream/modules/bilibili/nativeQualityPolicy.ts', {
     react,
     '../../../platform/bilibiliProxy': bridge,
+    '../../../platform/mediaCapabilities': { getMediaSourceConstructor: () => globalThis.MediaSource ?? null },
   })
   if (options.manual) quality.selectNativeQuality(1, options.manual)
   function patch(updates) {

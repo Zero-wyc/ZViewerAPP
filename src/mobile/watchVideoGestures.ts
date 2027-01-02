@@ -4,6 +4,7 @@ export type WatchDrag = 'seek' | 'volume' | 'brightness'
 export function attachWatchVideoGestures(element: HTMLElement, options: {
   touchSurfaces?: HTMLElement[]
   seek?: boolean
+  volume?: boolean
   surface(event: Event): boolean
   onSingleTap(): void
   onDoubleTap(zone: -1 | 0 | 1): void
@@ -63,7 +64,10 @@ export function attachWatchVideoGestures(element: HTMLElement, options: {
       current.moved = true
       clearTap()
       if (options.seek !== false && Math.abs(dx) >= Math.abs(dy) * 1.2) current.kind = 'seek'
-      else if (Math.abs(dy) >= Math.abs(dx) * 1.2) current.kind = current.right ? 'volume' : 'brightness'
+      else if (Math.abs(dy) >= Math.abs(dx) * 1.2) {
+        if (current.right && options.volume === false) return
+        current.kind = current.right ? 'volume' : 'brightness'
+      }
       if (current.kind) options.onDragStart(current.kind)
     }
     if (current.kind) options.onDrag(current.kind,

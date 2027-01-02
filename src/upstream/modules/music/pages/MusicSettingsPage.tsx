@@ -8,6 +8,7 @@ import { Switch } from '@/components/ui/Switch'
 import { message } from '@/components/ui/message'
 import { useOverlayBack } from '../hooks/useOverlayBack'
 import { useMusicStore } from '../store'
+import { supportsMediaCaptureStream } from '../../../../platform/mediaCapabilities'
 import {
   DEFAULT_MUSIC_SETTINGS,
   MUSIC_LEVEL_OPTIONS,
@@ -205,6 +206,7 @@ export function MusicSettingsPage() {
               }
             />
           </SettingOption>
+          {supportsMediaCaptureStream() && <>
           <SettingOption name="音量均衡">
             <Switch
               aria-label="音量均衡"
@@ -228,6 +230,7 @@ export function MusicSettingsPage() {
               }
             />
           </SettingOption>
+          </>}
           {/* 视频背景 CLI 高画质（默认关闭 = 720P 直链） */}
           <SettingOption name="视频背景 CLI 高画质">
             <Switch

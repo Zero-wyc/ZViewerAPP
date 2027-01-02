@@ -32,11 +32,16 @@ const PIPELINE_UNSAFE_AUDIO = new Set(['ac3', 'eac3']);
  */
 export function createBrowserProber() {
     const cache = new Map();
+    const mse = typeof MediaSource !== 'undefined' && typeof MediaSource.isTypeSupported === 'function'
+        ? MediaSource
+        : (typeof globalThis !== 'undefined' && globalThis.ManagedMediaSource && typeof globalThis.ManagedMediaSource.isTypeSupported === 'function'
+            ? globalThis.ManagedMediaSource
+            : null);
     function isSupported(mime) {
         const cached = cache.get(mime);
         if (cached !== undefined)
             return cached;
-        const result = MediaSource.isTypeSupported(mime);
+        const result = mse ? mse.isTypeSupported(mime) : false;
         cache.set(mime, result);
         return result;
     }

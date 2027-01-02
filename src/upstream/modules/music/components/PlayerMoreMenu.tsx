@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import { Volume2 } from 'lucide-react'
 import { MusicSheet } from './MusicSheet'
+import { supportsMediaElementVolume } from '../../../../platform/mediaCapabilities'
 import type { PlayerUiTone } from '../utils/playerTone'
 import type { PlayMode } from '../types'
 
@@ -48,7 +49,7 @@ export function PlayerMoreMenu(p: PlayerMoreMenuProps) {
       <button onClick={p.onToggleUiTone}>{p.uiTone === 'light' ? '切换深色播放页' : '切换浅色播放页'}</button>
       {p.isHost && <button onClick={() => action(p.onOrderMode)}>按顺序播放（播完停止 / B站推荐连播）</button>}
       {p.showFullscreen && <button onClick={() => action(p.onToggleFullscreen)}>{p.isFullscreen ? '退出全屏' : '进入全屏'}</button>}
-      {p.showVolume && <label className="music-volume-setting"><Volume2 size={20} /><span>本机音量</span><input aria-label="本机音量" type="range" min="0" max="1" step="0.01" value={p.volume} onChange={event => p.onVolume(Number(event.target.value))} /><output>{Math.round(p.volume * 100)}%</output></label>}
+      {p.showVolume && supportsMediaElementVolume() && <label className="music-volume-setting"><Volume2 size={20} /><span>本机音量</span><input aria-label="本机音量" type="range" min="0" max="1" step="0.01" value={p.volume} onChange={event => p.onVolume(Number(event.target.value))} /><output>{Math.round(p.volume * 100)}%</output></label>}
     </div>
   </MusicSheet>
 }

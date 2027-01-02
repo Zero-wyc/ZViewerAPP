@@ -110,6 +110,12 @@ JASSUB's public API; they are not statically linked into client code. Users can
 rebuild the wasm from the sources above, replace `assets/jassub-worker*.wasm`
 and rebuild the APK/HAP from this repository without changing client source.
 
+## FLV playback on iOS (mpegts.js)
+
+`mpegts.js@1.8.2` (https://github.com/xqq/mpegts.js), Apache License 2.0, is used
+for FLV playback on iOS where Safari / WKWebView exposes `ManagedMediaSource`
+instead of standard `MediaSource`. Android and HarmonyOS continue using `flv.js`.
+
 ## Subtitle font (Noto Sans SC)
 
 `public/fonts/NotoSansSC-Regular.woff2` is the Noto Sans SC Regular face from

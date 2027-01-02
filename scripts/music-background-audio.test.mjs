@@ -141,21 +141,21 @@ test('Android app lifecycle overrides a WebView deliberately kept visible and ig
   document.hidden = false
   const api = await loadSource('../src/mobile/useAppVisibility.ts', {
     react: { useState: init => { value = init(); return [value, next => { value = next }] }, useEffect: fn => { effect = fn } },
-    '@capacitor/app': { App: {
-      addListener: async (_name, fn) => { appListener = fn; return { remove: async () => { removed = true } } },
-      getState: () => new Promise(resolve => { initialState = resolve }),
+    '../platform/lifecycle': { appLifecycle: {
+      addAppStateListener: async fn => { appListener = fn; return () => { removed = true } },
+      getActiveState: () => new Promise(resolve => { initialState = resolve }),
     } },
-    '../platform/runtime': { getRuntimePlatform: () => 'android' },
   }, { document, window: new EventTarget() })
   api.useAppVisibility()
   const cleanup = effect()
-  appListener({ isActive: false })
-  initialState({ isActive: true })
+  await Promise.resolve()
+  appListener(false)
+  initialState(true)
   await Promise.resolve()
   assert.equal(value, false, 'late getState must not restart the silent video in background')
   document.dispatchEvent(new Event('visibilitychange'))
   assert.equal(value, false, 'the active playback WebView is not the application visibility authority')
-  appListener({ isActive: true })
+  appListener(true)
   assert.equal(value, true)
   cleanup()
   assert.equal(removed, true)

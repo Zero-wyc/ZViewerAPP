@@ -97,6 +97,7 @@ async function screenPlayer(t, fullscreen = true) {
     './playerBrightness': { createBrightnessGesture: notice => ({ begin() { level.base = level.value },
       move(f) { level.value = Math.max(.05, Math.min(1, level.base + f)); notice('亮度') }, end() {}, dispose() { level.released = true } }) },
     '../platform/runtime': { isGlobalAppearanceRuntime: () => true },
+    '../platform/mediaCapabilities': { supportsMediaElementVolume: () => true },
   }, { Element: Surface, MutationObserver: class { observe() {} disconnect() {} }, setTimeout, clearTimeout })
   api.useScreenShareLevelGestures({ stage: { current: element }, video: { current: element }, fullscreen, enabled: true, autoHideDisabled: false })
   const cleanup = effects.map(fn => fn()).filter(Boolean)

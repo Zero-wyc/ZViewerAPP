@@ -1,3 +1,5 @@
+import { getMediaSourceConstructor } from '../../../platform/mediaCapabilities'
+
 /** A capability declaration is a preflight, not proof of hardware HDR output. */
 export type CodecDecodeSupport = 'supported' | 'unsupported' | 'unknown'
 
@@ -10,8 +12,9 @@ export function getVideoCodecSupport(codec?: string | null, mse = true): CodecDe
   if (!codecs.length || !codecs.every(value => VIDEO_CODEC.test(value))) return 'unknown'
   try {
     if (mse) {
-      if (typeof MediaSource === 'undefined' || typeof MediaSource.isTypeSupported !== 'function') return 'unknown'
-      return codecs.every(value => MediaSource.isTypeSupported(`video/mp4; codecs="${value}"`)) ? 'supported' : 'unsupported'
+      const mseCtor = getMediaSourceConstructor()
+      if (!mseCtor) return 'unknown'
+      return codecs.every(value => mseCtor.isTypeSupported(`video/mp4; codecs="${value}"`)) ? 'supported' : 'unsupported'
     }
     if (typeof document === 'undefined') return 'unknown'
     const video = document.createElement('video')

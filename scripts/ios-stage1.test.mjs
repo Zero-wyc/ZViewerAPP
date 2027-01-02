@@ -33,6 +33,7 @@ const PLATFORM_COMPARISON_WHITELIST = new Set([
   'src/platform/credentialVault.ts',
   'src/platform/easytier.ts',
   'src/platform/lifecycle.ts',
+  'src/platform/mediaCapabilities.ts',
   'src/platform/mediaSession.ts',
   'src/platform/permissions.ts',
   'src/platform/playerDisplay.ts',
@@ -300,4 +301,39 @@ test('rebindActiveServerPolicy refreshes the active loopback channel and clears 
 
   await conn.revokeServerConnection('https://nas.example')
   assert.equal(await conn.rebindActiveServerPolicy(), false)
+})
+
+test('getMediaSourceConstructor and playsvideo codec-probe support ManagedMediaSource fallback', async () => {
+  const source = stripTypeScriptTypes(await readFile(new URL('src/platform/mediaCapabilities.ts', root), 'utf8'))
+  const mms = { isTypeSupported: mime => mime.includes('avc1'), prototype: {} }
+  const ms = { isTypeSupported: mime => mime.includes('hvc1'), prototype: {} }
+  const context = createContext({ Math, globalThis: {} })
+  const mod = new SourceTextModule(source, { context })
+  await mod.link(() => new SyntheticModule(['getRuntimePlatform'], function () {
+    this.setExport('getRuntimePlatform', () => 'ios')
+  }, { context }))
+  await mod.evaluate()
+  const { getMediaSourceConstructor, isIosMseFlvRuntime } = mod.namespace
+
+  assert.equal(getMediaSourceConstructor({ ManagedMediaSource: mms }), mms)
+  assert.equal(getMediaSourceConstructor({ MediaSource: ms, ManagedMediaSource: mms }), ms)
+  assert.equal(getMediaSourceConstructor({}), null)
+  assert.equal(isIosMseFlvRuntime(), true)
+
+  // Verify vendor/playsvideo codec-probe works when only ManagedMediaSource exists
+  const prevMS = globalThis.MediaSource
+  const prevMMS = globalThis.ManagedMediaSource
+  delete globalThis.MediaSource
+  globalThis.ManagedMediaSource = mms
+  try {
+    const probeMod = await import('../vendor/playsvideo/dist/pipeline/codec-probe.js')
+    const prober = probeMod.createBrowserProber()
+    assert.equal(prober.canPlayVideo('avc'), true)
+    assert.equal(prober.canPlayVideo('vp9'), false)
+  } finally {
+    if (prevMS === undefined) delete globalThis.MediaSource
+    else globalThis.MediaSource = prevMS
+    if (prevMMS === undefined) delete globalThis.ManagedMediaSource
+    else globalThis.ManagedMediaSource = prevMMS
+  }
 })
