@@ -11,7 +11,7 @@
 | 应用元数据 | `com.zviewer.mobile`，`2.8.0` / build `280`，最低系统 `iOS / iPadOS 26.0`，设备族 `1,2`（iPhone + iPad），设备包仅 ARM64 |
 | 工程形态 | Capacitor `8.5.2` + SPM（`ZV-iOS/`）+ WKWebView，直接加载仓库根目录构建的 `dist/` 共享 Miuix 界面 |
 | 原生依赖 | Go 静态库 `Bilicore.xcframework`（`scripts/build-bilicore.mjs --target=ios`）；Rust EasyTier 动态库 `ZVMesh.xcframework`（`scripts/build-easytier-ios.sh`，LGPL-3.0 可替换，随包附 `EasyTier-LGPL-3.0.txt` 与 `EasyTier-GPL-3.0.txt`） |
-| 未签名 IPA | 已构建 `release/ZViewer-iOS-2.8.0-unsigned.ipa`（`47,803,984` 字节，ARM64 设备包，离线检查与 `codesign` 干跑均通过）；仅本地产出供用户重签真机核验，尚未发布 Release |
+| 未签名 IPA | 已构建 `release/ZViewer-iOS-2.8.0-unsigned.ipa`（`47,804,639` 字节，ARM64 设备包，离线检查通过）；仅本地产出供用户重签真机核验，尚未发布 Release |
 | 真机验证 | **未验证**（所有功能目前仅含本机单测、Rust/Go 单测与 iOS 26.5 模拟器冒烟证据；详见下方“真机核验清单”） |
 
 ### 原生插件总览（`ZV-iOS/App/App/Plugins/`）
@@ -45,6 +45,7 @@
 1. **Capacitor 8.5.2 SPM 与 iOS 26.0 冲突**：`npx cap sync ios` 会向 `Package.swift` 写入 `swift-tools-version: 5.9` + `.iOS(.v26)` 导致 Xcode 26 解析失败。已通过 [scripts/sync-ios.mjs](../scripts/sync-ios.mjs) 自动规范化为 `.iOS("26.0")` 并同步三端版本号，`test:packaging` 已固化断言。
 2. **模拟器 Keychain `-34018`**：模拟器构建若带 `CODE_SIGNING_ALLOWED=NO` 会缺少默认 entitlement 导致 Keychain 报 `OSStatus -34018`；模拟器调试改用 ad-hoc 签名（`CODE_SIGN_IDENTITY="-" CODE_SIGNING_REQUIRED=NO`）即可正常读写 Keychain；真机设备包经未签名 archive 后由用户重签侧载获得应用标识。
 3. **Xcode 26 `UIRequiresFullScreen` 警告**：保留 `UIRequiresFullScreen = false` 仅产生弃用提示，不影响构建。
+4. **Go 在 iOS arm64 上会改当前目录（x86_64 模拟器测不出来）**：Go 运行时（`runtime/cgo/gcc_darwin_arm64.c` 的 `init_working_dir`）把进程当前目录从 `/` 改为 `…/App.app`，`gcc_darwin_amd64.c` 没有这段代码。原生代码不要依赖当前目录，也不要写 `URL(fileURLWithPath: "")`；网页资源路由必须使用 `ZViewerRouter`，升级 Capacitor 时保留。要在 Intel Mac 上复现，可用 `SIMCTL_CHILD_DYLD_INSERT_LIBRARIES` 注入一个在构造函数里 `chdir` 到应用目录的动态库，应用代码不用改。
 
 ## 验证证据汇总
 
@@ -81,6 +82,11 @@
 
 ## 变更记录
 
+- **2027-01-02（真机黑屏根因修复）**：上一版在用户 iPad 上仍然黑屏，看门狗显示“页面未完成渲染（url=(nil)）”。
+  - **根因**：`Bilicore` 是 Go 静态库，Go 在 iOS arm64 启动时把当前目录改为 `…/App.app`。Capacitor 的 `CapacitorRouter` 用 `URL(fileURLWithPath: "")` 判断首页空路径的扩展名，结果得到 `app`，于是去读 `public` 目录而不是 `index.html`，导航在临时阶段失败。上游同类报告见 ionic-team/capacitor#7844、#6974，修复 PR #7831 未合并。下一条记录中的 SceneDelegate、透明度和 `ZVMesh` 延迟加载改动没有解决这个黑屏。
+  - **修复**：`ZViewerBridgeViewController` 覆盖 `router()`，改用只按字符串判断扩展名的 `ZViewerRouter`；`test:packaging` 新增对应断言。
+  - **验证**：iPad Pro 11-inch (M5) / iOS 26.5 模拟器注入改当前目录的动态库后，旧代码出现与真机相同的错误页，新代码正常进入连接页；不注入时新旧代码都正常。`test:packaging` 14/14、`test:connection` 28/28 通过。
+  - **产物**：`release/ZViewer-iOS-2.8.0-unsigned.ipa`（`47,804,639` 字节，SHA-256：`313a0e465ca521f5bdbed2414188c27a62a068d413365d7845c78d56c09e1a8a`，仅构建时计算一次），`inspect-unsigned-ipa.py` 通过；真机验证状态：**待用户重新侧载核验**。
 - **2027-01-02（真机侧载白屏/卡启动图与图标修复，未签名 IPA 重构）**：针对用户真机（iOS 27.2.1，轻松签/自签证书侧载）反馈的“不显示应用图标、点击后卡启动图/黑屏/白屏且无弹窗”完成根因排查与修复并重打包：
   - **应用图标与启动页**：将 Capacitor 默认蓝色占位图替换为 ZViewer 正式图标（1024×1024 不透明 RGB PNG `AppIcon-512@2x.png`），同步替换 `LaunchScreen.storyboard` 与 `Splash.imageset` 为深色 `#111417` 背景 + 居中 ZViewer 图标；`inspect-unsigned-ipa.py` 增加 `AppIcon` 非占位图断言。
   - **SceneDelegate 与 WebView 启动生命周期**：移除 `Info.plist` 中与代码化 `SceneDelegate` 冲突的 `UIMainStoryboardFile` 与 `UISceneStoryboardFile`（消除双重 `UIWindow` / `CAPBridgeViewController` 初始化竞态），移除 `AppDelegate` 冗余 `window` 属性，修复 `ZViewerBridgeViewController.viewDidLoad()` 将 `webView.isOpaque = false / .clear` 覆盖 Capacitor 透明度状态的问题，并新增 6 秒启动看门狗（未挂载时自动重载一次，仍失败则在屏幕展示原生错误详情与“重新加载”按钮，避免静默白屏/黑屏）。

@@ -159,3 +159,11 @@ test('Android, HarmonyOS and iOS versions and build numbers stay aligned with pa
   const spm = await readFile(new URL('../ZV-iOS/App/CapApp-SPM/Package.swift', import.meta.url), 'utf8')
   assert.doesNotMatch(spm, /\.iOS\(\.v26\)/, 'CapApp-SPM uses swift-tools-version 5.9 and must declare .iOS("26.0")')
 })
+
+test('iOS start page routing does not depend on the working directory changed by Go on arm64', async () => {
+  const bridgeVc = await readFile(new URL('../ZV-iOS/App/App/ZViewerBridgeViewController.swift', import.meta.url), 'utf8')
+  assert.match(bridgeVc, /override func router\(\) -> Router \{\s*ZViewerRouter\(\)\s*\}/)
+  const router = bridgeVc.match(/struct ZViewerRouter: Router \{[\s\S]*?\n\}/)?.[0]
+  assert.ok(router, 'ZViewerRouter is missing')
+  assert.doesNotMatch(router, /fileURLWithPath/, 'an empty path would resolve against the working directory')
+})

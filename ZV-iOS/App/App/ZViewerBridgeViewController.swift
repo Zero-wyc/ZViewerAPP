@@ -2,6 +2,21 @@ import UIKit
 import WebKit
 import Capacitor
 
+/// Maps web requests to bundled files without touching the process working directory.
+///
+/// Capacitor's own router tests `URL(fileURLWithPath: path).pathExtension`. The start page has an
+/// empty path, which Foundation resolves against the working directory. On ios/arm64 the Go runtime
+/// (Bilicore) moves that directory from "/" to ".../App.app", so the start page looks like a file with
+/// extension "app" and the handler tries to read the `public` directory: nothing loads on real devices.
+/// The x86_64 simulator never shows this because Go only does it on arm64.
+struct ZViewerRouter: Router {
+    var basePath = ""
+
+    func route(for path: String) -> String {
+        (path as NSString).pathExtension.isEmpty ? basePath + "/index.html" : basePath + path
+    }
+}
+
 final class ZViewerBridgeViewController: CAPBridgeViewController {
     private static let darkBackground = UIColor(red: 17.0 / 255.0, green: 20.0 / 255.0, blue: 23.0 / 255.0, alpha: 1.0)
     private var darkSystemBars = true
@@ -10,6 +25,10 @@ final class ZViewerBridgeViewController: CAPBridgeViewController {
     private var startupWatchdogScheduled = false
     private var startupReloadAttempted = false
     private var fallbackOverlay: UIView?
+
+    override func router() -> Router {
+        ZViewerRouter()
+    }
 
     override func webViewConfiguration(for instanceConfiguration: InstanceConfiguration) -> WKWebViewConfiguration {
         let config = super.webViewConfiguration(for: instanceConfiguration)
