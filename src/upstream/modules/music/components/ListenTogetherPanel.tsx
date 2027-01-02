@@ -710,7 +710,8 @@ function ListenTogetherInner({
           )}
           style={
             {
-              '--lt-card-w': 'clamp(280px, 42vh, 480px)',
+              // 封面近似占满卡宽，页边距与其余控件约占 350px 高：按此反推卡宽，封面上下不留空带
+              '--lt-card-w': 'clamp(300px, min(100vh - 350px, 44vw), 680px)',
             } as React.CSSProperties
           }
         >
@@ -873,17 +874,13 @@ function ListenTogetherInner({
               volume={volume} onVolume={setVolume}
               showVolume={isPortraitMobile || isLandscapeShort}
               onOrderMode={() => { setPlayMode('order'); message.info('按顺序播放') }}
-              showPlaybackActions={!isPortraitMobile && !isLandscapeShort}
               bgVideoReady={bgVideoReady}
               showImmersive={isPortraitMobile}
               onEnterImmersive={enterImmersive}
               isHost={isHost}
-              playMode={playMode}
-              onTogglePlayMode={handleTogglePlayMode}
               songId={songId}
               onAddMusicVideo={() => setShowMusicVideo(true)}
               getBiliSourceUrl={buildBiliSourceUrl}
-              onToggleQueuePopup={() => toggleQueuePopup('player')}
               onOpenSettings={() => setShowSettings(true)}
               uiTone={uiTone}
               onToggleUiTone={togglePlayerUiTone}

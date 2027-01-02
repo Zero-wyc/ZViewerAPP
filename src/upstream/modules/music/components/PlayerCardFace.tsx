@@ -19,6 +19,7 @@ import {
   LikeOutlineIcon,
 } from './PlayerControlIcons'
 import { CARD_TINT, type PlayerUiTone } from '../utils/playerTone'
+import { supportsMediaElementVolume } from '../../../../platform/mediaCapabilities'
 
 export interface PlayerCardFaceProps {
   /** 播放页 UI 深浅色（卡底 tint 与文字同组切换） */
@@ -153,11 +154,10 @@ export function PlayerCardFace({
           onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') onToggleLyric?.() }}
           hidden={lyricView}
           className="music-player-artwork-region relative p-[max(1.5vh,10px)]"
-          style={isPortraitMobile ? undefined : { maxHeight: '38vh' }}
         >
           <div
             className="music-player-artwork relative overflow-hidden"
-            data-square-cover={!cover || (isBiliSong && biliCoverShape === 'square')}
+            data-square-cover={!cover || !isBiliSong || biliCoverShape === 'square'}
             style={{ boxShadow: '0 0 8px 0 rgba(0, 0, 0, 0.05)' }}
           >
             <MusicCoverImage
@@ -260,18 +260,14 @@ export function PlayerCardFace({
             )}
           </div>
 
-          {/* 主控制：竖屏按模式 / 上一首 / 播放暂停 / 下一首 / 队列排列，
-            使用实心播放图标，主题色突出中央主按钮。
-            横屏矮窗口时隐藏——三键已收纳到歌手行右端（见上方
-            isLandscapeShort 分支），避免控件区纵向臃肿 */}
+          {/* 主控制：各布局统一按模式 / 上一首 / 播放暂停 / 下一首 / 队列排列，
+            使用实心播放图标，主题色突出中央主按钮。 */}
           {(
             <div className="music-player-transport-row flex shrink-0 items-center justify-evenly">
-              {(isPortraitMobile || isLandscapeShort) && (
-                <button type="button" className="music-player-transport music-player-mode flex items-center justify-center"
-                  onClick={isHost ? onTogglePlayMode : () => message.info('仅房主可切换')} aria-disabled={!isHost} aria-label={`播放模式：${PLAY_MODE_META[playMode].label}（点击${PLAY_MODE_META[playMode].next}）`}>
-                  <ModeIcon className="h-6 w-6" strokeWidth={1.6} />
-                </button>
-              )}
+              <button type="button" className="music-player-transport music-player-mode flex items-center justify-center"
+                onClick={isHost ? onTogglePlayMode : () => message.info('仅房主可切换')} aria-disabled={!isHost} aria-label={`播放模式：${PLAY_MODE_META[playMode].label}（点击${PLAY_MODE_META[playMode].next}）`}>
+                <ModeIcon className="h-6 w-6" strokeWidth={1.6} />
+              </button>
               <button
                 type="button"
                 className="music-player-transport flex h-[max(5vh,36px)] w-[max(5vh,36px)] items-center justify-center text-[var(--md-sys-color-on-surface)] transition-opacity hover:opacity-70 active:scale-90"
@@ -308,23 +304,22 @@ export function PlayerCardFace({
               >
                 <ControlNextIcon className="h-[max(5vh,36px)] w-[max(5vh,36px)]" />
               </button>
-              {(isPortraitMobile || isLandscapeShort) && (
-                <button type="button" className="music-player-transport music-player-queue flex items-center justify-center"
-                  onClick={onToggleQueuePopup} aria-label={queuePopupOpen ? '收起播放队列' : '播放队列'} aria-expanded={queuePopupOpen}>
-                  <svg viewBox="0 0 24 24" className="h-6 w-6" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
-                    <path d="M11 6h10M3 12h18M3 18h18" strokeLinecap="round" />
-                    <path d="m3 3 5 3-5 3Z" fill="currentColor" stroke="none" />
-                  </svg>
-                </button>
-              )}
+              <button type="button" className="music-player-transport music-player-queue flex items-center justify-center"
+                onClick={onToggleQueuePopup} aria-label={queuePopupOpen ? '收起播放队列' : '播放队列'} aria-expanded={queuePopupOpen}>
+                <svg viewBox="0 0 24 24" className="h-6 w-6" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
+                  <path d="M11 6h10M3 12h18M3 18h18" strokeLinecap="round" />
+                  <path d="m3 3 5 3-5 3Z" fill="currentColor" stroke="none" />
+                </svg>
+              </button>
             </div>
           )}
 
           {/* 音量区（滑块与进度同款 + VOLUME 标签与百分比；
             手机端保留——蓝牙/外放场景仍需软件音量）。
             横屏矮窗口隐藏：物理音量键触手可及，软件音量让位给
-            进度条——高度不足时本区会与进度条重叠出框 */}
-          {!isLandscapeShort && !isPortraitMobile && (
+            进度条——高度不足时本区会与进度条重叠出框。
+            iOS 真机网页不能改音量，滑条无效，同样隐藏 */}
+          {!isLandscapeShort && !isPortraitMobile && supportsMediaElementVolume() && (
             <div className="music-player-volume shrink-0">
               <div
                 ref={volumeTrackRef}

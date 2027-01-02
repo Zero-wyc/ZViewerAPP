@@ -149,7 +149,6 @@ final class ZViewerBridgeViewController: CAPBridgeViewController {
         bridge?.registerPluginInstance(ExternalLinksPlugin())
         bridge?.registerPluginInstance(PlayerDisplayPlugin())
         bridge?.registerPluginInstance(BilibiliProxyPlugin())
-        bridge?.registerPluginInstance(SystemMediaSessionPlugin())
         bridge?.registerPluginInstance(AudioRoutingPlugin())
         bridge?.registerPluginInstance(ScreenSharePlugin())
         bridge?.registerPluginInstance(EasyTierPlugin())

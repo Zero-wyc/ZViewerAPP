@@ -135,7 +135,9 @@ test('native contracts match web calls, Android methods, and Harmony bridge acti
     const expected = collectPluginMethods(text, variable)
     if (platform === 'android') {
       for (const method of expected) assert.ok(android.get(name)?.names.has(method), `${relative}: Android ${name}.${method} is missing`)
-      for (const method of expected) assert.ok(swift.get(name)?.names.has(method), `${relative}: iOS Swift ${name}.${method} is missing`)
+      // iOS publishes now playing through WebKit's navigator.mediaSession; a Swift plugin would be overridden.
+      if (name === 'SystemMediaSession') assert.ok(!swift.has(name), 'iOS must not register SystemMediaSession')
+      else for (const method of expected) assert.ok(swift.get(name)?.names.has(method), `${relative}: iOS Swift ${name}.${method} is missing`)
     }
     if (harmonyPlatform === 'harmony') {
       const harmonyMethods = collectHarmonyMethods(text)

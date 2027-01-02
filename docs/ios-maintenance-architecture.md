@@ -25,10 +25,17 @@
 | [ExternalLinksPlugin.swift](../ZV-iOS/App/App/Plugins/ExternalLinksPlugin.swift) | `ExternalLinks` | 严格白名单校验 `https://github.com/Zero-wyc/ZViewerAPP/releases*` 后调用 `UIApplication.shared.open` | 已实现，模拟器验证 |
 | [PlayerDisplayPlugin.swift](../ZV-iOS/App/App/Plugins/PlayerDisplayPlugin.swift) | `PlayerDisplay` | 方向锁定/解锁（`requestGeometryUpdate`）、沉浸（隐藏状态栏与 Home 条）、状态栏深浅色、屏幕亮度调节与退出恢复；原生 Activity PiP 返回 `supported: false`（走 WebKit 自带画中画） | 已实现，模拟器验证 |
 | [BilibiliProxyPlugin.swift](../ZV-iOS/App/App/Plugins/BilibiliProxyPlugin.swift) | `BilibiliProxy` | `Bilicore` Go 代理 + Keychain Cookie 持久化 + `pollQr` 剥离 Cookie + `Photos` 保存二维码到相册 | 已实现，模拟器冒烟 |
-| [SystemMediaSessionPlugin.swift](../ZV-iOS/App/App/Plugins/SystemMediaSessionPlugin.swift) | `SystemMediaSession` | `MPNowPlayingInfoCenter` + `MPRemoteCommandCenter`（play/pause/stop/prev/next/seekto）+ 异步封面与代际隔离 | 已实现，模拟器冒烟 |
-| [AudioRoutingPlugin.swift](../ZV-iOS/App/App/Plugins/AudioRoutingPlugin.swift) | `AudioRouting` | `AVAudioSession` `.playback`（AirPlay + Bluetooth A2DP）与中断恢复；当会话为 `.playAndRecord`（语音进行中）时不覆盖 WebKit 配置 | 已实现，模拟器冒烟 |
+| （无 Swift 插件） | `navigator.mediaSession` | 锁屏信息与按钮由 WebKit 发布，见下方“锁屏与后台播放” | 系统日志已核对，按钮待真机 |
+| [AudioRoutingPlugin.swift](../ZV-iOS/App/App/Plugins/AudioRoutingPlugin.swift) | `AudioRouting` | `AVAudioSession` `.playback`（AirPlay + Bluetooth A2DP）与中断恢复；当会话为 `.playAndRecord`（语音进行中）时不覆盖 WebKit 配置；`setTrackChanging` 在两首歌之间申请最多 25 秒后台时间 | 已实现，模拟器冒烟 |
 | [EasyTierPlugin.swift](../ZV-iOS/App/App/Plugins/EasyTierPlugin.swift) | `EasyTier` | 通过 `dlopen`/`dlsym` 按需延迟加载内嵌动态库 `ZVMesh.framework`（`zvmesh_run` op 2/4/5），不阻塞应用冷启动；后台串行队列，全内存配置不写文件、不记密钥 | 已实现，模拟器验证 |
 | [ScreenSharePlugin.swift](../ZV-iOS/App/App/Plugins/ScreenSharePlugin.swift) | `ScreenShare` | 第一版 `getCapabilities` 返回不支持（界面隐藏主动共享入口，不影响观看他人投屏）；主动共享留待阶段 6 | 占位合同完成 |
+
+### 锁屏与后台播放
+
+- 网页音频由 WebKit 的 GPU 进程播放，系统登记的“正在播放”来源是 `com.apple.WebKit.GPU`（代表 `com.zviewer.mobile`）。应用进程写 `MPNowPlayingInfoCenter`、注册 `MPRemoteCommandCenter` 都不生效，锁屏只会显示应用名和 ±10 秒按钮。所以 iOS 走 `src/mobile/useSystemMediaSession.ts` 的网页路径，安卓和鸿蒙仍用原生会话。不要再加回 Swift 版 `SystemMediaSession`。
+- 首次播放前注册的按钮会被 WebKit 丢掉，`playing` 事件后必须重新注册。同时注册 ±10 秒和上/下一首时系统只显示 ±10 秒，因此音乐只注册上/下一首，视频只注册 ±10 秒。
+- iOS 锁屏没有歌词字段：有歌词的歌，标题显示“歌名 - 歌手”，第二行显示当前歌词。歌词变化只改现有 `MediaMetadata`，新建对象会重新下载封面。
+- 两首歌之间没有声音时系统可能挂起应用，本机回环服务也会一起停。`useMusicAudioRouting` 在 `ended`/`emptied` 时申请后台时间，`playing` 时释放。模拟器不会挂起应用，这一项只能在真机验证。
 
 ## 开发环境与共享目录协作
 
@@ -76,12 +83,16 @@
 3. **媒体格式与系统集成**：
    - MP4、HLS、B站（扫码登录、相册保存二维码、多 P 定位、DASH 分离音视频）、AniCh 与自动弹幕、FLV（iOS `mpegts.js` 直播追赶与断流重连）、Twitch、OBS WHIP 观看、MKV 重封装与 JASSUB 字幕渲染性能和字体加载。
    - **音量与系统限制实测**：验证真机上 `video.volume`/`audio.volume` 是否只读、音量滑条/手势是否自动隐藏、音乐设置页中音量均衡与频谱开关已隐藏。
-   - 后台音频续播（锁屏/退后台不断音、音乐背景视频自动暂停）、锁屏与控制中心切歌/拖动（`MPNowPlayingInfoCenter`）、蓝牙耳机切换、来电中断后恢复、亮度手势与退出恢复、WebKit 画中画。
+   - 后台音频续播（锁屏/退后台不断音、音乐背景视频自动暂停）、锁屏与控制中心的歌名、封面、歌词行、切歌和拖动，锁屏后连续自动切歌（含 B站音源）、蓝牙耳机切换、来电中断后恢复、亮度手势与退出恢复、WebKit 画中画。
 4. **语音与观看投屏**：房间语音双向通话（含麦克风授权与拒绝提示、语音成员单独音量 WebAudio `GainNode` 调节、语音期间 `AudioRouting` 不破坏 WebKit 采集路由）、观看他人投屏与 OBS 推流（横屏网页全屏、弱网重连、退房清理）。
 5. **自动组网（EasyTier）**：对接含 `/api/easytier/hint` 的服务端（PR #69），验证局域网权限弹窗授权与拒绝回退、无 VPN 扩展下进程内 `no_tun` 端口转发（`127.0.0.1:19333–19400`）、挂起恢复重建、退出登录停止组网，以及确认登录密码与刷新令牌未经过组网通道。
 
 ## 变更记录
 
+- **2027-01-02（锁屏信息、后台切歌与横屏播放卡）**：用户真机反馈锁屏只显示“ZViewer”和 ±10 秒、后台不能切下一首、横屏左侧播放卡空白多。
+  - **修复**：删除不生效的 `SystemMediaSessionPlugin.swift`，改走 `navigator.mediaSession`；新增 `AudioRouting.setTrackChanging`；横屏播放卡补上播放模式和播放队列按钮，封面占满控件以外的高度，音量滑条在不能改音量的设备上隐藏。
+  - **验证**：iPad Pro 11-inch (M5) / iOS 26.5 模拟器中，用正式 Swift 壳加只含正式 hook 的测试页，系统日志确认歌名、歌词行、400×400 封面已写入，可用命令为 `NextTrack` / `PreviousTrack`，不再有 `SkipForward` / `SkipBackward`；切到后台连续自动切歌正常，下一首延迟 15 秒也能续播。播放卡用真实组件在 1389×970、1133×744、1280×800、1376×1032、800×700、1000×540 量过，无溢出。
+  - **未验证**：真机锁屏显示、点按切歌按钮、真机后台挂起时的续播。本次没有重新构建设备 IPA。
 - **2027-01-02（真机黑屏根因修复）**：上一版在用户 iPad 上仍然黑屏，看门狗显示“页面未完成渲染（url=(nil)）”。
   - **根因**：`Bilicore` 是 Go 静态库，Go 在 iOS arm64 启动时把当前目录改为 `…/App.app`。Capacitor 的 `CapacitorRouter` 用 `URL(fileURLWithPath: "")` 判断首页空路径的扩展名，结果得到 `app`，于是去读 `public` 目录而不是 `index.html`，导航在临时阶段失败。上游同类报告见 ionic-team/capacitor#7844、#6974，修复 PR #7831 未合并。下一条记录中的 SceneDelegate、透明度和 `ZVMesh` 延迟加载改动没有解决这个黑屏。
   - **修复**：`ZViewerBridgeViewController` 覆盖 `router()`，改用只按字符串判断扩展名的 `ZViewerRouter`；`test:packaging` 新增对应断言。

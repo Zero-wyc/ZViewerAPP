@@ -130,7 +130,7 @@ iOS 的页面来源是 `capacitor://localhost`，安卓是 `https://localhost`�
 | `PlayerDisplay` | `toggleOrientation` / `unlockOrientation` / `setImmersive` / `setSystemBarStyle` | `requestGeometryUpdate`、隐藏状态栏与 Home 条 | 1 |
 | `PlayerDisplay` | `getBrightness` / `setBrightness`；`getPictureInPictureSupport` / `enterPictureInPicture` / `exitPictureInPicture` | `UIScreen.brightness`，退出时恢复；画中画优先用 WebKit 自带 | 3 |
 | `BilibiliProxy` | `start` / `status` / `createQr` / `pollQr` / `cancelQr` / `saveQr` / `logout` / `registerHostMedia` | Go；`saveQr` 写入相册 | 3 |
-| `SystemMediaSession` | `update` / `clear`，事件 `mediaCommand` | 先看 WebKit 自带的锁屏控制够不够，不够再用 `MPNowPlayingInfoCenter` | 3 |
+| `SystemMediaSession` | `update` / `clear`，事件 `mediaCommand` | 已确定用 WebKit 的 `navigator.mediaSession`，不写 Swift 插件（原因见维护文档） | 3 |
 | `AudioRouting` | `setMediaOnly` | `AVAudioSession`，语音进行中不改 WebKit 的设置 | 3 |
 | `EasyTier` | `status` / `start` / `stop` | 进程内 Rust 库 | 5 |
 | `ScreenShare` | `ScreenShareNativePort` 全部方法，`setRoomMicrophoneActive` / `setMicrophonePolicy` | 第一版 `getCapabilities` 返回不支持，界面不显示共享入口 | 1（返回不支持）、6 |

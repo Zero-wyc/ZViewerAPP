@@ -337,3 +337,105 @@ test('getMediaSourceConstructor and playsvideo codec-probe support ManagedMediaS
     else globalThis.ManagedMediaSource = prevMMS
   }
 })
+
+async function runSystemMediaSession(platform, snapshot) {
+  const context = createContext({ console, URL, Set, Math, Number, Infinity, crypto: { randomUUID: () => 'id' } })
+  const nativeCalls = []
+  const handlers = new Map()
+  const created = []
+  const document = new EventTarget()
+  const window = Object.assign(new EventTarget(), { setInterval: () => 1 })
+  const mediaSession = {
+    metadata: null,
+    setActionHandler(action, handler) { if (handler) handlers.set(action, handler); else handlers.delete(action) },
+    setPositionState() {},
+  }
+  Object.assign(context, {
+    document, window, navigator: { mediaSession }, clearInterval() {}, Event,
+    MediaMetadata: class { constructor(init) { Object.assign(this, init); created.push(this) } },
+  })
+  const runtime = {
+    getRuntimePlatform: () => platform, isNativeRuntime: () => platform !== 'web', getHarmonyBridge: () => undefined,
+  }
+  const plugin = {
+    update: async state => { nativeCalls.push(state) }, clear: async () => {}, addListener: async () => ({ remove() {} }),
+  }
+  const load = async (path, imports) => {
+    const mod = new SourceTextModule(stripTypeScriptTypes(await readFile(new URL(path, root), 'utf8')), { context })
+    await mod.link(spec => {
+      const dep = imports[spec]
+      assert.ok(dep, `unexpected import ${spec}`)
+      return new SyntheticModule(Object.keys(dep), function () {
+        for (const [k, v] of Object.entries(dep)) this.setExport(k, v)
+      }, { context })
+    })
+    await mod.evaluate()
+    return mod.namespace
+  }
+  const session = await load('src/platform/mediaSession.ts', { '@capacitor/core': { registerPlugin: () => plugin }, './runtime': runtime })
+  const cleanups = []
+  const hook = await load('src/mobile/useSystemMediaSession.ts', {
+    './serverUrl': { serverResource: (_base, value) => value },
+    react: { useEffect: run => { const stop = run(); if (stop) cleanups.push(stop) }, useRef: value => ({ current: value }), useState: init => [init()] },
+    '@/lib/api': { getApiUrl: () => 'https://nas.example' },
+    '../platform/mediaSession': { ...session },
+    '../upstream/modules/music/utils/neteaseImage': { musicCoverUrl: value => value },
+  })
+  const actions = []
+  hook.useSystemMediaSession({ getSnapshot: () => snapshot, onAction: (action, position) => actions.push([action, position]) })
+  return { nativeCalls, handlers, created, document, mediaSession, actions, stop: () => cleanups.forEach(stop => stop()) }
+}
+
+const song = () => ({
+  mediaId: '1', kind: 'audio', title: '歌名', artist: '歌手', album: '专辑', artwork: 'https://img.example/a.jpg', playing: true,
+  lyric: '[00:01.000]第一句\n', lyricLine: '', position: 5, duration: 100, playbackRate: 1,
+  actions: ['play', 'pause', 'stop', 'previoustrack', 'nexttrack', 'seekto'],
+})
+
+test('iOS publishes now playing through WebKit, keeps one cover and shows the current lyric line', async () => {
+  const snapshot = song()
+  const run = await runSystemMediaSession('ios', snapshot)
+  assert.equal(run.nativeCalls.length, 0)
+  assert.equal(run.mediaSession.metadata.title, '歌名 - 歌手')
+  assert.equal(run.mediaSession.metadata.artist, '歌手')
+  snapshot.lyricLine = '第一句'
+  run.document.dispatchEvent(new Event('timeupdate'))
+  assert.equal(run.mediaSession.metadata.artist, '第一句')
+  assert.equal(run.created.length, 1, 'a lyric change must not reload the cover')
+  snapshot.artwork = 'https://img.example/b.jpg'
+  run.document.dispatchEvent(new Event('timeupdate'))
+  assert.equal(run.created.length, 2)
+  run.stop()
+  assert.equal(run.mediaSession.metadata, null)
+  assert.equal(run.handlers.size, 0)
+})
+
+test('iOS offers previous/next for songs, ±10s for videos, and registers them again once playback starts', async () => {
+  const music = await runSystemMediaSession('ios', song())
+  assert.deepEqual([...music.handlers.keys()].sort(), ['nexttrack', 'pause', 'play', 'previoustrack', 'seekto', 'stop'])
+  music.handlers.clear() // WebKit forgets handlers that were set before the first playback.
+  music.document.dispatchEvent(new Event('playing'))
+  music.handlers.get('nexttrack')({ action: 'nexttrack' })
+  assert.deepEqual(music.actions, [['nexttrack', undefined]])
+
+  const video = await runSystemMediaSession('ios', { ...song(), kind: 'video', lyric: undefined, actions: ['play', 'pause', 'stop', 'seekto'] })
+  assert.deepEqual([...video.handlers.keys()].sort(), ['pause', 'play', 'seekbackward', 'seekforward', 'seekto', 'stop'])
+  assert.equal(video.mediaSession.metadata.title, '歌名')
+  video.handlers.get('seekforward')({ action: 'seekforward' })
+  assert.deepEqual(video.actions, [['seekto', 15]])
+})
+
+test('Android keeps the native media session', async () => {
+  const run = await runSystemMediaSession('android', song())
+  assert.ok(run.nativeCalls.length > 0)
+  assert.equal(run.handlers.size, 0)
+  assert.equal(run.created.length, 0)
+})
+
+test('the track change grace period exists on both sides of the iOS bridge', async () => {
+  const js = await readFile(new URL('src/platform/audioRouting.ts', root), 'utf8')
+  const swift = await readFile(new URL('ZV-iOS/App/App/Plugins/AudioRoutingPlugin.swift', root), 'utf8')
+  assert.match(js, /=== 'ios'\) await capacitorAudioRouting\.setTrackChanging\(\{ changing \}\)/)
+  assert.match(swift, /CAPPluginMethod\(name: "setTrackChanging"/)
+  assert.match(swift, /beginBackgroundTask[\s\S]*endBackgroundTask/)
+})

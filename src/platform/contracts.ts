@@ -28,6 +28,8 @@ export interface PlayerDisplayPort {
 
 export interface AudioRoutingPort {
   setMediaPlaybackPreferred(enabled: boolean): Promise<void>
+  /** iOS suspends a background app as soon as it falls silent; true asks for time to load the next track. */
+  setTrackChanging(changing: boolean): Promise<void>
 }
 
 export interface AppLifecyclePort {

@@ -43,3 +43,12 @@ test('room and screen-share status icons keep their semantic Miuix shapes', asyn
   assert.match(screenShare, /snapshot\.state === 'requesting-permission' \? 'shield_lock_f'/)
   assert.match(voice, /onMicStateChange\?\.\(joined && micEnabled\)/)
 })
+
+test('the song card always offers play mode and queue, and hides a volume slider that cannot work', async () => {
+  const card = await source('src/upstream/modules/music/components/PlayerCardFace.tsx')
+  const row = card.slice(card.indexOf('music-player-transport-row'), card.indexOf('music-player-volume'))
+  assert.match(row, /music-player-mode/)
+  assert.match(row, /music-player-queue/)
+  assert.doesNotMatch(row, /\(isPortraitMobile \|\| isLandscapeShort\) &&/)
+  assert.match(card, /!isPortraitMobile && supportsMediaElementVolume\(\) &&/)
+})

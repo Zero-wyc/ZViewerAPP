@@ -22,7 +22,6 @@
 		A10000042F01000100000004 /* ExternalLinksPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000042F01000200000004 /* ExternalLinksPlugin.swift */; };
 		A10000052F01000100000005 /* PlayerDisplayPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000052F01000200000005 /* PlayerDisplayPlugin.swift */; };
 		A10000062F01000100000006 /* BilibiliProxyPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000062F01000200000006 /* BilibiliProxyPlugin.swift */; };
-		A10000072F01000100000007 /* SystemMediaSessionPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000072F01000200000007 /* SystemMediaSessionPlugin.swift */; };
 		A10000082F01000100000008 /* AudioRoutingPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000082F01000200000008 /* AudioRoutingPlugin.swift */; };
 		A10000092F01000100000009 /* ScreenSharePlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000092F01000200000009 /* ScreenSharePlugin.swift */; };
 		A10000132F01000100000013 /* EasyTierPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000132F01000200000013 /* EasyTierPlugin.swift */; };
@@ -62,7 +61,6 @@
 		A10000042F01000200000004 /* ExternalLinksPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExternalLinksPlugin.swift; sourceTree = "<group>"; };
 		A10000052F01000200000005 /* PlayerDisplayPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayerDisplayPlugin.swift; sourceTree = "<group>"; };
 		A10000062F01000200000006 /* BilibiliProxyPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BilibiliProxyPlugin.swift; sourceTree = "<group>"; };
-		A10000072F01000200000007 /* SystemMediaSessionPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SystemMediaSessionPlugin.swift; sourceTree = "<group>"; };
 		A10000082F01000200000008 /* AudioRoutingPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioRoutingPlugin.swift; sourceTree = "<group>"; };
 		A10000092F01000200000009 /* ScreenSharePlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenSharePlugin.swift; sourceTree = "<group>"; };
 		A10000132F01000200000013 /* EasyTierPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EasyTierPlugin.swift; sourceTree = "<group>"; };
@@ -110,7 +108,6 @@
 				A10000042F01000200000004 /* ExternalLinksPlugin.swift */,
 				A10000052F01000200000005 /* PlayerDisplayPlugin.swift */,
 				A10000062F01000200000006 /* BilibiliProxyPlugin.swift */,
-				A10000072F01000200000007 /* SystemMediaSessionPlugin.swift */,
 				A10000082F01000200000008 /* AudioRoutingPlugin.swift */,
 				A10000092F01000200000009 /* ScreenSharePlugin.swift */,
 				A10000132F01000200000013 /* EasyTierPlugin.swift */,
@@ -234,7 +231,6 @@
 				A10000042F01000100000004 /* ExternalLinksPlugin.swift in Sources */,
 				A10000052F01000100000005 /* PlayerDisplayPlugin.swift in Sources */,
 				A10000062F01000100000006 /* BilibiliProxyPlugin.swift in Sources */,
-				A10000072F01000100000007 /* SystemMediaSessionPlugin.swift in Sources */,
 				A10000082F01000100000008 /* AudioRoutingPlugin.swift in Sources */,
 				A10000092F01000100000009 /* ScreenSharePlugin.swift in Sources */,
 				A10000132F01000100000013 /* EasyTierPlugin.swift in Sources */,

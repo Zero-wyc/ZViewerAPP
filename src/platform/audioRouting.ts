@@ -4,6 +4,8 @@ import { getHarmonyBridge, getRuntimePlatform, isCapacitorNative } from './runti
 
 interface CapacitorAudioRouting {
   setMediaOnly(options: { enabled: boolean }): Promise<void>
+  /** iOS only. */
+  setTrackChanging(options: { changing: boolean }): Promise<void>
 }
 
 const capacitorAudioRouting = registerPlugin<CapacitorAudioRouting>('AudioRouting')
@@ -15,5 +17,8 @@ export const audioRouting: AudioRoutingPort = {
     } else if (getRuntimePlatform() === 'harmony') {
       await getHarmonyBridge()?.setMediaPlaybackPreferred?.(enabled)
     }
+  },
+  async setTrackChanging(changing) {
+    if (getRuntimePlatform() === 'ios') await capacitorAudioRouting.setTrackChanging({ changing })
   },
 }

@@ -1,4 +1,5 @@
 import Foundation
+import UIKit
 import AVFoundation
 import Capacitor
 
@@ -8,10 +9,13 @@ public final class AudioRoutingPlugin: CAPPlugin, CAPBridgedPlugin {
     public let jsName = "AudioRouting"
     public let pluginMethods: [CAPPluginMethod] = [
         CAPPluginMethod(name: "setMediaOnly", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "setTrackChanging", returnType: CAPPluginReturnPromise),
     ]
 
     private var mediaOnly = false
     private var interruptionObserver: NSObjectProtocol?
+    private var trackChangeTask = UIBackgroundTaskIdentifier.invalid
+    private var trackChangeTimeout: DispatchWorkItem?
 
     public override func load() {
         interruptionObserver = NotificationCenter.default.addObserver(
@@ -58,5 +62,34 @@ public final class AudioRoutingPlugin: CAPPlugin, CAPBridgedPlugin {
             }
             call.resolve()
         }
+    }
+
+    /// Between two tracks nothing plays, so iOS may suspend the app, and with it the loopback
+    /// server that streams the next song. A short background task covers that gap.
+    @objc public func setTrackChanging(_ call: CAPPluginCall) {
+        let changing = call.getBool("changing") ?? false
+        DispatchQueue.main.async {
+            self.endTrackChange()
+            if changing { self.beginTrackChange() }
+            call.resolve()
+        }
+    }
+
+    private func beginTrackChange() {
+        trackChangeTask = UIApplication.shared.beginBackgroundTask(withName: "zviewer.track-change") { [weak self] in
+            self?.endTrackChange()
+        }
+        // iOS allows about 30 seconds and terminates apps that overrun.
+        let timeout = DispatchWorkItem { [weak self] in self?.endTrackChange() }
+        trackChangeTimeout = timeout
+        DispatchQueue.main.asyncAfter(deadline: .now() + 25, execute: timeout)
+    }
+
+    private func endTrackChange() {
+        trackChangeTimeout?.cancel()
+        trackChangeTimeout = nil
+        guard trackChangeTask != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(trackChangeTask)
+        trackChangeTask = .invalid
     }
 }

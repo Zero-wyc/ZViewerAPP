@@ -69,7 +69,7 @@ test('public artwork URLs exclude access tokens from persisted and broadcast dat
     './serverUrl': serverResource,
     react: { useEffect() {}, useRef() {}, useState() {} },
     '@/lib/api': { getApiUrl: () => base },
-    '../platform/mediaSession': { clearSystemMedia() {}, listenSystemMedia() {}, updateSystemMedia() {} },
+    '../platform/mediaSession': { clearSystemMedia() {}, isWebKitMediaHost() {}, listenSystemMedia() {}, updateSystemMedia() {}, usesNativeMediaSession() {} },
     '../platform/runtime': { isGlobalAppearanceRuntime: () => true },
     '../upstream/modules/music/utils/neteaseImage': artwork,
     '../upstream/modules/player/services/url-proxy': { appendAuthToken: authProxy.appendAuthToken },

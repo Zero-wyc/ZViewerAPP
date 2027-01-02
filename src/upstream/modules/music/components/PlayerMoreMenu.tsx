@@ -3,7 +3,6 @@ import { Volume2 } from 'lucide-react'
 import { MusicSheet } from './MusicSheet'
 import { supportsMediaElementVolume } from '../../../../platform/mediaCapabilities'
 import type { PlayerUiTone } from '../utils/playerTone'
-import type { PlayMode } from '../types'
 
 interface PlayerMoreMenuProps {
   open: boolean
@@ -17,14 +16,9 @@ interface PlayerMoreMenuProps {
   showImmersive: boolean
   onEnterImmersive: () => void
   isHost: boolean
-  playMode: PlayMode
-  onTogglePlayMode: () => void
   songId?: number
   onAddMusicVideo: () => void
   getBiliSourceUrl: () => string | null
-  onToggleQueuePopup: () => void
-  /** Only offer controls that the current layout does not already display. */
-  showPlaybackActions: boolean
   onOpenSettings: () => void
   uiTone: PlayerUiTone
   onToggleUiTone: () => void
@@ -37,10 +31,6 @@ export function PlayerMoreMenu(p: PlayerMoreMenuProps) {
   const action = (fn: () => void) => { p.onClose(); fn() }
   return <MusicSheet open={p.open} title="更多操作" tone={p.uiTone} onClose={p.onClose}>
     <div className="music-sheet-actions">
-      {p.showPlaybackActions && <>
-        <button onClick={() => action(p.onToggleQueuePopup)}>播放队列</button>
-        <button onClick={p.onTogglePlayMode}>播放模式 · {p.playMode === 'repeat-one' ? '单曲循环' : p.playMode === 'shuffle' ? '随机播放' : p.playMode === 'order' ? '按顺序播放' : '列表循环'}{!p.isHost && '（仅房主可切换）'}</button>
-      </>}
       {p.extraActions}
       {p.songId != null && p.songId > 0 && <button onClick={() => action(p.onAddMusicVideo)}>添加背景视频</button>}
       {p.getBiliSourceUrl() && <button onClick={() => window.open(p.getBiliSourceUrl()!, '_blank', 'noopener,noreferrer')}>打开哔哩哔哩原视频</button>}

@@ -15,7 +15,6 @@ REQUIRED_SWIFT_SYMBOLS = [
     'ExternalLinksPlugin',
     'PlayerDisplayPlugin',
     'BilibiliProxyPlugin',
-    'SystemMediaSessionPlugin',
     'AudioRoutingPlugin',
     'ScreenSharePlugin',
     'EasyTierPlugin',

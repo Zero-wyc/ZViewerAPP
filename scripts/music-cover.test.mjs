@@ -84,7 +84,7 @@ test('system media artwork uses the same current native connection and follows r
     './serverUrl': resource,
     react: { useEffect() {}, useRef() {}, useState() {} },
     '@/lib/api': { getApiUrl: () => connectionUrl(base).replace(/\/$/, '') },
-    '../platform/mediaSession': { clearSystemMedia() {}, listenSystemMedia() {}, updateSystemMedia() {} },
+    '../platform/mediaSession': { clearSystemMedia() {}, isWebKitMediaHost() {}, listenSystemMedia() {}, updateSystemMedia() {}, usesNativeMediaSession() {} },
     '../platform/runtime': { isGlobalAppearanceRuntime: () => true },
     '../upstream/modules/music/utils/neteaseImage': artwork,
   })

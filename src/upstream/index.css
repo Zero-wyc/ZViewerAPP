@@ -1716,7 +1716,7 @@ body[data-no-hover-transform='true'] .zen-avatar-hover:hover {
 
 /* 播放卡入场（Player.vue .player-in）：先展开宽度（35% 处达到目标宽），
    再纵向展开至满高并淡入；0.7s 延迟 0.2s。
-   目标宽用 --lt-card-w 变量（组件容器上定义 clamp(280px,42vh,480px)）：
+   目标宽用 --lt-card-w 变量（定义在 ListenTogetherPanel 的内容容器上）：
    桌面端 42vh 落在 clamp 区间内观感不变，横屏矮窗口（手机横屏 vh≈4px）
    不会把卡片压成一条细线，超高桌面则封顶 480px */
 @keyframes player-card-in {

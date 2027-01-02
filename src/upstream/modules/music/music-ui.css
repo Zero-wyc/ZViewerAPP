@@ -817,7 +817,18 @@
 .music-app-shell [data-player-layout=portrait] .music-current-lyric { padding:6px 4px; min-height:36px; margin-top:10px; }
 .music-app-shell [data-player-layout=portrait] .music-card-lyrics .music-player-metadata { display:grid; padding-top:4px; }
 .music-app-shell [data-player-layout=portrait] .music-card-lyrics .music-player-controls { padding-top:8px; }
-.music-app-shell [data-player-layout=wide] { padding-bottom:24px; }
+.app-shell-room .music-app-shell .music-player-overlay .music-player-content[data-player-layout=wide] { padding-bottom:calc(24px + var(--app-safe-bottom,0px)); }
+/* Wide layout: the cover fills whatever the controls leave, so the card has no empty band below them. */
+.music-app-shell [data-player-layout=wide] .music-player-card-body { justify-content:space-between; gap:clamp(4px,1dvh,12px); }
+.music-app-shell [data-player-layout=wide] .music-player-artwork-region { flex:1 1 0; min-height:120px; container-type:size; }
+.music-app-shell [data-player-layout=wide] .music-player-artwork { width:100%; height:auto; }
+.music-app-shell [data-player-layout=wide] .music-player-artwork[data-square-cover=true] { width:min(100cqw,100cqh); height:min(100cqw,100cqh); }
+.music-app-shell [data-player-layout=wide] .music-player-artwork[data-square-cover=false] .music-player-cover-image { height:auto; max-height:100cqh; }
+.music-app-shell [data-player-layout=wide] .music-player-transport-row { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); justify-items:center; min-height:64px; }
+.music-app-shell [data-player-layout=wide] .music-player-transport svg { width:32px; height:32px; }
+.music-app-shell [data-player-layout=wide] .music-player-mode svg,
+.music-app-shell [data-player-layout=wide] .music-player-queue svg { width:26px; height:26px; }
+.music-app-shell [data-player-layout=wide] .music-primary-play { width:clamp(52px,7dvh,68px); height:clamp(52px,7dvh,68px); }
 .music-app-shell .music-player-artwork-region[hidden] { display:none!important; }
 .music-app-shell [data-player-layout=compact-landscape] .music-player-combined-card { width:clamp(280px,42vw,400px); }
 .music-app-shell [data-player-layout=compact-landscape] .music-player-card-body { justify-content:space-between; gap:12px; padding:8px 4px; }

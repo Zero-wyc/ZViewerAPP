@@ -17,4 +17,19 @@ export function useMusicAudioRouting(music: boolean, voiceActive: boolean) {
       void audioRouting.setMediaPlaybackPreferred(false).catch(() => {})
     }
   }, [music, voiceActive])
+
+  useEffect(() => {
+    if (!music) return
+    const set = (changing: boolean) => { void audioRouting.setTrackChanging(changing).catch(() => {}) }
+    const onEvent = (event: Event) => {
+      // The muted background video must not end the grace period of the song.
+      if (event.target instanceof HTMLAudioElement) set(event.type !== 'playing')
+    }
+    const events = ['ended', 'emptied', 'playing']
+    events.forEach(type => document.addEventListener(type, onEvent, true))
+    return () => {
+      events.forEach(type => document.removeEventListener(type, onEvent, true))
+      set(false)
+    }
+  }, [music])
 }
