@@ -4,7 +4,8 @@ import { apiFetch, clearAuthTokens, getAccessToken, getLogicalApiUrl, getRefresh
 import { useAuthStore } from '@/store/authStore'
 import { useSocket, resetSocket, recreateSocket } from '@/hooks/useSocket'
 import { useSystemSettingsStore } from '@/store/systemSettingsStore'
-import { applyServerPolicy, probeServerAddress, requestOriginalServer, selectServer, connectionUrl, readServerPolicy, saveServerPolicy, revokeServerConnection } from '../platform/serverConnection'
+import { applyServerPolicy, probeServerAddress, rebindActiveServerPolicy, requestOriginalServer, selectServer, shouldRebindLoopbackOnResume, connectionUrl, readServerPolicy, saveServerPolicy, revokeServerConnection } from '../platform/serverConnection'
+import { appLifecycle } from '../platform/lifecycle'
 import { normalizeServerUrl } from './serverUrl'
 import { listSavedServers, readSavedPassword, rememberServer, removeSavedServer, retryPendingCredentialRemovals, type SavedServer } from './savedServers'
 import { easyTier } from '../platform/easytier'
@@ -1066,6 +1067,40 @@ export function useConnectionFlow(): ConnectionFlow {
     setScreen('connect')
     navigate('/', { replace: true })
   }
+
+  useEffect(() => {
+    if (!shouldRebindLoopbackOnResume()) return
+    let disposed = false
+    let wasBackground = false
+    let removeListener: (() => void) | undefined
+    void appLifecycle.addAppStateListener((isActive) => {
+      if (disposed) return
+      if (!isActive) {
+        wasBackground = true
+        return
+      }
+      if (!wasBackground) return
+      wasBackground = false
+      if (!activeBase.current) return
+      void (async () => {
+        try {
+          const rebound = await rebindActiveServerPolicy()
+          if (!disposed && rebound && sessionRef.current) {
+            recreateSocket()
+          }
+        } catch (err) {
+          console.warn('前台恢复重绑回环通道失败', err)
+        }
+      })()
+    }).then((remove) => {
+      if (disposed) remove()
+      else removeListener = remove
+    }).catch(() => {})
+    return () => {
+      disposed = true
+      removeListener?.()
+    }
+  }, [])
 
   const canCreateRoom = Boolean(session && session.user.role !== 'guest' && (session.user.role === 'root' || session.user.role === 'admin' || publicSettings.roomCreationMode === 'all-users'))
 

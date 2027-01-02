@@ -277,3 +277,27 @@ test('sanitizeDiagnosticText redacts tokens, passwords, secrets, cookies and ICE
   }
   assert.match(clean, /nas\.example\/api\/stream\?token=\[redacted\]&x=1/)
 })
+
+test('rebindActiveServerPolicy refreshes the active loopback channel and clears after revoke', async () => {
+  const configured = []
+  let port = 19100
+  const conn = await loadServerConnection('ios', {
+    configure: async opts => {
+      configured.push(opts)
+      port += 1
+      return { url: opts.url ? `http://127.0.0.1:${port}/chan` : '' }
+    },
+    probe: async () => ({ ok: true, code: 'response', status: 200 }),
+    requestOriginalServer: async () => ({ status: 200, body: '{}' }),
+  })
+  assert.equal(conn.shouldRebindLoopbackOnResume(), true)
+  assert.equal(await conn.rebindActiveServerPolicy(), false)
+
+  await conn.applyServerPolicy('https://nas.example', true)
+  assert.equal(await conn.rebindActiveServerPolicy(), true)
+  assert.equal(configured.length, 2)
+  assert.deepEqual({ ...configured[1] }, { url: 'https://nas.example', allowUntrustedCertificate: true })
+
+  await conn.revokeServerConnection('https://nas.example')
+  assert.equal(await conn.rebindActiveServerPolicy(), false)
+})

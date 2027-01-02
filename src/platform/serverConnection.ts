@@ -38,6 +38,11 @@ export function saveServerPolicy(raw: string, allow: boolean) {
 }
 let generation = 0
 let policyQueue: Promise<void> = Promise.resolve()
+let activePolicy: { url: string; allow: boolean; logicalUrl: string } | null = null
+
+export function shouldRebindLoopbackOnResume(): boolean {
+  return getRuntimePlatform() === 'ios'
+}
 
 function abortSelection(): DOMException {
   return new DOMException('服务器选择已取消', 'AbortError')
@@ -57,11 +62,28 @@ export function applyServerPolicy(url: string, allow: boolean, logicalUrl = url)
       })()
       : allow ? (() => { throw new Error('此环境不支持证书例外，请在客户端连接') })() : { url }
     if (current !== generation) throw abortSelection()
-    if (url) bindConnectionTransport(logicalUrl, result.url, url)
-    else clearConnectionTransport()
+    if (url) {
+      activePolicy = { url, allow, logicalUrl }
+      bindConnectionTransport(logicalUrl, result.url, url)
+    } else {
+      activePolicy = null
+      clearConnectionTransport()
+    }
   })
   policyQueue = task.catch(() => {})
   return task
+}
+
+/**
+ * Re-creates the native loopback channel for the currently active logical server.
+ * Used when iOS resumes from background suspension and the previous loopback port
+ * may have been reclaimed by the OS.
+ */
+export async function rebindActiveServerPolicy(): Promise<boolean> {
+  const current = activePolicy
+  if (!current || !current.url) return false
+  await applyServerPolicy(current.url, current.allow, current.logicalUrl)
+  return true
 }
 
 async function probe(url: string, signal: AbortSignal, allow: boolean): Promise<ServerProbe> {

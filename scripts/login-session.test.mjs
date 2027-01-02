@@ -169,6 +169,9 @@ async function appHost(storedSession, options = {}) {
       return target
     },
     applyServerPolicy: applyPolicy,
+    rebindActiveServerPolicy: async () => false,
+    shouldRebindLoopbackOnResume: () => false,
+    appLifecycle: { addBackListener: async () => () => {}, minimize: async () => {}, addAppStateListener: async () => () => {}, getActiveState: async () => true },
     connectionUrl: options.connectionUrl ?? nativeUrl,
     requestOriginalServer: (base, path, _allow, init = {}) => {
       const headers = init.headers ? { ...init.headers, Authorization: init.headers.authorization ?? init.headers.Authorization } : init.headers
