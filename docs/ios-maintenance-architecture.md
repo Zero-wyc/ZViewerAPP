@@ -8,10 +8,10 @@
 | --- | --- |
 | 分支与起点 | `dev/ios`，基于 `dev/miuix-ui`（`3b9890f`，已含 2.8.0 `dbe080b` 与服务端 v5.6.3 对齐 `48da4b3`） |
 | 当前阶段 | **阶段 0–5（第一版全部功能代码与模拟器冒烟）已完成**；阶段 6（主动共享屏幕，需 Xcode 27 / iOS 27 SDK）按计划留待后续版本 |
-| 应用元数据 | `com.zviewer.mobile`，`2.8.0` / build `280`，最低系统 `iOS / iPadOS 26.0`，设备族 `1,2`（iPhone + iPad），设备包仅 ARM64 |
+| 应用元数据 | `com.zviewer.mobile`，`2.8.1` / build `281`，最低系统 `iOS / iPadOS 26.0`，设备族 `1,2`（iPhone + iPad），设备包仅 ARM64 |
 | 工程形态 | Capacitor `8.5.2` + SPM（`ZV-iOS/`）+ WKWebView，直接加载仓库根目录构建的 `dist/` 共享 Miuix 界面 |
 | 原生依赖 | Go 静态库 `Bilicore.xcframework`（`scripts/build-bilicore.mjs --target=ios`）；Rust EasyTier 动态库 `ZVMesh.xcframework`（`scripts/build-easytier-ios.sh`，LGPL-3.0 可替换，随包附 `EasyTier-LGPL-3.0.txt` 与 `EasyTier-GPL-3.0.txt`） |
-| 未签名 IPA | 已构建 `release/ZViewer-iOS-2.8.0-unsigned.ipa`（`47,804,639` 字节，ARM64 设备包，离线检查通过）；仅本地产出供用户重签真机核验，尚未发布 Release |
+| 未签名 IPA | 已构建 `release/ZViewer-iOS-2.8.1-unsigned.ipa`（`47,798,427` 字节，ARM64 设备包，离线检查通过）；仅本地产出供用户重签真机核验，尚未发布 Release |
 | 真机验证 | **未验证**（所有功能目前仅含本机单测、Rust/Go 单测与 iOS 26.5 模拟器冒烟证据；详见下方“真机核验清单”） |
 
 ### 原生插件总览（`ZV-iOS/App/App/Plugins/`）
@@ -46,6 +46,8 @@
 | Xcode / SDK | Xcode `26.5`（`17F42`），`iPhoneSimulator26.5.sdk` |
 | 工具链 | Node `v24.18.0`、Go `1.26.8`、Rust `1.95.0`（含 `aarch64-apple-ios` / `x86_64-apple-ios`）、`protoc 29.3` |
 | 宿主机共享挂载 | `~/ReimsWindowsDrives/E/codex-build/ZViewer/ZViewer-client`（只读 WebDAV，直接读取 Windows 仓库最新代码）；`~/ReimsShareMount`（可读写 WebDAV，用于回传 IPA 等构建产物）；Mac 本地 APFS 工作目录 `~/work/ZViewer-client` |
+
+**不要直接从只读共享挂载同步刚改过的源码**：2027-01-02 用 `rsync` 复制时，挂载返回了过期的文件大小，文件末尾被补了空字节，导致编译失败。改用 `git ls-files` 列表打成 `tar.gz`，经 SFTP 上传后解压。
 
 ### 已解决的工程工具链细节
 
@@ -92,7 +94,8 @@
 - **2027-01-02（锁屏信息、后台切歌与横屏播放卡）**：用户真机反馈锁屏只显示“ZViewer”和 ±10 秒、后台不能切下一首、横屏左侧播放卡空白多。
   - **修复**：删除不生效的 `SystemMediaSessionPlugin.swift`，改走 `navigator.mediaSession`；新增 `AudioRouting.setTrackChanging`；横屏播放卡补上播放模式和播放队列按钮，封面占满控件以外的高度，音量滑条在不能改音量的设备上隐藏。
   - **验证**：iPad Pro 11-inch (M5) / iOS 26.5 模拟器中，用正式 Swift 壳加只含正式 hook 的测试页，系统日志确认歌名、歌词行、400×400 封面已写入，可用命令为 `NextTrack` / `PreviousTrack`，不再有 `SkipForward` / `SkipBackward`；切到后台连续自动切歌正常，下一首延迟 15 秒也能续播。播放卡用真实组件在 1389×970、1133×744、1280×800、1376×1032、800×700、1000×540 量过，无溢出。
-  - **未验证**：真机锁屏显示、点按切歌按钮、真机后台挂起时的续播。本次没有重新构建设备 IPA。
+  - **未验证**：真机锁屏显示、点按切歌按钮、真机后台挂起时的续播。
+  - **产物**：按用户要求把版本号改为 `2.8.1` / `281`（三端源码一致，安卓和鸿蒙未构建、未发布），构建 `release/ZViewer-iOS-2.8.1-unsigned.ipa`（`47,798,427` 字节，SHA-256：`8001523cf9ae5cb33cb5168ead137ad43b69606551f8d746666b50e695c065dc`，仅构建时计算一次），`inspect-unsigned-ipa.py` 通过；真机验证状态：**待用户重新侧载核验**。
 - **2027-01-02（真机黑屏根因修复）**：上一版在用户 iPad 上仍然黑屏，看门狗显示“页面未完成渲染（url=(nil)）”。
   - **根因**：`Bilicore` 是 Go 静态库，Go 在 iOS arm64 启动时把当前目录改为 `…/App.app`。Capacitor 的 `CapacitorRouter` 用 `URL(fileURLWithPath: "")` 判断首页空路径的扩展名，结果得到 `app`，于是去读 `public` 目录而不是 `index.html`，导航在临时阶段失败。上游同类报告见 ionic-team/capacitor#7844、#6974，修复 PR #7831 未合并。下一条记录中的 SceneDelegate、透明度和 `ZVMesh` 延迟加载改动没有解决这个黑屏。
   - **修复**：`ZViewerBridgeViewController` 覆盖 `router()`，改用只按字符串判断扩展名的 `ZViewerRouter`；`test:packaging` 新增对应断言。
