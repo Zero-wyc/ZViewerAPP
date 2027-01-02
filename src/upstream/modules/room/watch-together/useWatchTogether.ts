@@ -628,7 +628,7 @@ export function useWatchTogether({
           isPlaying: shouldPlay,
           playbackRate: getRoomPlaybackRate(resolved.isLive),
           epId: resolved.epId, seasonId: resolved.seasonId, seasonTitle: resolved.seasonTitle, preview: resolved.preview,
-          duration: resolved.duration, cid: resolved.cid,
+          duration: resolved.duration, cid: resolved.cid ?? state.cid,
           sourceUrl: resolved.sourceUrl,
           audioUrl: resolved.audioUrl,
           videoCodec: resolved.videoCodec,

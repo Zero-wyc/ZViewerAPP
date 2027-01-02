@@ -228,9 +228,12 @@ export async function resolveBilibili(bvid: string, requestedCid: number, reques
     info = view.data;
   }
   const pages = info.pages || [];
-  const cid = requestedCid > 0 ? requestedCid : !pgcData && requestedPage > 0 ? pages.find((item: VideoPage) => item.page === requestedPage)?.cid || info.cid : info.cid;
+  // 与安卓 selectUgcTarget 一致：cid 命中优先；cid 缺失或已失效时按 page 定位，不回落到第 1 P
+  const matched = requestedCid > 0 ? pages.find((item: VideoPage) => item.cid === requestedCid) : undefined;
+  const byPage = !matched && !pgcData && requestedPage > 0 && pages.length > 0 ? pages[Math.min(requestedPage, pages.length) - 1] : undefined;
+  if (requestedCid > 0 && !matched && !byPage) throw new Error('分集不属于该视频');
+  const cid = matched?.cid || byPage?.cid || info.cid;
   const page = pages.find((item: VideoPage) => item.cid === cid) || pages[0];
-  if (requestedCid > 0 && !pages.some((item: VideoPage) => item.cid === requestedCid)) throw new Error('分集不属于该视频');
   const pgc = !!pgcData;
   const vip = vipStatus > 0;
   // Prefer the regular AVC 1080P track on phones. The high-bitrate VIP track

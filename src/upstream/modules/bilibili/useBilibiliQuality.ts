@@ -1,3 +1,4 @@
+import { resolveMovieTargetCid, resolveMovieTargetPage } from './resolve-target'
 import { useCallback, useMemo, useState } from 'react'
 import type { RefObject, MutableRefObject } from 'react'
 import { resolveBilibiliLive, resolveBilibiliWithOptions } from './bilibiliApi'
@@ -151,6 +152,8 @@ export function useBilibiliQuality(ctx: BilibiliQualityContext) {
           resolved = mapBilibiliLiveSource(live)
         } else {
           const parsePrefs = getBilibiliParseOptions(movie.id)
+          const targetPage = resolveMovieTargetPage(movie)
+          const targetCid = resolveMovieTargetCid(movie)
           // cliOnly（仅允许CLI模式）：解析前强制校验 CLI 已连接——CLI 未连接
           // 时服务器解析会产出裸 CDN URL，挂载后媒体流无法经本机 CLI（违反
           // cliOnly 零媒体转发语义），直接报错阻止切换
@@ -174,7 +177,8 @@ export function useBilibiliQuality(ctx: BilibiliQualityContext) {
                 preferMp4: false,
                 forceDash: true,
                 movieId: movie.id,
-                page: movie.currentPage,
+                page: targetPage,
+                cid: targetCid,
                 cliHost: true,
                 skipCdnCheck: true,
               }
@@ -187,7 +191,7 @@ export function useBilibiliQuality(ctx: BilibiliQualityContext) {
               resolved = await resolveBangumiViaCli(
                 proxyUrl,
                 bangumiId.epId,
-                movie.cid,
+                targetCid,
                 qn,
                 false,
                 true,
@@ -195,18 +199,18 @@ export function useBilibiliQuality(ctx: BilibiliQualityContext) {
               )
             } else {
               const bvid = extractBvid(movie.url)
-              if (bvid && movie.cid) {
+              if (bvid) {
                 resolved = await resolveBilibiliViaCli(
                   proxyUrl,
                   bvid,
-                  movie.cid,
+                  targetCid,
                   qn,
                   false,
                   true,
-                  { signal: undefined, page: movie.currentPage }
+                  { signal: undefined, page: targetPage }
                 )
               } else {
-                throw new Error('无法提取 BV 号或 cid，无法使用 CLI 代理')
+                throw new Error('无法提取 BV 号，无法使用 CLI 代理')
               }
             }
           } else {
@@ -222,7 +226,8 @@ export function useBilibiliQuality(ctx: BilibiliQualityContext) {
                 preferMp4: getEffectivePreferMp4(movie.id),
                 movieId: movie.id,
                 // 多 P 视频：按当前分 P 解析（movie.url 不含分 P 信息）
-                page: movie.currentPage,
+                page: targetPage,
+                cid: targetCid,
               }
             )
           }

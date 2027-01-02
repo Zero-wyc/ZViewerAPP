@@ -33,6 +33,7 @@ const SOURCE_LABELS: Record<DanmakuSource, string> = {
   'bilibili-bangumi': 'B站番剧',
   bahamut: '巴哈',
   dandanplay: '弹弹',
+  anich: 'AniCh',
   local: '本地',
 }
 

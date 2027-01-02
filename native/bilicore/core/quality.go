@@ -140,23 +140,14 @@ func ResolveMobile(ctx context.Context, opts ResolveOptions) (*ResolveResult, er
 			return nil, err
 		}
 	}
-	cid := opts.Cid
+	requestedCid, requestedPage := opts.Cid, opts.Page
 	if pgc != nil {
-		cid = info.Cid
+		requestedCid, requestedPage = info.Cid, 0
 	}
-	currentPage := 1
+	cid, currentPage := selectUgcTarget(info, requestedCid, requestedPage)
 	pages := []ResolvePageInfo{}
 	for _, p := range info.Pages {
 		pages = append(pages, ResolvePageInfo{Page: p.Page, Cid: p.Cid, Part: p.Part, Duration: p.Duration, EpID: p.EpID, Badge: p.Badge})
-		if cid == 0 && (opts.Page == p.Page || opts.Page == 0 && p.Page == 1) {
-			cid = p.Cid
-		}
-		if p.Cid == cid {
-			currentPage = p.Page
-		}
-	}
-	if cid == 0 {
-		cid = info.Cid
 	}
 	foundCid := false
 	for _, p := range info.Pages {

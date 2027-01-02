@@ -24,7 +24,6 @@ export interface SystemSettings {
   roomPermissionMatrix: PermissionMatrix | null
   /** 初始音乐音量百分比；本地有效偏好优先。 */
   roomDefaultMusicVolume: number
-  betaFeaturesEnabled: boolean
   /** 禁用服务器端 DASH 模式，强制 MP4（仅服务器端，不影响 CLI） */
   dashDisabled: boolean
   /** 添加 B站影片时的默认解析模式（未显式配置解析偏好的影片的运行时兜底） */
@@ -53,7 +52,7 @@ interface SystemSettingsState extends SystemSettings {
   loading: boolean
   fetched: boolean
   /**
-   * 拉取公开设置（无需鉴权）：仅包含 registrationMode / roomCreationMode / betaFeaturesEnabled。
+   * 拉取公开设置（无需鉴权）：仅包含 registrationMode / roomCreationMode 等公开项。
    * App 启动时调用，用于 HomePage 决定是否显示「开始共享」按钮。
    */
   fetchSettings: () => Promise<void>
@@ -72,7 +71,6 @@ const DEFAULT_SETTINGS: SystemSettings = {
   roomCreationMode: 'admin-only',
   roomPermissionMatrix: null,
   roomDefaultMusicVolume: 50,
-  betaFeaturesEnabled: false,
   dashDisabled: false,
   bilibiliDefaultParseMode: 'mp4',
   bilibiliPgcDefaultMode: 'mp4',

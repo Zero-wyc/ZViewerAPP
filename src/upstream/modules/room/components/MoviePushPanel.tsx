@@ -24,6 +24,7 @@ import { useRoomStore, type HghubSourceMeta } from '@/store/roomStore'
 import { AniSubsSelector } from '@/modules/anisubs/AniSubsSelector'
 import type { AniSubsEpisode } from '@/modules/anisubs'
 import { KazumiSelector } from '@/modules/kazumi/KazumiSelector'
+import { AnichSelector } from '@/modules/anich/AnichSelector'
 import {
   resolveBilibili,
   resolveFTP,
@@ -100,6 +101,7 @@ type SearchSource =
   | 'crawler'
   | 'anime'
   | 'kazumi'
+  | 'anich'
   | 'cms'
   | 'hghub'
   // Twitch 直播与往期直播：频道链接一步解析入库（无清晰度中间态）
@@ -108,22 +110,13 @@ type SearchSource =
 type FileSource = MountType | 'server-files'
 type SourceType = SearchSource | FileSource | LinkSource
 
-// Twitch 直播与服务端 v5.4.3 一致按 Beta 功能门控（国内需域前置直连，稳定性仍在观察）
-const BETA_ONLY_OPTIONS = new Set(['anime', 'kazumi', 'cms', 'hghub', 'twitch', 'crawler'] as SearchSource[])
-
-const CRAWL_GROUP_SOURCES = new Set<string>([
-  'crawler',
-  'anime',
-  'kazumi',
-  'cms',
-  'hghub',
-])
-
+// 服务端 v5.6.2 取消了 Beta 开关，管理页不再提供入口，所以这里全部直接显示
 const SEARCH_SOURCES: { value: SearchSource; label: string; sub?: string }[] = [
   { value: 'bilibili', label: '哔哩哔哩' },
   { value: 'crawler', label: '全网搜片', sub: '按房间可用的站点规则搜索' },
   { value: 'anime', label: 'AniSubs 番剧源' },
   { value: 'kazumi', label: 'Kazumi 番剧源' },
+  { value: 'anich', label: 'AniCh 番剧源' },
   { value: 'cms', label: 'TVBox 采集源' },
   { value: 'hghub', label: 'HGhub 插件源' },
   { value: 'twitch', label: 'Twitch 直播' },
@@ -203,7 +196,7 @@ export function MoviePushPanel({ isHost, open, onClose }: MoviePushPanelProps) {
   const { showFullNames } = useFullMediaNames()
   const { episodeViewMode } = useEpisodeViewMode()
   const userRole = useAuthStore((state) => state.user?.role)
-  const { betaFeaturesEnabled, fetchSettings } = useSystemSettingsStore()
+  const fetchSettings = useSystemSettingsStore((state) => state.fetchSettings)
   const addMovieStore = useRoomStore((state) => state.addMovie)
   const fetchMovies = useRoomStore((state) => state.fetchMovies)
 
@@ -213,8 +206,8 @@ export function MoviePushPanel({ isHost, open, onClose }: MoviePushPanelProps) {
   const [search, setSearch] = useState<SearchSource | null>(null)
   const [page, setPage] = useState<FileSource | null>(null)
   const [linkChoice, setLinkChoice] = useState<LinkSource | 'auto'>('auto')
-  const detectedLink = detectLinkSource(url, betaFeaturesEnabled)
-  const linkSource: LinkSource = linkChoice === 'auto' || (linkChoice === 'twitch' && !betaFeaturesEnabled) ? detectedLink : linkChoice
+  const detectedLink = detectLinkSource(url)
+  const linkSource: LinkSource = linkChoice === 'auto' ? detectedLink : linkChoice
   const sourceType: SourceType = search ?? page ?? linkSource
   const [loading, setLoading] = useState(false)
   const [qualityLoading, setQualityLoading] = useState(false)
@@ -237,7 +230,7 @@ export function MoviePushPanel({ isHost, open, onClose }: MoviePushPanelProps) {
         ...payload,
         sourceMountId: ['webdav', 'ftp', 'openlist', 'emby', 'jellyfin'].includes(payload.source ?? '') ? (payload.sourceMountId ?? selectedMountRef.current) : undefined,
         directLink: payload.source === 'mp4' ? true : payload.directLink,
-        serverProxy: ['anime', 'kazumi', 'cms', 'hghub'].includes(payload.source || '') ? serverProxy : payload.serverProxy,
+        serverProxy: ['anime', 'kazumi', 'anich', 'cms', 'hghub'].includes(payload.source || '') ? serverProxy : payload.serverProxy,
         // Twitch 只有 HLS（H.264/AAC），由 hls.js 原生播放，不进浏览器转码管线
         playsvideoEnabled:
           payload.source === 'bilibili' ? true : payload.source === 'twitch' ? false : playsvideoEnabled,
@@ -326,17 +319,6 @@ export function MoviePushPanel({ isHost, open, onClose }: MoviePushPanelProps) {
       setMountForm(null)
     }
   }, [open, fetchSettings])
-
-  useEffect(() => {
-    if (
-      !betaFeaturesEnabled &&
-      (CRAWL_GROUP_SOURCES.has(sourceType) || sourceType === 'twitch')
-    ) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect -- 仅在 betaFeaturesEnabled 切换时回退一次，非每次渲染触发
-      setSearch(null)
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [betaFeaturesEnabled])
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- sourceType 变化时重置状态
@@ -491,7 +473,7 @@ export function MoviePushPanel({ isHost, open, onClose }: MoviePushPanelProps) {
 
   const handleSelectAnimeEpisodes = useCallback(
     async (
-      kind: 'anime' | 'kazumi' | 'cms' | 'hghub',
+      kind: 'anime' | 'kazumi' | 'anich' | 'cms' | 'hghub',
       items: { sourceId: string; episode: AniSubsEpisode; title: string }[]
     ): Promise<string[]> => {
       if (!isHost || !roomId) {
@@ -530,6 +512,11 @@ export function MoviePushPanel({ isHost, open, onClose }: MoviePushPanelProps) {
                 sourceMeta: { sourceId: item.sourceId, vodId: String(params.vodId), vodTitle: item.title,
                   playFromIndex: Number(params.playFromIndex), episodeIndex: Number(params.episodeIndex), episodeTitle: item.episode.title },
               })
+            } else if (kind === 'anich') {
+              // 播放时按元数据解析；弹幕也等真正播放时再挂，避免盖到正在放的影片上
+              await addMovie(roomId, { url: 'anich://' + item.sourceId + '/' + item.episode.id,
+                title: item.title, source: 'anich',
+                sourceMeta: { kind: 'anich', sourceId: item.sourceId, episode: item.episode, originalTitle: item.title } })
             } else {
               await addMovie(roomId, { url: 'kazumi://' + item.sourceId + '/' + item.episode.id,
                 title: item.title, source: 'kazumi',
@@ -1302,7 +1289,8 @@ export function MoviePushPanel({ isHost, open, onClose }: MoviePushPanelProps) {
             targetPage.cid,
             resolvedMovie.currentQn,
             false,
-            true
+            true,
+            { page }
           )
           resolvedViaCliRef.current = true
         } catch (cliErr) {
@@ -1587,7 +1575,6 @@ export function MoviePushPanel({ isHost, open, onClose }: MoviePushPanelProps) {
   const progress = resolveProgress && (
     <div className="md-progress" role="status"><Spinner />{resolveProgress}</div>
   )
-  const searchSources = SEARCH_SOURCES.filter((item) => betaFeaturesEnabled || !BETA_ONLY_OPTIONS.has(item.value))
   const transcodeRow = (sub: string) => (
     <SwitchRow title="浏览器转码" sub={sub} checked={playsvideoEnabled} disabled={!isHost} onChange={(event) => setPlaysvideoEnabled(event.target.checked)} />
   )
@@ -1653,7 +1640,7 @@ export function MoviePushPanel({ isHost, open, onClose }: MoviePushPanelProps) {
       <SearchBar
         icon="link"
         value={url}
-        placeholder={betaFeaturesEnabled ? '链接、BV 号、Twitch 频道' : '视频链接或 BV 号'}
+        placeholder="链接、BV 号、Twitch 频道"
         action={linkSource === 'bilibili' ? '解析' : '添加'}
         busy={busy && !search}
         disabled={!isHost || !url.trim()}
@@ -1673,7 +1660,7 @@ export function MoviePushPanel({ isHost, open, onClose }: MoviePushPanelProps) {
             options={[
               { value: 'auto', label: `自动，${LINK_LABELS[detectedLink]}` },
               { value: 'bilibili', label: '哔哩哔哩' },
-              ...(betaFeaturesEnabled ? [{ value: 'twitch' as const, label: 'Twitch' }] : []),
+              { value: 'twitch', label: 'Twitch' },
               { value: 'mp4', label: '视频直链' },
             ]}
             onPick={setLinkChoice}
@@ -1684,11 +1671,10 @@ export function MoviePushPanel({ isHost, open, onClose }: MoviePushPanelProps) {
 
       <SmallTitle>搜索</SmallTitle>
       <Card>
-        {searchSources.map((item) => (
+        {SEARCH_SOURCES.map((item) => (
           <Row key={item.value} title={item.label} sub={item.sub} arrow disabled={!isHost || busy} onClick={() => setSearch(item.value)} />
         ))}
       </Card>
-      {!betaFeaturesEnabled && <Note>全网搜片、番剧源、采集源、插件源和 Twitch 需要管理员在服务端开启测试功能。</Note>}
 
       <SmallTitle>文件</SmallTitle>
       <Card>
@@ -1701,15 +1687,13 @@ export function MoviePushPanel({ isHost, open, onClose }: MoviePushPanelProps) {
 
       <SmallTitle>添加时的选项</SmallTitle>
       <Card>
-        {betaFeaturesEnabled && (
-          <SwitchRow
-            title="服务器中转"
-            sub="用于番剧源、采集源和插件源。带防盗链的源要打开才能播放，会占用服务器流量"
-            checked={serverProxy}
-            disabled={!isHost}
-            onChange={(event) => setServerProxy(event.target.checked)}
-          />
-        )}
+        <SwitchRow
+          title="服务器中转"
+          sub="用于番剧源、采集源和插件源。带防盗链的源要打开才能播放，会占用服务器流量"
+          checked={serverProxy}
+          disabled={!isHost}
+          onChange={(event) => setServerProxy(event.target.checked)}
+        />
         {transcodeRow('MKV、DTS 等格式在本机转码播放；关闭时不兼容的音轨会没有声音。不影响哔哩哔哩、Twitch')}
       </Card>
 
@@ -1879,6 +1863,15 @@ export function MoviePushPanel({ isHost, open, onClose }: MoviePushPanelProps) {
         onOpenChange={closeSearch}
         onSelectEpisodes={(items) =>
           handleSelectAnimeEpisodes('kazumi', items)
+        }
+        disabled={!isHost || loading}
+        status={resolveProgress}
+      />
+      <AnichSelector
+        open={search === 'anich'}
+        onOpenChange={closeSearch}
+        onSelectEpisodes={(items) =>
+          handleSelectAnimeEpisodes('anich', items)
         }
         disabled={!isHost || loading}
         status={resolveProgress}

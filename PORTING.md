@@ -89,6 +89,7 @@ Client-only edits inside `src/upstream/` must be kept when syncing upstream:
 | `modules/room/watch-together/DanmakuTrackCard.tsx`, `RealtimeDanmakuCard.tsx`, `modules/room/components/MovieListPanel.tsx`, `RoomInfoPanel.tsx`, `MovieRuntimeSettings.tsx`, `TwitchRouteSettings.tsx`, `BilibiliParseSettings.tsx`, `BilibiliLiveSettings.tsx` | JSX rebuilt; `RoomInfoPanel` saves the password and the viewer limit separately |
 | `modules/room/components/MoviePushPanel.tsx` | Renders its own sheet (`open`, `onClose`); the source list, link box, mount pages and account row are new JSX. Resolve, quality, part and submit handlers are unchanged. The source is derived from the open page instead of a dropdown |
 | `modules/room/components/BiliSearchModal.tsx`, `TwitchSearchModal.tsx`, `CrawlerSearchModal.tsx`, `modules/room/watch-together/DanmakuSearchModal.tsx` | JSX rebuilt; failures are shown in the page with a retry instead of a toast only |
+| `modules/anich/*` | Uses the client `AnimeSourceBrowser`; relative proxy URLs; a version hint for older servers; danmaku is attached by `useAutoAnichDanmaku.ts` when playback starts, not when the episode is added |
 | `modules/room/components/AnimeSourceBrowser.tsx`, `modules/emby/EmbyBrowser.tsx`, `modules/jellyfin/JellyfinBrowser.tsx` | One column, no parent pane and no separate multi-select mode; `status`, `sourceError` and `onRetrySource` props |
 | `modules/mounts/*`, `modules/server-files/ServerFilesBrowser.tsx`, `modules/webdav/WebDAVBrowser.tsx`, `modules/openlist/OpenListBrowser.tsx`, `modules/ftp/FTPBrowser.tsx` | Shared `FileSheet`; `MountManager` is a sheet opened from the add-movie panel; Jellyfin gets the API key and direct-play fields; a blank password on edit keeps the saved one |
 | `components/EpisodeCard.css` | Client colours and sizes |
@@ -111,6 +112,11 @@ uncompressed and `Index.ets` serves it straight from rawfile.
 `lucide-react` is an alias (vite.config.ts, tsconfig.app.json) for
 `src/mobile/miuix/lucide.tsx`, which draws the same names with Material Symbols.
 When upstream imports a new icon name, add one line there.
+
+Upstream `modules/anime-browser`, `modules/movie-source/resolver.ts` and
+`modules/danmaku/components` live in `modules/room/components`,
+`modules/room/watch-together/movie-source-resolver.ts` and
+`modules/room/watch-together` here.
 
 ## Change workflow
 

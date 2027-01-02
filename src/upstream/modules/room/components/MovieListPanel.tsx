@@ -1,3 +1,4 @@
+import { resolveMovieTargetCid, resolveMovieTargetPage } from '@/modules/bilibili/resolve-target'
 import { beginMediaLibraryChange } from '@/modules/emby/mediaLibraryOperation'
 import { getEmbyApiMovieSource, resolveEmby } from '@/modules/emby/embyApi'
 import { getEmbyMediaSourceId, embyPlaybackUpdate } from '@/modules/emby/playbackMode'
@@ -76,6 +77,11 @@ const SOURCE_LABELS: Record<string, string> = {
   smb: 'SMB',
   emby: 'Emby',
   jellyfin: 'Jellyfin',
+  anime: 'AniSubs',
+  kazumi: 'Kazumi',
+  anich: 'AniCh',
+  cms: '采集源',
+  hghub: 'HGhub',
   twitch: 'Twitch',
 }
 
@@ -396,6 +402,9 @@ export function MovieListPanel({
     setQualityLoadingId(movie.id)
     try {
       const parsePrefs = getBilibiliParseOptions(movie.id)
+      // 切档保持当前分 P：cid 已失效时按 page 定位
+      const currentPart = resolveMovieTargetPage(movie)
+      const currentCid = resolveMovieTargetCid(movie)
       // cliOnly 时强制走 CLI 解析分支（CLI 未连接已在上方拦截）
       const proxyUrl =
         parsePrefs.cliEnabled || movie.cliOnly === true
@@ -408,7 +417,8 @@ export function MovieListPanel({
           preferMp4: false,
           forceDash: true,
           movieId: movie.id,
-          page: movie.currentPage,
+          page: currentPart,
+          cid: currentCid,
           cliHost: true,
           skipCdnCheck: true,
           signal: controller.signal,
@@ -422,7 +432,7 @@ export function MovieListPanel({
           resolved = await resolveBangumiViaCli(
             proxyUrl,
             bangumiId.epId,
-            movie.cid,
+            currentCid,
             qn,
             false,
             true,
@@ -430,18 +440,18 @@ export function MovieListPanel({
           )
         } else {
           const bvid = extractBvid(movie.url)
-          if (bvid && movie.cid) {
+          if (bvid) {
             resolved = await resolveBilibiliViaCli(
               proxyUrl,
               bvid,
-              movie.cid,
+              currentCid,
               qn,
               false,
               true,
-              { signal: controller.signal, page: movie.currentPage }
+              { signal: controller.signal, page: currentPart }
             )
           } else {
-            throw new Error('无法提取 BV 号或 cid，无法使用 CLI 代理')
+            throw new Error('无法提取 BV 号，无法使用 CLI 代理')
           }
         }
       } else {
@@ -451,7 +461,8 @@ export function MovieListPanel({
         resolved = await resolveBilibiliWithOptions(movie.url, qn, undefined, {
           preferMp4: getEffectivePreferMp4(movie.id),
           movieId: movie.id,
-          page: movie.currentPage,
+          page: currentPart,
+          cid: currentCid,
           signal: controller.signal,
         })
       }
@@ -502,12 +513,10 @@ export function MovieListPanel({
 
     // PGC（番剧 ep/ss 链接）按 epId 走 CLI 番剧解析分支
     const bangumiId = extractBangumiId(movie.url)
-    if (!bangumiId?.epId) {
-      const bvid = extractBvid(movie.url)
-      if (!bvid || !movie.cid) {
-        message.error('无法解析该 B站 影片')
-        return
-      }
+    const bvid = extractBvid(movie.url)
+    if (!bangumiId?.epId && !bvid) {
+      message.error('无法解析该 B站 影片')
+      return
     }
 
     const operation = ++operationSeq.current
@@ -520,18 +529,19 @@ export function MovieListPanel({
         ? await resolveBangumiViaCli(
             proxyUrl,
             bangumiId.epId,
-            movie.cid,
+            resolveMovieTargetCid(movie),
             qn,
             false,
             true
           )
         : await resolveBilibiliViaCli(
             proxyUrl,
-            extractBvid(movie.url)!,
-            movie.cid,
+            bvid!,
+            resolveMovieTargetCid(movie),
             qn,
             false,
-            true
+            true,
+            { page: resolveMovieTargetPage(movie) }
           )
       if (!current()) return
       setViewerCliResolvedSource({ movieId: movie.id, sessionVersion: session, resolved })
@@ -711,6 +721,7 @@ export function MovieListPanel({
             preferMp4: getEffectivePreferMp4(movie.id),
             movieId: movie.id,
             page,
+            cid: targetPage?.cid,
             signal: controller.signal,
           }
         )

@@ -59,6 +59,11 @@ export interface CrawlerSourceMeta {
   quality?: string
 }
 
+/** AniCh 源元数据：播放时按 playbackParams 里的番剧 id 和集数重新解析线路 */
+export interface AnichSourceMeta extends AniSubsSourceMeta {
+  kind: 'anich'
+}
+
 /** HPP 插件条目需要带上插件与分集身份重新取流。 */
 export interface HghubSourceMeta {
   kind: 'hghub'
@@ -70,9 +75,9 @@ export interface HghubSourceMeta {
   originalTitle?: string
 }
 
-/** 影片元数据联合类型（ani-subs（含 Kazumi）/ CMS / HGhub / 爬虫引擎） */
+/** 影片元数据联合类型（ani-subs（含 Kazumi）/ AniCh / CMS / HGhub / 爬虫引擎） */
 export type MovieSourceMeta =
-  AniSubsSourceMeta | CmsSourceMeta | CrawlerSourceMeta | HghubSourceMeta
+  AniSubsSourceMeta | AnichSourceMeta | CmsSourceMeta | CrawlerSourceMeta | HghubSourceMeta
 
 function jsonHeaders(): Record<string, string> {
   return { 'Content-Type': 'application/json' }

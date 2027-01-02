@@ -412,10 +412,7 @@ test('a pasted link picks the right add flow', async () => {
     twitch: ['https://www.twitch.tv/harbor', 'twitch.tv/harbor', 'https://www.twitch.tv/videos/1001', 'harbor_live'],
     mp4: ['https://example.com/a.mp4', 'http://192.168.1.2/live.m3u8', '/api/files/a.mkv', 'example.com/a.webm?x=1', 'https://notbilibili.com.example.org/a', 'https://example.com/?next=twitch.tv.evil'],
   }
-  for (const [source, inputs] of Object.entries(cases)) for (const input of inputs) assert.equal(detectLinkSource(input, true), source, input)
-  // without the beta switch Twitch is not offered at all
-  assert.equal(detectLinkSource('https://www.twitch.tv/harbor', false), 'mp4')
-  assert.equal(detectLinkSource('harbor_live', false), 'bilibili')
+  for (const [source, inputs] of Object.entries(cases)) for (const input of inputs) assert.equal(detectLinkSource(input), source, input)
 })
 
 test('file selection survives changing directories and select-all only touches the current one', async () => {

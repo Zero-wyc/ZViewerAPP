@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises'
 import { stripTypeScriptTypes } from 'node:module'
 import { SourceTextModule, SyntheticModule, createContext } from 'node:vm'
 import { parse } from '@babel/parser'
+import { resolveMovieTargetCid, resolveMovieTargetPage } from '../src/upstream/modules/bilibili/resolve-target.ts'
 import { extractLiveRoomId, mapBilibiliLiveSource } from '../src/upstream/modules/bilibili/live.ts'
 
 async function load(file, mocks = {}) {
@@ -76,7 +77,7 @@ test('room-owner CLI resolution uses the room movie identity and skips CDN reach
   const proxyUrl = 'http://127.0.0.1:8848'
   const resolved = { videoUrl: 'https://cdn.example/video.m4s', videoBackupUrls: ['https://backup.example/video.m4s'], format: 'dash', cid: 901, currentQn: 80 }
   const resolver = await load('modules/room/watch-together/movie-source-resolver.ts', {
-    extractLiveRoomId,
+    extractLiveRoomId, resolveMovieTargetCid, resolveMovieTargetPage,
     getBilibiliParseOptions: () => ({ cliEnabled: true, preferMp4: false, configured: true }),
     getBilibiliResolveSource: () => 'host',
     getNativeQualityPolicy: () => ({ qn: 80, mode: 'autoMax', fallbackQn: 64 }),
@@ -101,6 +102,7 @@ test('room-owner CLI resolution uses the room movie identity and skips CDN reach
   assert.equal(call.qn, 80)
   assert.equal(call.options.movieId, 42)
   assert.equal(call.options.page, 2)
+  assert.equal(call.options.cid, 901)
   assert.equal(call.options.cliHost, true)
   assert.equal(call.options.skipCdnCheck, true)
   assert.equal(call.options.signal, controller.signal)

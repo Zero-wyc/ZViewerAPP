@@ -128,11 +128,9 @@ test('移动端 Twitch 线路始终经服务器中转：内置代理只接 B站 
   assert.match(source, /source\.liveDirect = false/)
 })
 
-test('添加面板与片单：Beta 门控、搜索弹窗、线路面板替代运行设置', async () => {
+test('添加面板与片单：搜索弹窗、线路面板替代运行设置', async () => {
   const push = await text('src/upstream/modules/room/components/MoviePushPanel.tsx')
-  assert.match(push, /BETA_ONLY_OPTIONS = new Set\(\[[^\]]*'twitch'/)
   assert.match(push, /\{ value: 'twitch', label: 'Twitch 直播' \}/)
-  assert.match(push, /CRAWL_GROUP_SOURCES\.has\(sourceType\) \|\| sourceType === 'twitch'/)
   assert.match(push, /<TwitchSearchModal/)
   assert.match(push, /input: overrideUrl \?\? url/)
   assert.match(push, /payload\.source === 'twitch' \? false/)

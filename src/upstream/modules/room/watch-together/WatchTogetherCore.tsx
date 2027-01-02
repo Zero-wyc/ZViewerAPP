@@ -40,6 +40,7 @@ import { VideoStatsMenu } from '@/components/VideoStatsMenu'
 import { useWatchTogether } from './useWatchTogether'
 import { useNextPlaylistMovie } from './useNextPlaylistMovie'
 import { fetchBilibiliDanmakuByCid } from '@/modules/danmaku/api'
+import { useAutoAnichDanmaku } from '@/modules/anich/useAutoAnichDanmaku'
 import type { DanmakuItem } from '@/modules/danmaku/types'
 import {
   RequestNotification,
@@ -635,6 +636,8 @@ export function WatchTogetherCore({
         console.error('[WatchTogether] load danmaku error:', err)
       })
   }, [watchTogether.cid, watchTogether.sourceType, setDefaultTrack, videoRef])
+
+  useAutoAnichDanmaku(isHost, watchTogether.sourceType)
 
   // 弹幕开关重新开启时，重新加载当前时间轴弹幕并 seek 到当前时间
   useEffect(() => {

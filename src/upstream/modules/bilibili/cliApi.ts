@@ -215,9 +215,10 @@ export async function resolveBilibiliViaCli(
     params.set('qualityMode', nativeOptions?.qualityMode ?? 'autoMax')
     if (nativeOptions?.fallbackQn) params.set('fallbackQn', String(nativeOptions.fallbackQn))
     if (nativeOptions?.timeoutMs) params.set('timeoutMs', String(nativeOptions.timeoutMs))
-    if (page && Number.isSafeInteger(page) && page > 0) params.set('page', String(page))
     params.set('capabilities', JSON.stringify(await getWebViewCapabilities()))
   }
+  // 目标分 P 一并下发：cid 缺失或已不在分 P 列表时，解析端按 page 定位，不回落到第 1 P
+  if (page && Number.isSafeInteger(page) && page > 0) params.set('page', String(page))
   if (effectiveCid != null && Number.isSafeInteger(effectiveCid) && effectiveCid > 0) {
     params.set('cid', String(effectiveCid))
   }

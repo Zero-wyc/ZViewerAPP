@@ -1,5 +1,6 @@
 import { resolveCmsEpisode, buildCmsProxyUrl } from '@/modules/cms/api'
 import { resolveKazumiEpisode, buildKazumiProxyUrl } from '@/modules/kazumi'
+import { resolveAnichEpisode, buildAnichProxyUrl } from '@/modules/anich'
 import { resolveHghubEpisode, buildHghubProxyUrl } from '@/modules/hghub/api'
 /**
  * 影片播放源解析器（从 useWatchTogether.loadMovie 抽取）。
@@ -19,6 +20,7 @@ import { resolveBilibiliWithOptions, resolveBilibiliLive } from '@/modules/bilib
 import { extractBvid, extractBangumiId, registerCliCandidates, resolveBangumiViaCli, resolveBilibiliViaCli } from '@/modules/bilibili/cliApi'
 import { normalizeBilibiliInput, isBilibiliShortLink } from '@/modules/bilibili/input'
 import { extractLiveRoomId } from '@/modules/bilibili/live'
+import { resolveMovieTargetCid, resolveMovieTargetPage } from '@/modules/bilibili/resolve-target'
 import { resolveTwitchLive } from '@/modules/twitch/api'
 import { useCliAgentStore } from '@/store/cliAgentStore'
 import { getBilibiliParseOptions } from '@/modules/bilibili/parseOptions'
@@ -388,15 +390,18 @@ export async function resolveBilibiliOnline(
   const capabilityKey = isEmbeddedBilibiliHost() && proxyUrl ? JSON.stringify(await getWebViewCapabilities()) : ''
   options?.signal?.throwIfAborted()
   const requestedQn = options?.qn ?? (isEmbeddedBilibiliHost() ? policy.qn ?? policy.fallbackQn : undefined)
+  // 显式 page 优先，其次按当前 cid 定位；两者必须指向同一分 P，否则会解析到第 1 P
+  const targetPage = resolveMovieTargetPage(movie, options?.page)
+  const targetCid = resolveMovieTargetCid(movie, options?.page)
   const cacheKey = buildBilibiliResolveCacheKey(
     movie.id,
     requestedQn,
     effectivePreferMp4,
     proxyUrl,
     useHostCookie,
-    options?.page ?? movie.currentPage ?? 1,
+    targetPage ?? 1,
     hostResolve
-  ) + `|${movie.url}|${movie.cid ?? ''}|${isEmbeddedBilibiliHost() ? nativeQualityCacheKey(movie.id) : ''}|${capabilityKey}`
+  ) + `|${movie.url}|${targetCid ?? ''}|${isEmbeddedBilibiliHost() ? nativeQualityCacheKey(movie.id) : ''}|${capabilityKey}`
   if (!forceRefresh) {
     const cached = bilibiliResolveCache.get(cacheKey)
     if (cached && cached.expiresAt > Date.now() && hasFreshBilibiliSource({ videoUrl: cached.resolved.sourceUrl, audioUrl: cached.resolved.audioUrl })) {
@@ -416,7 +421,8 @@ export async function resolveBilibiliOnline(
         preferMp4: effectivePreferMp4,
         forceDash,
         movieId: movie.id,
-        page: options?.page ?? movie.currentPage,
+        page: targetPage,
+        cid: targetCid,
         cliHost: true,
         skipCdnCheck: !forceRefresh,
         signal: options?.signal,
@@ -428,20 +434,21 @@ export async function resolveBilibiliOnline(
     const pgc = extractBangumiId(movie.url)
     const nativeOptions = { qualityMode: policy.mode, fallbackQn: policy.fallbackQn, timeoutMs: options?.timeoutMs, seasonId: pgc?.seasonId, signal: options?.signal }
     if (pgc) {
-      const resolved = await resolveBangumiViaCli(proxyUrl, pgc.epId ?? 0, movie.cid, requestedQn, effectivePreferMp4, forceDash, nativeOptions)
+      const resolved = await resolveBangumiViaCli(proxyUrl, pgc.epId ?? 0, targetCid, requestedQn, effectivePreferMp4, forceDash, nativeOptions)
       resolvedSource = mapResolvedSourceToMovieSource(resolved, movie)
     } else {
     const input = normalizeBilibiliInput(movie.url)
     const bvid = extractBvid(input)
-    if ((bvid || isBilibiliShortLink(input)) && (movie.cid || isEmbeddedBilibiliHost())) {
+    if (bvid || isBilibiliShortLink(input) && isEmbeddedBilibiliHost()) {
       const resolved = await resolveBilibiliViaCli(
         proxyUrl,
         isEmbeddedBilibiliHost() ? input : bvid || input,
-        movie.cid,
+        targetCid,
         qn,
         effectivePreferMp4,
         forceDash,
-        isEmbeddedBilibiliHost() ? { qualityMode: policy.mode, fallbackQn: policy.fallbackQn, timeoutMs: options?.timeoutMs, page: options?.page ?? movie.currentPage, signal: options?.signal } : undefined
+        isEmbeddedBilibiliHost() ? { qualityMode: policy.mode, fallbackQn: policy.fallbackQn, timeoutMs: options?.timeoutMs, page: targetPage, signal: options?.signal }
+          : { page: targetPage, timeoutMs: options?.timeoutMs, signal: options?.signal }
       )
       resolvedSource = mapResolvedSourceToMovieSource(resolved, movie)
     } else {
@@ -455,7 +462,8 @@ export async function resolveBilibiliOnline(
           // PGC ep 链接无法走 CLI 的 bvid 分支，服务器 fallback 同样锚定房主
           movieId: useHostCookie ? movie.id : undefined,
           // UGC 多 P：按目标分 P 解析（切 P 后 movie.url 不变）
-          page: options?.page ?? movie.currentPage,
+          page: targetPage,
+          cid: targetCid,
         }
       )
       resolvedSource = mapResolvedSourceToMovieSource(resolved, movie)
@@ -469,7 +477,8 @@ export async function resolveBilibiliOnline(
       {
         preferMp4: effectivePreferMp4,
         movieId: useHostCookie ? movie.id : undefined,
-        page: options?.page ?? movie.currentPage,
+        page: targetPage,
+        cid: targetCid,
       }
     )
     resolvedSource = mapResolvedSourceToMovieSource(resolved, movie)
@@ -527,8 +536,9 @@ export async function resolveAnimeOnline(
   }
 }
 
-/** Unwrap saved Kazumi proxies without retaining another device's server or login token. */
-function readKazumiMediaUrl(
+/** Unwrap saved module proxies without retaining another device's server or login token. */
+function readModuleMediaUrl(
+  module: 'kazumi' | 'anich',
   value: string
 ): { url: string; headers?: Record<string, string> } | null {
   let url = value
@@ -536,7 +546,7 @@ function readKazumiMediaUrl(
   for (let depth = 0; depth < 8; depth++) {
     let parsed: URL
     try { parsed = new URL(url, 'http://local.invalid') } catch { return null }
-    if (/\/api\/stream\/kazumi\/proxy$/.test(parsed.pathname)) {
+    if (parsed.pathname.endsWith(`/api/stream/${module}/proxy`)) {
       const inner = parsed.searchParams.get('url')
       if (!inner) return null
       for (const [query, name] of [
@@ -548,25 +558,32 @@ function readKazumiMediaUrl(
       url = inner
       continue
     }
-    // A kazumi:// placeholder or an arbitrary local page is an identity, not media.
+    // A kazumi:// or anich:// placeholder or an arbitrary local page is an identity, not media.
     if (!/^https?:\/\//i.test(url) || !['http:', 'https:'].includes(parsed.protocol)) return null
     return { url, headers: Object.keys(headers).length ? headers : undefined }
   }
   return null
 }
 
+const EPISODE_MODULES = {
+  kazumi: { resolve: resolveKazumiEpisode, proxy: buildKazumiProxyUrl },
+  anich: { resolve: resolveAnichEpisode, proxy: buildAnichProxyUrl },
+}
+
 /** Refresh new records; legacy records may only reuse a real media URL. */
-export async function resolveKazumiOnline(
+async function resolveEpisodeOnline(
+  module: 'kazumi' | 'anich',
   movie: Movie,
   recoverySourceUrl?: string
 ): Promise<ResolvedMovieSource> {
+  const source = EPISODE_MODULES[module]
   let media: { url: string; headers?: Record<string, string>; format?: MediaFormat } | null = null
   let resolutionError: unknown
   const meta = movie.sourceMeta
   if (meta && 'episode' in meta && meta.sourceId && meta.episode) {
     try {
-      const resolved = await resolveKazumiEpisode(meta.sourceId, meta.episode)
-      const parsed = readKazumiMediaUrl(resolved.url)
+      const resolved = await source.resolve(meta.sourceId, meta.episode)
+      const parsed = readModuleMediaUrl(module, resolved.url)
       if (!parsed) throw new Error('数据源未返回有效媒体地址')
       media = { ...parsed, headers: { ...parsed.headers, ...resolved.headers }, format: resolved.format as MediaFormat | undefined }
     } catch (error) {
@@ -576,7 +593,7 @@ export async function resolveKazumiOnline(
   if (!media) {
     // Recovery may contain a stale placeholder while the record still has valid media.
     media = [recoverySourceUrl, movie.url].flatMap(value => {
-      const parsed = value ? readKazumiMediaUrl(value) : null
+      const parsed = value ? readModuleMediaUrl(module, value) : null
       return parsed ? [parsed] : []
     })[0] ?? null
   }
@@ -586,7 +603,7 @@ export async function resolveKazumiOnline(
       : '番剧源缺少有效媒体地址，请重新解析或重新添加影片')
   }
   return {
-    sourceUrl: movie.serverProxy === true ? buildKazumiProxyUrl(media.url, media.headers, true) : media.url,
+    sourceUrl: movie.serverProxy === true ? source.proxy(media.url, media.headers, true) : media.url,
     audioUrl: undefined,
     videoCodec: undefined,
     audioCodec: undefined,
@@ -598,6 +615,13 @@ export async function resolveKazumiOnline(
     playsvideoEnabled: movie.playsvideoEnabled !== false,
   }
 }
+
+export const resolveKazumiOnline = (movie: Movie, recoverySourceUrl?: string) =>
+  resolveEpisodeOnline('kazumi', movie, recoverySourceUrl)
+
+/** 线路会过期，中转开关也要即时生效，所以每次播放都重新解析（服务端 v5.6.2）。 */
+export const resolveAnichOnline = (movie: Movie, recoverySourceUrl?: string) =>
+  resolveEpisodeOnline('anich', movie, recoverySourceUrl)
 
 /** 插件流短时有效，每次按插件和分集身份重新解析。 */
 export async function resolveHghubOnline(movie: Movie): Promise<ResolvedMovieSource> {
@@ -654,7 +678,7 @@ export async function resolveViewerMovieSource(
   movie: Movie,
   state: { sourceUrl?: string; noProxyFallback?: boolean; playsvideoEnabled?: boolean }
 ): Promise<ResolvedMovieSource> {
-  const dataSource = ['anime', 'kazumi', 'cms', 'hghub'].includes(movie.sourceType)
+  const dataSource = ['anime', 'kazumi', 'anich', 'cms', 'hghub'].includes(movie.sourceType)
   const resolvingMovie = {
     ...movie,
     ...(dataSource && typeof state.noProxyFallback === 'boolean' ? { serverProxy: !state.noProxyFallback } : {}),
@@ -663,6 +687,7 @@ export async function resolveViewerMovieSource(
     ...(typeof state.playsvideoEnabled === 'boolean' ? { playsvideoEnabled: state.playsvideoEnabled } : {}),
   }
   if (movie.sourceType === 'kazumi') return resolveKazumiOnline(resolvingMovie, state.sourceUrl)
+  if (movie.sourceType === 'anich') return resolveAnichOnline(resolvingMovie, state.sourceUrl)
   return resolveMovieSource({ movie: resolvingMovie, sourceType: movie.sourceType })
 }
 
@@ -717,6 +742,8 @@ export async function resolveMovieSource({
   }
 
   if (sourceType === 'kazumi') return resolveKazumiOnline(movie, recovery?.sourceUrl)
+
+  if (sourceType === 'anich') return resolveAnichOnline(movie, recovery?.sourceUrl)
 
   if (sourceType === 'hghub') return resolveHghubOnline(movie)
 
