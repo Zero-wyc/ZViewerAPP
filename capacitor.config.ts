@@ -17,6 +17,13 @@ const config: CapacitorConfig = {
     loggingBehavior: 'none',
     allowMixedContent: true,
   },
+  ios: {
+    path: 'ZV-iOS',
+    // Native signaling carries SDP/ICE credentials; never log bridge arguments.
+    loggingBehavior: 'none',
+    contentInset: 'never',
+    preferredContentMode: 'mobile',
+  },
 }
 
 export default config
